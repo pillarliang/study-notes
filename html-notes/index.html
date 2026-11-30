@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>知识笔记总目录 · Study Notes</title>
+  <link rel="stylesheet" href="assets/tutorial.css">
+  <script src="assets/tutorial.js" defer></script>
+</head>
+
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="#overview">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+      <details id="chapter-menu" open>
+        <summary>展开 / 收起目录</summary>
+        <div class="menu-body">
+          <label for="chapter-search" class="sr-only">查找笔记</label>
+          <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或章节" autocomplete="off">
+          <div class="search-count" id="search-count" aria-live="polite"></div>
+          <nav aria-label="笔记目录">
+            <a class="chapter-link" href="#overview" data-chapter="overview">开始阅读</a>
+            <a class="chapter-link" href="#knowledge-map" data-chapter="knowledge-map">知识库改造地图</a>
+            <div class="nav-group-title">一、Infra 基础设施</div>
+            <a class="chapter-link" href="infra/temporal.html#temporal-guide"
+              data-chapter="temporal-guide">Temporal：持久化工作流编排与 Plaud 生产全景</a>
+            <div class="nav-group-title">二、待迁入模块（规划）</div>
+            <a class="chapter-link" href="#roadmap-ai" data-chapter="roadmap-ai">AI：Agent 与 Harness 工程</a>
+            <a class="chapter-link" href="#roadmap-work" data-chapter="roadmap-work">Work：多文件总结与 Model Hub 复盘</a>
+            <a class="chapter-link" href="#roadmap-se" data-chapter="roadmap-se">SE：系统设计与软件工程</a>
+          </nav>
+        </div>
+      </details>
+    </aside>
+
+    <main class="content">
+      <div class="reading">
+        <header class="hero" id="overview">
+          <p class="eyebrow">STUDY NOTES · HTML 知识库</p>
+          <h1>把零散 Markdown 笔记<br>重构为清晰易读的架构手册</h1>
+          <p>延续 <code>learn-agent</code> 教程的极简阅读体验：以大架构全景图、结构化对比表、可复制代码骨架和面试深挖复盘替代流水账，双击本地 HTML 即可离线阅读，无需构建。</p>
+          <div class="hero-actions">
+            <a class="primary" href="infra/temporal.html#temporal-guide">阅读 Temporal 架构笔记 →</a>
+            <a class="secondary" href="#knowledge-map">查看知识库地图</a>
+          </div>
+          <div class="reading-rule"><strong>目录说明：</strong>本目录位于 <code>study-notes/html-notes/</code>，与原有 Obsidian
+            Markdown 文件物理隔离，按模块逐步把重点笔记重构升级为高质量 HTML 页面。</div>
+        </header>
+
+        <section class="system-map" id="knowledge-map" aria-labelledby="knowledge-map-title">
+          <h2 id="knowledge-map-title">知识库改造地图</h2>
+          <p class="group-description">按技术域划分目录，先明确每个专题要解决的核心工程问题，再通过 SVG 架构图与生产案例讲透本质：</p>
+          <ul class="system-tree">
+            <li><strong><a href="#sec-infra">Infra 基础设施与分布式编排</a></strong>
+              <ul>
+                <li><a href="infra/temporal.html#temporal-guide">Temporal：持久化工作流编排引擎</a><span
+                    class="implementation-note">已完成重构：含 Plaud 全局架构全景图、Activity Heartbeat 专题、事件重放与五层限流图</span></li>
+              </ul>
+            </li>
+            <li id="roadmap-ai"><strong>AI：Agent 与 Harness 工程</strong>
+              <ul>
+                <li>上下文与记忆管理、Agentic Search、多 Agent 编排与评测体系<span class="implementation-note">待从 <code>AI/</code>
+                    迁入重构</span></li>
+              </ul>
+            </li>
+            <li id="roadmap-work"><strong>Work：生产项目深度复盘</strong>
+              <ul>
+                <li>Plaud 多文件总结架构、Model Hub 路由调度与故障治理<span class="implementation-note">待从 <code>work/</code> 迁入重构</span>
+                </li>
+              </ul>
+            </li>
+            <li id="roadmap-se"><strong>SE：系统设计与软件工程</strong>
+              <ul>
+                <li>云原生 K8s 优雅关停、流式通信（SSE 断线续传）与分布式容错<span class="implementation-note">待从 <code>SE/</code> 迁入重构</span>
+                </li>
+              </ul>
+            </li>
+          </ul>
+        </section>
+
+        <section class="book-group" id="sec-infra">
+          <h2>一、Infra 基础设施</h2>
+          <p class="group-description">聚焦分布式长任务编排、状态持久化、限流削峰与云原生容错，全部结合真实生产拓扑与面试高频追问展开。</p>
+          <p class="chapter-card"><a href="infra/temporal.html#temporal-guide">Temporal：持久化工作流编排与 Plaud 生产全景（含 4
+              张可缩放架构图） →</a></p>
+        </section>
+
+        <footer class="footer" id="about-this-file">
+          <p>本页为 <code>study-notes/html-notes/</code> 总目录。所有页面共用 <code>assets/tutorial.css</code> 与
+            <code>assets/tutorial.js</code>，直接用浏览器打开即可阅读，点击任意图示支持放大查看。</p>
+          <a class="back-top" href="#overview">回到顶部 ↑</a>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="diagram-view" aria-labelledby="diagram-title">
+    <div class="dialog-bar">
+      <span id="diagram-title">图示</span>
+      <div>
+        <button id="diagram-size" type="button">原始尺寸</button>
+        <button id="diagram-close" type="button">关闭</button>
+      </div>
+    </div>
+    <div id="diagram-canvas" class="diagram-canvas"></div>
+  </dialog>
+</body>
+
+</html>

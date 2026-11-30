@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="am-diagram" viewBox="0 0 1020 480" aria-label="Temporal 五层限流闸门与 100 个并发 LLM 请求削峰填谷全景">
+<style>
+  svg { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .bg { fill: #ffffff; }
+  .panel { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.2; rx: 10px; }
+  .gate-none { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.3; rx: 7px; }
+  .gate-blue { fill: #f0f9ff; stroke: #0284c7; stroke-width: 1.5; rx: 7px; }
+  .gate-amber { fill: #fffbeb; stroke: #d97706; stroke-width: 1.4; rx: 7px; }
+  .gate-green { fill: #ecfdf5; stroke: #059669; stroke-width: 1.5; rx: 7px; }
+  .tag-gray { fill: #64748b; rx: 4px; }
+  .tag-blue { fill: #0284c7; rx: 4px; }
+  .tag-amber { fill: #d97706; rx: 4px; }
+  .tag-green { fill: #059669; rx: 4px; }
+  .tag-text { fill: #ffffff; font-size: 10px; font-weight: 700; }
+  .title { font-size: 13.5px; font-weight: 700; fill: #0f172a; }
+  .h4 { font-size: 12px; font-weight: 700; fill: #0f172a; }
+  .txt { font-size: 11px; fill: #334155; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; fill: #0369a1; font-weight: 600; }
+  .stage-card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.2; rx: 7px; }
+  .stage-hi { fill: #f0f9ff; stroke: #7dd3fc; stroke-width: 1.2; rx: 7px; }
+  .edge { fill: none; stroke: #475569; stroke-width: 1.5; }
+</style>
+<defs>
+  <marker id="ag" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M0,1 L9,5 L0,9 z" fill="#475569"/>
+  </marker>
+</defs>
+
+<rect class="bg" x="0" y="0" width="1020" height="480"/>
+
+<!-- Left Panel: Five Gates -->
+<rect class="panel" x="18" y="16" width="516" height="448"/>
+<text class="title" x="34" y="42">左：五层限流闸门（明确“哪层归 Temporal 管、哪层归业务管”）</text>
+
+<!-- Gate 1 -->
+<rect class="gate-none" x="34" y="58" width="484" height="62"/>
+<rect class="tag-gray" x="44" y="68" width="104" height="18"/>
+<text class="tag-text" x="96" y="77" text-anchor="middle" dominant-baseline="central">worker.Options 不控</text>
+<text class="h4" x="158" y="77" dominant-baseline="central">① Client 入队（start_workflow 永远秒入 DB）</text>
+<text class="txt" x="44" y="104">100 个请求瞬间落库 Pending，前端立刻收到 200 OK，零排队阻塞</text>
+
+<path class="edge" d="M276,120 V134" marker-end="url(#ag)"/>
+
+<!-- Gate 2 -->
+<rect class="gate-blue" x="34" y="138" width="484" height="62"/>
+<rect class="tag-blue" x="44" y="148" width="104" height="18"/>
+<text class="tag-text" x="96" y="157" text-anchor="middle" dominant-baseline="central">✔ Worker 本地槽位</text>
+<text class="h4" x="158" y="157" dominant-baseline="central">② 并发槽位上限（水龙头口径）</text>
+<text class="mono" x="44" y="184">MaxConcurrentActivityExecutionSize = 20</text>
+<text class="txt" x="332" y="184">单 Worker 最多并行 20 个</text>
+
+<path class="edge" d="M276,200 V214" marker-end="url(#ag)"/>
+
+<!-- Gate 3 -->
+<rect class="gate-blue" x="34" y="218" width="484" height="62"/>
+<rect class="tag-blue" x="44" y="228" width="104" height="18"/>
+<text class="tag-text" x="96" y="237" text-anchor="middle" dominant-baseline="central">✔ Server 全局控速</text>
+<text class="h4" x="158" y="237" dominant-baseline="central">③ Activity 启动速率上限（水龙头流速）</text>
+<text class="mono" x="44" y="264">TaskQueueActivitiesPerSecond = 0.5</text>
+<text class="txt" x="300" y="264">全队列跨多 Pod 均速放行</text>
+
+<path class="edge" d="M276,280 V294" marker-end="url(#ag)"/>
+
+<!-- Gate 4 -->
+<rect class="gate-amber" x="34" y="298" width="484" height="62"/>
+<rect class="tag-amber" x="44" y="308" width="104" height="18"/>
+<text class="tag-text" x="96" y="317" text-anchor="middle" dominant-baseline="central">ActivityOptions 控</text>
+<text class="h4" x="158" y="317" dominant-baseline="central">④ 单次 Activity 执行超时与重试策略</text>
+<text class="txt" x="44" y="344">start_to_close_timeout + heartbeat_timeout + RetryPolicy 指数退避</text>
+
+<path class="edge" d="M276,360 V374" marker-end="url(#ag)"/>
+
+<!-- Gate 5 -->
+<rect class="gate-green" x="34" y="378" width="484" height="70"/>
+<rect class="tag-green" x="44" y="388" width="104" height="18"/>
+<text class="tag-text" x="96" y="397" text-anchor="middle" dominant-baseline="central">业务代码最终兜底</text>
+<text class="h4" x="158" y="397" dominant-baseline="central">⑤ 下游 AI 服务内部并发保护（跨进程）</text>
+<text class="txt" x="44" y="422">Python 服务内用 asyncio.Semaphore(3) + Model Hub 路由，防止</text>
+<text class="txt" x="44" y="438">触发 LLM RPM/TPM 限流（202 异步模式下此层是关键真实背压）</text>
+
+<!-- Right Panel: 100 Concurrent Requests Timeline -->
+<rect class="panel" x="552" y="16" width="450" height="448"/>
+<text class="title" x="568" y="42">右：100 个并发摘要请求削峰剧本</text>
+
+<rect class="stage-card" x="568" y="58" width="418" height="84"/>
+<rect class="tag-gray" x="578" y="68" width="58" height="18"/>
+<text class="tag-text" x="607" y="77" text-anchor="middle" dominant-baseline="central">t = 0s</text>
+<text class="h4" x="646" y="77" dominant-baseline="central">100 请求瞬间“吞下”，前端全 200 OK</text>
+<text class="txt" x="578" y="102">• plaud-file 发 100 次 ExecuteWorkflow gRPC</text>
+<text class="txt" x="578" y="120">• Server DB 写入 100 条 RUNNING + 100 个待办 Task</text>
+
+<path class="edge" d="M777,142 V156" marker-end="url(#ag)"/>
+
+<rect class="stage-hi" x="568" y="160" width="418" height="92"/>
+<rect class="tag-blue" x="578" y="170" width="70" height="18"/>
+<text class="tag-text" x="613" y="179" text-anchor="middle" dominant-baseline="central">t = 0~38s</text>
+<text class="h4" x="658" y="179" dominant-baseline="central">闸门匀速放行，其余 80 条 0 内存躺 DB</text>
+<text class="txt" x="578" y="204">• 按 0.5/s 节奏每 2 秒放行 1 个 Activity，38s 放行前 20 个</text>
+<text class="txt" x="578" y="222">• 剩余 80 条 Pending 静静躺在 Server DB，0 CPU / 0 内存</text>
+<text class="txt" x="578" y="240">• 无需手写 pending_tasks 扫表、计数器或重试队列</text>
+
+<path class="edge" d="M777,252 V266" marker-end="url(#ag)"/>
+
+<rect class="stage-card" x="568" y="270" width="418" height="84"/>
+<rect class="tag-green" x="578" y="280" width="84" height="18"/>
+<text class="tag-text" x="620" y="289" text-anchor="middle" dominant-baseline="central">t = 5~25m</text>
+<text class="h4" x="672" y="289" dominant-baseline="central">LLM 平稳消化，槽位自动轮转</text>
+<text class="txt" x="578" y="314">• 任意时刻上游 ≤20 并发、下游 LLM ≤3 并发（Semaphore）</text>
+<text class="txt" x="578" y="332">• 任务完成释放槽位 → Server 立即派下一个 Pending 顶上</text>
+
+<rect class="gate-blue" x="568" y="370" width="418" height="78"/>
+<text class="h4" x="578" y="392">核心架构价值：把“待办列表”彻底交给数据库</text>
+<text class="txt" x="578" y="414">突发再来 200 个请求？同样毫秒级入库，按既定流速平稳消化；</text>
+<text class="txt" x="578" y="432">中途 Worker 崩溃？10s 租约超时自动回队列由其他 Pod 接手。</text>
+</svg>

@@ -40,111 +40,111 @@ Temporal 把传统任务调度框架的能力全部包含进来（定时触发�
 
 ---
 
-## 二、系统架构：三个独立进程
+## 二、系统架构：三个独立进程（以 Plaud 多文件总结为例）
 
-### 2.1 三进程职责
+理解 Temporal 最快的方式，不是死记抽象概念，而是直接对照真实生产系统来看。
 
-```
-┌──────────────────┐                    ┌──────────────────┐
-│  Temporal Server │                    │      Worker      │
-│  (调度 + 存储)    │ ◄── gRPC 长轮询──── │   (执行业务代码)   │
-│                  │                    │                  │
-│  :7233  gRPC     │                    │  注册:            │
-│  :8233  Web UI   │                    │  - Workflow 类    │
-│                  │                    │  - Activity 函数  │
-└────────▲─────────┘                    └──────────────────┘
-         │
-         │ gRPC
-         │
-┌────────┴─────────┐
-│     Client       │
-│  (发起请求)       │
-│                  │
-│  启动 Workflow   │
-│  发送 Signal     │
-│  查询 Query      │
-└──────────────────┘
-```
+在 Plaud 的**多文件总结（`ProjectNote`）**链路里，整套架构由 **Temporal 标准的三个独立进程（Server / Worker / Client）**，外加一个**独立部署的下游 AI 计算服务**共同组成。把业务网关也放进来，全局拓扑如下：
 
-
-| 进程                  | 职责                                  | 不做什么           |
-| ------------------- | ----------------------------------- | -------------- |
-| **Temporal Server** | 任务调度、事件持久化、Signal 路由、定时器管理、限流强制     | 不执行任何业务代码      |
-| **Worker**          | 执行 Workflow / Activity 代码、轮询任务、上报结果 | 不存储任何状态（完全无状态） |
-| **Client**          | 启动 Workflow、发送 Signal、查询 Query      | 不执行业务逻辑、不参与调度  |
-
-
-### 2.2 关键约束：Client 永不直连 Worker
+### 2.1 全局架构全景：抽象角色 vs Plaud 真实服务
 
 ```
-Client ─── ❌ 直接通信 ❌ ─── Worker
-   │                             │
-   │  所有交互必须经过 Server       │
-   ▼                             ▲
-       Temporal Server  ─────────►
+前端请求
+  │ POST /v1/project/create-task/{project_id}
+  ▼
+[plaud-api]（普通业务网关：鉴权 / 灰度，与 Temporal 无关）
+  │
+  ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│                    Temporal 编排体系（K8s 集群内）                        │
+│                                                                         │
+│  ┌──────────────────────┐    gRPC     ┌──────────────────────────────┐  │
+│  │  ① Client（发起方）   │ ──────────► │  ② Temporal Server（中枢）    │  │
+│  │  plaud-file (Go)     │StartWorkflow│  plaud-temporal (官方镜像)    │  │
+│  │                      │             │  :7233 gRPC / :8233 Web UI   │  │
+│  │  - 校验、落库         │             │  - 持久化事件历史 (DB)        │  │
+│  │  - 下单后秒回 200 OK  │             │  - 托管 Task Queue / 限流     │  │
+│  └──────────────────────┘             │  - 路由 Signal / 管理超时     │  │
+│             ▲                         └──────────▲──────────▲────────┘  │
+│             │ HTTP 回调通知结果                   │          │           │
+│             │                             gRPC 长轮询    gRPC Signal     │
+│  ┌──────────┴───────────┐                        │          │           │
+│  │  ③ Worker（编排执行） │ ◄──────────────────────┘          │           │
+│  │  plaud-temporal-     │                                   │           │
+│  │  backend (Go)        │                                   │           │
+│  │                      │   HTTP POST（短请求，返回 202）     │           │
+│  │  - 注册 Workflow/    │ ──────────────────┐               │           │
+│  │    Activity          │                   ▼               │           │
+│  │  - 完全无状态         │     ┌─────────────────────────────┴────────┐  │
+│  └──────────────────────┘     │ ④ 下游 AI 服务 + 回调 Client          │  │
+│                               │   plaud-project-summary (Python)     │  │
+│                               │                                      │  │
+│                               │   - 后台跑 5~10 min Agent 总结流程     │  │
+│                               │   - 完成后以 Client 身份发 Signal 回调 │  │
+│                               └──────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
 
-强约束的意义：Worker 挂了、Worker 横向扩展、Worker 漂移到别的节点，Client 完全无感。Client 只需告诉 Server「我要启动这个 Workflow」，剩下交给 Server 调度。
+#### 各角色职责与真实服务映射
 
-### 2.3 生产部署示例（以 Plaud 为例）
+| Temporal 角色 | Plaud 对应服务 | 镜像 / 语言 | 核心职责（做什么） | 明确边界（不做什么） |
+| :--- | :--- | :--- | :--- | :--- |
+| **Temporal Server**（中枢） | `plaud-temporal`（deploy 子目录） | 官方镜像 `temporalio/server` | 事件历史持久化、Task Queue 调度、Signal 路由、定时器、全局限流 | **不执行任何业务代码** |
+| **Worker**（编排执行器） | `plaud-temporal-backend` | 自建 Go 服务 | 长轮询拉任务；执行 `ProjectNoteWorkflow` 等流程代码与轻量 Activity | **不存任何内存状态**（完全无状态，随时可重启） |
+| **Client**（发起方） | `plaud-file` | 自建 Go 服务 | 业务落库后调 `ExecuteWorkflow` 启动流程；可查 Query / 发 Signal | 不执行编排逻辑、不直连 Worker |
+| **下游 HTTP 服务 + Client**（重计算 + 回调） | `plaud-project-summary` | 自建 Python 服务 | 接 Activity 的 HTTP POST 秒回 `202`；后台跑多文件 Agent 总结；完成后以 **Client** 身份发 `Signal` 回调 | **不是 Worker**（不注册 Workflow，不轮询 Task Queue） |
+| *(非 Temporal 组件)* | `plaud-api` | 自建 Python 服务 | 统一业务网关，仅做鉴权、灰度与 HTTP 转发 | 与 Temporal 完全解耦 |
 
-**「名字里有 temporal 不代表它就是 Temporal Server」** —— 最常见的误解。
+> **排雷：名字里有 `temporal` 不代表它是 Temporal Server**
+>
+> - **类比 MySQL**：`plaud-temporal`（官方镜像）≈ **MySQL 数据库本体**；`plaud-temporal-backend`（Worker）和 `plaud-file`（Client）≈ **连 MySQL 干活的两个业务后端**。没人会把业务后端叫「MySQL 本体」，同理 `plaud-temporal-backend` 只是 Worker，不是 Server。
+> - **代码级区分依据**：
+>   1. 用官方镜像 `temporalio/server` 启动 → **Server**；
+>   2. 业务进程只导入 `client.Client` / `Client.Dial(...)` → **Client**（如 `plaud-file`、`plaud-project-summary`）；
+>   3. 业务进程创建了 `worker.Worker` 并 `RegisterWorkflow(...)` → **Worker**（如 `plaud-temporal-backend`）。
 
+---
 
-| 名称                             | 实际身份                                 | 镜像/代码来源                               |
-| ------------------------------ | ------------------------------------ | ------------------------------------- |
-| `plaud-temporal`（deploy 仓库子目录） | **Temporal Server**                  | 官方镜像 `temporalio/server`              |
-| `plaud-temporal-backend`       | **Worker**（业务团队自写 Go）                | 自建业务镜像，注册自定义 Workflow                 |
-| `plaud-file`                   | **Client**（启动 Workflow）              | 自建业务镜像，使用 `go.temporal.io/sdk/client` |
-| `plaud-project-summary`        | **下游 HTTP 服务 + Client**（发 Signal 回调） | 自建业务镜像，使用 `temporalio.client`         |
-| `plaud-api`                    | 普通业务网关（与 Temporal 无关）                | 仅转发 HTTP                              |
+### 2.2 从大架构层面建立三个核心认知
 
+把上面的生产拓扑看透，就能建立起 Temporal 最关键的三个架构级认知，并与后面章节的机制串成一条线：
 
-#### 区分依据
-
-1. **是否用官方 Server 镜像启动**：是 → Server；否 → 业务进程
-2. **业务进程导入的 SDK 类**：
-  - 仅 `client.Client` / `Client.Dial(...)` → **Client 角色**
-  - `worker.Worker` 并 `RegisterWorkflow(...)` → **Worker 角色**
-
-#### 部署拓扑
+#### 认知 1：Client 永不直连 Worker —— 把「接单」和「干活」彻底解耦
 
 ```
-┌─────────────────────────── K8s 集群 ───────────────────────────┐
-│                                                                │
-│  ┌──────────────────────┐         ┌─────────────────────────┐  │
-│  │  Temporal Server      │         │  Worker 进程             │  │
-│  │  (Helm Chart 部署)    │ ◄────── │  (plaud-temporal-backend)│  │
-│  │                       │  gRPC   │                          │  │
-│  │  镜像:                │ 长轮询  │  连 Server               │  │
-│  │  - temporalio/server  │         │  注册自写 Workflow:      │  │
-│  │  - temporalio/ui      │         │   - OCRWorkflow          │  │
-│  │  - temporalio/admin   │         │   - OverviewWorkflow     │  │
-│  │                       │         │   - ProjectNoteWorkflow  │  │
-│  │  :7233 gRPC           │         │   - TranscriptCompress…  │  │
-│  │  :8233 Web UI         │         └─────────────────────────┘  │
-│  └──────────────────────┘                                       │
-│             ▲                                                   │
-│             │ gRPC                                              │
-│             │                                                   │
-│  ┌──────────┴─────────────┐    ┌────────────────────────────┐   │
-│  │  Client 进程            │    │  下游 HTTP + Client 进程   │   │
-│  │  (plaud-file)           │    │  (plaud-project-summary)   │   │
-│  │                         │    │                            │   │
-│  │  启动 Workflow          │    │  接收 Activity HTTP 请求   │   │
-│  │  (ExecuteWorkflow)      │    │  调 LLM 生成结果           │   │
-│  │                         │    │  通过 Signal 回调 Workflow │   │
-│  └─────────────────────────┘    └────────────────────────────┘   │
-└────────────────────────────────────────────────────────────────┘
+plaud-file (Client) ─── ❌ 不直接通信 ❌ ─── plaud-temporal-backend (Worker)
+         │                                               ▲
+         └──── StartWorkflow (gRPC) ──► Temporal Server ──┘ (长轮询拉任务)
 ```
 
-#### 类比：MySQL 部署
+* **业务侧秒回**：`plaud-file` 调一次 `ExecuteWorkflow`（本质就是发一次 gRPC，让 Server 写 DB + 入队），毫秒级就能给前端返回 `200 OK`，即使瞬间涌入 100 个多文件总结请求，也由 Server 队列削峰（详见第八节）。
+* **运维侧无感**：`plaud-temporal-backend` 挂了、发版滚动重启、横向扩 10 个 Pod，上游 `plaud-file` 完全无感，任务安全躺在 `Temporal Server` 数据库里，等健康 Worker 拉走继续执行。
 
-- **Temporal Server** ≈ MySQL 数据库本体（官方 `mysql/mysql-server`）
-- **Worker** ≈ 用 `Client.Dial(...)` 连 MySQL 的业务后端
-- **Client** ≈ 另一个用 `Client.Dial(...)` 连 MySQL 的服务
+#### 认知 2：Go 编排层与 Python AI 层解耦 —— 为什么多出一个「下游服务 + Signal」？
 
-没人会把业务后端叫做「MySQL 本体」，同理 `plaud-temporal-backend` 也不是 Temporal Server。
+在很多纯 Temporal 入门示例里，耗时逻辑是直接写在 Worker 的 Activity 里的。但 Plaud 生产中把**流程编排**和**AI 重计算**拆成了两个独立服务：
+
+1. **组织与语言边界**：后端基础架构用 **Go** 统一维护一个多业务共享的 Worker 集群（`plaud-temporal-backend`，同时托管 OCR、Overview、ProjectNote、TranscriptCompress 四条工作流）；AI Agent 团队用 **Python** 独立维护 `plaud-project-summary`，直接复用现有 Python 生态与 K8s HTTP 服务治理（鉴权、灰度、监控），不需要在 Python 侧另维护一套 Temporal Worker 集群。
+2. **极简跨语言契约**：Go Client → Go Worker → Python AI 三方不共享代码库，仅靠 `Workflow Type` + `Task Queue` + `task_id`（复用作 `workflow_id`）+ JSON Payload 即可协作（详见 6.5 与 11.3 节）。
+3. **同一进程兼任“下游 + Client”**：`plaud-project-summary` 既是被 Activity 触发的 HTTP 服务端，在后台跑完 5–10 分钟多文件总结后，又反向作为 **Temporal Client** 拿着 `workflow_id` 发 `Signal` 回调，唤醒主流程执行下游通知。
+
+#### 认知 3：看清可靠性边界 —— 「HTTP 202 + Signal」的代价与演进联系
+
+从大架构视角看清各进程边界后，一个非常关键的**可靠性盲区**也会浮现出来：
+
+```
+Temporal 原生管控半径（超时 / 心跳 / 自动重试 / 自愈）
+◄──────────────────────────────────►
+[Client] ──► [Server] ◄──► [Go Worker] ──HTTP 202──► [Python AI Pod（管控盲区）]
+                                                            │
+                                                     5~10 min 后发 Signal
+```
+
+* **优势**：Go Worker 的 Activity 发完 HTTP POST 拿到 `202 Accepted` 就立刻结束，Workflow 靠 `wait_condition` 挂起等 `Signal`，**0 Worker 内存/协程占用**。
+* **代价**：一旦 HTTP 返回 `202`，Temporal 就认为触发 Activity 已经成功结束，**实时感知不到 Python Pod 是否在跑第 1 分钟时 OOM 宕机**——如果宕机，只能干等到 Workflow 的 `wait_condition` 整体超时（5–10 分钟）才能兜底重跑。
+* **演进方向（衔接 3.2 节 `Activity Heartbeat`）**：如果长耗时 AI 任务需要**秒级 OOM 感知、进度断点续传、任务中途取消**，架构上有两条原生演进路径：
+  1. **原生 Python Worker + Heartbeat**：把 `plaud-project-summary` 直接做成 Python Temporal Worker，长耗时总结放进 Activity 里定期打 `activity.heartbeat(progress)`；
+  2. **Async Activity Completion + 外部 Heartbeat**：保持 Go Worker 触发 + Python 独立部署不变，但传递 `task_token` 替代 `Signal`，由 Python 服务定时向 Server 上报外部 Heartbeat 并最终 `complete`。
 
 ---
 
@@ -250,8 +250,9 @@ async def call_external_service(workflow_id: str, data: str) -> str:
 result = await workflow.execute_activity(
     call_external_service,                      # Activity 函数引用
     args=[workflow_id, data],                   # 参数列表
-    start_to_close_timeout=timedelta(seconds=30),   # 必须：单次执行超时
-    schedule_to_close_timeout=timedelta(minutes=30), # 可选：含排队的总超时
+    start_to_close_timeout=timedelta(minutes=10),   # 必须：单次执行总超时
+    schedule_to_close_timeout=timedelta(minutes=30), # 可选：含排队与重试的总超时
+    heartbeat_timeout=timedelta(seconds=30),        # 长任务强烈建议：相邻两次心跳最大间隔
     retry_policy=RetryPolicy(                   # 可选：重试策略
         maximum_attempts=3,
         initial_interval=timedelta(seconds=1),
@@ -259,6 +260,38 @@ result = await workflow.execute_activity(
         backoff_coefficient=2.0,
     ),
 )
+```
+
+#### 长任务保活、断点续传与取消：Activity Heartbeat
+
+对于耗时数分钟以上的长 Activity，仅靠 `start_to_close_timeout` 不够——Worker 跑第 1 分钟就 OOM 宕机时，Server 必须傻等到总超时（如 10 分钟）才会重调度。Temporal 原生提供 **`Activity Heartbeat`** 解决三大问题：
+
+1. **秒级故障感知**：配置 `heartbeat_timeout`（如 30s），执行期间定期上报心跳；一旦 Pod OOM 或僵死断心跳，Server 30 秒内即判定超时并重调度到健康 Worker（SDK 内部自带节流，默认约按 `heartbeat_timeout` 的 80% 合并发送，不会打爆 Server）。
+2. **进度断点续传（Heartbeat Details）**：心跳可附带当前进度（如已完成的 section 索引），重试时新 Worker 读出上次进度接着跑，不必从头重算。
+3. **取消信号传递通道**：Server 不会主动 push 取消给运行中的 Activity，而是**借下一次 Heartbeat 的响应把取消通知带回 Worker**——不打心跳的长 Activity 无法及时感知取消。
+
+**两种落地方式：**
+
+```python
+# 方式 A：长逻辑直接跑在 Worker 的 Activity 内
+@activity.defn
+async def summarize_sections(sections: list[str]) -> list[str]:
+    info = activity.info()
+    start_idx = info.heartbeat_details[0] if info.heartbeat_details else 0  # 断点续跑
+    results = []
+    for i in range(start_idx, len(sections)):
+        results.append(await run_llm(sections[i]))
+        activity.heartbeat(i + 1)  # 保活 + 存进度 + 接收取消信号
+    return results
+```
+
+```python
+# 方式 B：Async Activity Completion（跨服务解耦 + 外部打心跳，对应 Plaud 演进路径）
+# 1) Go/Python Worker 触发下游时传出 task_token 并标记异步完成（Go 返回 activity.ErrResultPending）
+# 2) 下游 Python AI 服务按 task_token 定期打心跳并最终完成：
+handle = client.get_async_activity_handle(task_token=task_token)
+await handle.heartbeat("section 2/5 done")
+await handle.complete(final_summary)
 ```
 
 ---
@@ -888,9 +921,9 @@ t=40s   ──► 第 21 个待发，但槽位满 → 继续在 Server 队列里
 
 20 个 Activity 同时 HTTP POST 到下游 AI 服务。下游内部用 `asyncio.Semaphore(3)` 做兜底，只让 3 个 LLM 调用并发。
 
-5 分钟后第一个完成 → 下游通过 Signal 回传 → Worker 收到 Signal Task → 重放 Workflow → 走完剩余代码 → Activity 槽位释放。
-
-槽位一释放，Server **立刻派下一个等待中的 Activity Task** 过来。
+> **注：槽位释放时机取决于下游是否同步阻塞**
+> - 若 Activity **同步等待**下游处理完才返回（或采用原生 Python 长 Activity），则 5 分钟完成并释放槽位后，Server 立刻派下一个等待中的 Activity Task 顶上；
+> - 若下游收到请求即秒回 `202 Accepted` 再靠 `Signal` 回调（见 11.2 节），则触发用 HTTP Activity 返回 202 时槽位就已释放，下游后台真正的并发上限由 `Semaphore`（或 Workflow 层并发配额）守住。
 
 ```
 t=0s            100 个任务全部「已接受」

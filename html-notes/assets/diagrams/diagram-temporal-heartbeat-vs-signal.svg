@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="am-diagram" viewBox="0 0 1040 500" aria-label="三种长耗时异步模式对比：HTTP 202 + Signal vs 原生 Activity Heartbeat vs Async Activity Completion">
+<style>
+  svg { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .bg { fill: #ffffff; }
+  .col-amber { fill: #fffbeb; stroke: #fcd34d; stroke-width: 1.4; rx: 10px; }
+  .col-blue { fill: #f0f9ff; stroke: #7dd3fc; stroke-width: 1.4; rx: 10px; }
+  .col-green { fill: #ecfdf5; stroke: #6ee7b7; stroke-width: 1.4; rx: 10px; }
+  .head-amber { fill: #fef3c7; rx: 8px; }
+  .head-blue { fill: #e0f2fe; rx: 8px; }
+  .head-green { fill: #d1fae5; rx: 8px; }
+  .card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.1; rx: 6px; }
+  .card-warn { fill: #fef2f2; stroke: #fca5a5; stroke-width: 1.1; rx: 6px; }
+  .card-ok { fill: #ffffff; stroke: #6ee7b7; stroke-width: 1.1; rx: 6px; }
+  .title-amber { fill: #92400e; font-size: 13.5px; font-weight: 700; }
+  .title-blue { fill: #0369a1; font-size: 13.5px; font-weight: 700; }
+  .title-green { fill: #065f46; font-size: 13.5px; font-weight: 700; }
+  .h4 { fill: #0f172a; font-size: 12px; font-weight: 700; }
+  .txt { fill: #334155; font-size: 11.5px; }
+  .txt-red { fill: #b91c1c; font-size: 11.5px; font-weight: 600; }
+  .txt-green { fill: #047857; font-size: 11.5px; font-weight: 600; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; fill: #0f172a; font-weight: 600; }
+  .arrow { fill: none; stroke: #475569; stroke-width: 1.4; }
+</style>
+<defs>
+  <marker id="ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M0,1 L9,5 L0,9 z" fill="#475569"/>
+  </marker>
+</defs>
+
+<rect class="bg" x="0" y="0" width="1040" height="500"/>
+
+<!-- Column 1: HTTP 202 + Signal -->
+<rect class="col-amber" x="18" y="16" width="322" height="468"/>
+<rect class="head-amber" x="28" y="26" width="302" height="44"/>
+<text class="title-amber" x="179" y="42" text-anchor="middle" dominant-baseline="central">模式 1：HTTP 202 + Signal</text>
+<text class="txt" x="179" y="59" text-anchor="middle" dominant-baseline="central">Plaud 当前生产方案（强解耦 · 慢感知）</text>
+
+<rect class="card" x="34" y="84" width="290" height="52"/>
+<text class="h4" x="44" y="102">1. Go Worker 发短 HTTP POST</text>
+<text class="txt" x="44" y="122">带 workflow_id → 下游返回 202 即结束</text>
+
+<path class="arrow" d="M179,136 V152" marker-end="url(#ah)"/>
+
+<rect class="card" x="34" y="156" width="290" height="60"/>
+<text class="h4" x="44" y="174">2. Workflow 挂起等 Signal</text>
+<text class="mono" x="44" y="193">wait_condition(timeout=600s)</text>
+<text class="txt" x="44" y="209">Python 后台跑 5~10m，Temporal 无感知</text>
+
+<path class="arrow" d="M179,216 V232" marker-end="url(#ah)"/>
+
+<rect class="card" x="34" y="236" width="290" height="48"/>
+<text class="h4" x="44" y="254">3. 完成后发 gRPC Signal 回调</text>
+<text class="mono" x="44" y="273">handle.signal("project-note-result")</text>
+
+<rect class="card-warn" x="34" y="300" width="290" height="168"/>
+<text class="h4" x="44" y="320">工程权衡评估</text>
+<text class="txt-green" x="44" y="342">✔ 语言与团队彻底解耦（无需 Python Worker）</text>
+<text class="txt-green" x="44" y="362">✔ 复用现有 HTTP 网关 / 鉴权 / 灰度体系</text>
+<text class="txt-red" x="44" y="386">✘ Pod OOM 感知慢：须傻等 5~10min 总超时</text>
+<text class="txt-red" x="44" y="406">✘ 不支持原生进度断点（需业务自己落库）</text>
+<text class="txt-red" x="44" y="426">✘ Workflow 取消无法自动传给 Python 进程</text>
+<text class="txt" x="44" y="450">适用：已有独立 HTTP 推理服务、容忍分钟级重跑</text>
+
+<!-- Column 2: Native Python Worker + Heartbeat -->
+<rect class="col-blue" x="359" y="16" width="322" height="468"/>
+<rect class="head-blue" x="369" y="26" width="302" height="44"/>
+<text class="title-blue" x="520" y="42" text-anchor="middle" dominant-baseline="central">模式 2：原生 Worker + Heartbeat</text>
+<text class="txt" x="520" y="59" text-anchor="middle" dominant-baseline="central">Temporal 官方标准长任务方案</text>
+
+<rect class="card" x="375" y="84" width="290" height="52"/>
+<text class="h4" x="385" y="102">1. Python 服务直接作为 Activity Worker</text>
+<text class="txt" x="385" y="122">监听独立队列，设 heartbeat_timeout=30s</text>
+
+<path class="arrow" d="M520,136 V152" marker-end="url(#ah)"/>
+
+<rect class="card" x="375" y="156" width="290" height="60"/>
+<text class="h4" x="385" y="174">2. 处理每个 section 后打心跳</text>
+<text class="mono" x="385" y="193">activity.heartbeat(section_idx)</text>
+<text class="txt" x="385" y="209">SDK 自动节流上报，顺带捎回 Cancel 信号</text>
+
+<path class="arrow" d="M520,216 V232" marker-end="url(#ah)"/>
+
+<rect class="card" x="375" y="236" width="290" height="48"/>
+<text class="h4" x="385" y="254">3. OOM 后 30s 自动漂移 + 断点续传</text>
+<text class="mono" x="385" y="273">activity.info().heartbeat_details</text>
+
+<rect class="card" x="375" y="300" width="290" height="168"/>
+<text class="h4" x="385" y="320">工程权衡评估</text>
+<text class="txt-green" x="385" y="342">✔ OOM / 僵死 30 秒内快速感知并自动重调度</text>
+<text class="txt-green" x="385" y="362">✔ 原生支持进度断点续跑（不重算已完成段）</text>
+<text class="txt-green" x="385" y="382">✔ 原生支持取消传递 &amp; Worker 精准并发背压</text>
+<text class="txt-red" x="385" y="406">✘ 需在 Python 侧部署和维护 Temporal Worker</text>
+<text class="txt" x="385" y="430">适用：新建 AI Agent 长任务服务、追求极高</text>
+<text class="txt" x="385" y="450">容错与断点续跑能力（推荐新项目优先采用）</text>
+
+<!-- Column 3: Async Activity Completion + External Heartbeat -->
+<rect class="col-green" x="700" y="16" width="322" height="468"/>
+<rect class="head-green" x="710" y="26" width="302" height="44"/>
+<text class="title-green" x="861" y="42" text-anchor="middle" dominant-baseline="central">模式 3：Async Activity + 外部心跳</text>
+<text class="txt" x="861" y="59" text-anchor="middle" dominant-baseline="central">兼顾 HTTP 解耦与秒级探活（平滑演进）</text>
+
+<rect class="card" x="716" y="84" width="290" height="52"/>
+<text class="h4" x="726" y="102">1. Go Worker 传 task_token 挂起</text>
+<text class="mono" x="726" y="122">return "", activity.ErrResultPending</text>
+
+<path class="arrow" d="M861,136 V152" marker-end="url(#ah)"/>
+
+<rect class="card" x="716" y="156" width="290" height="60"/>
+<text class="h4" x="726" y="174">2. 下游 Python 定时发外部心跳</text>
+<text class="mono" x="726" y="193">handle.heartbeat("section 2/5")</text>
+<text class="txt" x="726" y="209">仍是普通 HTTP 服务，但 Server 实时知生死</text>
+
+<path class="arrow" d="M861,216 V232" marker-end="url(#ah)"/>
+
+<rect class="card" x="716" y="236" width="290" height="48"/>
+<text class="h4" x="726" y="254">3. 完成后凭 task_token 结案</text>
+<text class="mono" x="726" y="273">handle.complete(result) / .fail(err)</text>
+
+<rect class="card-ok" x="716" y="300" width="290" height="168"/>
+<text class="h4" x="726" y="320">工程权衡评估</text>
+<text class="txt-green" x="726" y="342">✔ 保持 Go Worker + Python HTTP 解耦不变</text>
+<text class="txt-green" x="726" y="362">✔ 拿回 30s 级 OOM 探活与进度断点能力</text>
+<text class="txt-green" x="726" y="382">✔ 无需 Workflow 手写 wait_condition 超时逻辑</text>
+<text class="txt" x="726" y="406">△ 下游需安全透传并持有 task_token</text>
+<text class="txt" x="726" y="430">适用：保留现有跨语言 HTTP 架构，同时补齐</text>
+<text class="txt" x="726" y="450">长任务容错短板的最佳渐进升级路径</text>
+</svg>

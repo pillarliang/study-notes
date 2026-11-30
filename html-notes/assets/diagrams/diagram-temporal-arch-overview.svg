@@ -1,0 +1,228 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="am-diagram" viewBox="0 0 1160 760" aria-label="Plaud 多文件总结 × Temporal 全局生产架构全景图">
+<style>
+  svg { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #0f172a; }
+  .bg-canvas { fill: #ffffff; }
+  .zone-managed { fill: #f0f9ff; stroke: #0284c7; stroke-width: 1.5; stroke-dasharray: 6 4; rx: 10px; }
+  .zone-blind { fill: #fffbeb; stroke: #d97706; stroke-width: 1.5; stroke-dasharray: 6 4; rx: 10px; }
+  .zone-header-blue { fill: #e0f2fe; stroke: #7dd3fc; stroke-width: 1; rx: 6px; }
+  .zone-header-amber { fill: #fef3c7; stroke: #fcd34d; stroke-width: 1; rx: 6px; }
+  .box-blue { fill: #ffffff; stroke: #0284c7; stroke-width: 1.6; rx: 8px; }
+  .box-indigo { fill: #eef2ff; stroke: #4f46e5; stroke-width: 1.5; rx: 8px; }
+  .box-muted { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.2; rx: 8px; }
+  .box-amber { fill: #ffffff; stroke: #d97706; stroke-width: 1.6; rx: 8px; }
+  .sub-card { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1; rx: 6px; }
+  .sub-card-hi { fill: #e0f2fe; stroke: #0284c7; stroke-width: 1.2; rx: 6px; }
+  .sub-card-amber { fill: #fff7ed; stroke: #fdba74; stroke-width: 1; rx: 6px; }
+  .summary-card { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.2; rx: 8px; }
+  .summary-card-warn { fill: #fffbeb; stroke: #fcd34d; stroke-width: 1.2; rx: 8px; }
+  .badge-blue { fill: #0284c7; rx: 4px; }
+  .badge-indigo { fill: #4f46e5; rx: 4px; }
+  .badge-amber { fill: #d97706; rx: 4px; }
+  .badge-slate { fill: #64748b; rx: 4px; }
+  .badge-text { fill: #ffffff; font-size: 10.5px; font-weight: 700; }
+  .title { fill: #0f172a; font-size: 14px; font-weight: 700; }
+  .sub { fill: #475569; font-size: 11.5px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; fill: #0f172a; font-weight: 600; }
+  .mono-blue { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; fill: #0369a1; font-weight: 600; }
+  .mono-amber { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px; fill: #b45309; font-weight: 600; }
+  .zone-title-blue { fill: #0369a1; font-size: 12.5px; font-weight: 700; }
+  .zone-title-amber { fill: #b45309; font-size: 12.5px; font-weight: 700; }
+  .edge { fill: none; stroke: #334155; stroke-width: 1.6; }
+  .edge-blue { fill: none; stroke: #0284c7; stroke-width: 1.8; }
+  .edge-amber { fill: none; stroke: #d97706; stroke-width: 1.8; }
+  .edge-green { fill: none; stroke: #059669; stroke-width: 1.7; stroke-dasharray: 5 3; }
+  .edge-label-bg { fill: #ffffff; stroke: #cbd5e1; stroke-width: 0.9; rx: 4px; }
+  .edge-label-bg-blue { fill: #f0f9ff; stroke: #7dd3fc; stroke-width: 0.9; rx: 4px; }
+  .edge-label-bg-amber { fill: #fffbeb; stroke: #fcd34d; stroke-width: 0.9; rx: 4px; }
+  .edge-label-bg-green { fill: #ecfdf5; stroke: #6ee7b7; stroke-width: 0.9; rx: 4px; }
+  .edge-text { fill: #1e293b; font-size: 11px; font-weight: 600; }
+  .edge-text-blue { fill: #0369a1; font-size: 11px; font-weight: 600; }
+  .edge-text-amber { fill: #b45309; font-size: 11px; font-weight: 600; }
+  .edge-text-green { fill: #047857; font-size: 11px; font-weight: 600; }
+  .no-direct { fill: #fef2f2; stroke: #fca5a5; stroke-width: 1; rx: 4px; }
+  .no-direct-text { fill: #b91c1c; font-size: 10.5px; font-weight: 700; }
+</style>
+
+<defs>
+  <marker id="arr-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,1 L9,5 L0,9 z" fill="#334155"/>
+  </marker>
+  <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,1 L9,5 L0,9 z" fill="#0284c7"/>
+  </marker>
+  <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,1 L9,5 L0,9 z" fill="#d97706"/>
+  </marker>
+  <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,1 L9,5 L0,9 z" fill="#059669"/>
+  </marker>
+</defs>
+
+<rect class="bg-canvas" x="0" y="0" width="1160" height="760"/>
+
+<!-- ================= 顶部入口层 ================= -->
+<rect class="box-muted" x="30" y="20" width="186" height="76"/>
+<rect class="badge-slate" x="40" y="30" width="56" height="18"/>
+<text class="badge-text" x="68" y="39" text-anchor="middle" dominant-baseline="central">入口前端</text>
+<text class="title" x="104" y="39" dominant-baseline="central">Web / App</text>
+<text class="sub" x="40" y="64">提交多文件总结请求</text>
+<text class="mono" x="40" y="82">POST /create-task</text>
+
+<rect class="box-muted" x="268" y="20" width="234" height="76"/>
+<rect class="badge-slate" x="278" y="30" width="90" height="18"/>
+<text class="badge-text" x="323" y="39" text-anchor="middle" dominant-baseline="central">与 Temporal 无关</text>
+<text class="title" x="376" y="39" dominant-baseline="central">plaud-api</text>
+<text class="sub" x="278" y="64">Python 统一业务网关：鉴权 / 灰度</text>
+<text class="sub" x="278" y="82">仅转发 HTTP 请求到业务服务</text>
+
+<rect class="box-indigo" x="556" y="16" width="580" height="84"/>
+<rect class="badge-indigo" x="568" y="26" width="108" height="19"/>
+<text class="badge-text" x="622" y="35.5" text-anchor="middle" dominant-baseline="central">① Client · 发起方</text>
+<text class="title" x="686" y="35.5" dominant-baseline="central">plaud-file (Go 业务服务)</text>
+<text class="sub" x="568" y="61">• 业务校验 + DB 落库生成 task_id（复用作 workflow_id）</text>
+<text class="sub" x="568" y="80">• 调 ExecuteWorkflow 下单后<tspan font-weight="700" fill="#4f46e5">毫秒级返回 200 OK</tspan>；结束后接收回调通知用户</text>
+
+<path class="edge" d="M216,58 H264" marker-end="url(#arr-dark)"/>
+<path class="edge" d="M502,58 H552" marker-end="url(#arr-dark)"/>
+
+<!-- ================= 中层：两大管控边界域（中间留出 126px 协议走廊） ================= -->
+<rect class="zone-managed" x="30" y="158" width="644" height="440"/>
+<rect class="zone-header-blue" x="44" y="170" width="616" height="28"/>
+<text class="zone-title-blue" x="352" y="184" text-anchor="middle" dominant-baseline="central">Temporal 原生管控半径（事件历史持久化 · 队列削峰 · 租约超时 · 自动重试 · 无状态自愈）</text>
+
+<rect class="zone-blind" x="800" y="158" width="336" height="440"/>
+<rect class="zone-header-amber" x="812" y="170" width="312" height="28"/>
+<text class="zone-title-amber" x="968" y="184" text-anchor="middle" dominant-baseline="central">⚠️ 外部计算域（202 返回后进入管控盲区）</text>
+
+<!-- ================= ② Temporal Server ================= -->
+<rect class="box-blue" x="46" y="212" width="612" height="148"/>
+<rect class="badge-blue" x="58" y="223" width="136" height="19"/>
+<text class="badge-text" x="126" y="232.5" text-anchor="middle" dominant-baseline="central">② Temporal Server · 中枢</text>
+<text class="title" x="204" y="232.5" dominant-baseline="central">plaud-temporal（官方 temporalio/server，不执行业务代码）</text>
+
+<rect class="sub-card" x="60" y="254" width="186" height="92"/>
+<text class="mono-blue" x="70" y="272">gRPC 调度引擎 (:7233)</text>
+<text class="sub" x="70" y="292">• 接 Start / Signal / Query</text>
+<text class="sub" x="70" y="310">• 同步匹配 Worker 长轮询</text>
+<text class="sub" x="70" y="328">• 强制全局速率限制与超时</text>
+
+<rect class="sub-card-hi" x="258" y="254" width="208" height="92"/>
+<text class="mono-blue" x="268" y="272">Persistence DB（唯一真相）</text>
+<text class="sub" x="268" y="292">• workflow_execution 状态表</text>
+<text class="sub" x="268" y="310">• Event History 事件日志</text>
+<text class="sub" x="268" y="328">• Task Queue（事务原子入队）</text>
+
+<rect class="sub-card" x="478" y="254" width="166" height="92"/>
+<text class="mono-blue" x="488" y="272">Web UI &amp; Namespace</text>
+<text class="sub" x="488" y="292">• :8233 可视化追踪历史</text>
+<text class="sub" x="488" y="310">• Namespace: backend-ai</text>
+<text class="sub" x="488" y="328">• 观察 Pending 队列积压</text>
+
+<!-- ================= ③ Worker 集群 ================= -->
+<rect class="box-blue" x="46" y="418" width="612" height="164"/>
+<rect class="badge-blue" x="58" y="429" width="128" height="19"/>
+<text class="badge-text" x="122" y="438.5" text-anchor="middle" dominant-baseline="central">③ Worker · 编排执行</text>
+<text class="title" x="196" y="438.5" dominant-baseline="central">plaud-temporal-backend（Go 无状态多 Pod 集群）</text>
+
+<rect class="sub-card" x="60" y="460" width="244" height="108"/>
+<text class="mono" x="70" y="478">SDK 双 Poller（完全无状态）</text>
+<text class="sub" x="70" y="498">• Workflow Poller：重放历史、决策</text>
+<text class="sub" x="70" y="516">  下一步，遇 await 即销毁释放内存</text>
+<text class="sub" x="70" y="536">• Activity Poller：执行轻量 I/O</text>
+<text class="sub" x="70" y="554">  CallAIActivity / CallbackUpstream</text>
+
+<rect class="sub-card-hi" x="316" y="460" width="328" height="108"/>
+<text class="mono-blue" x="326" y="478">按业务隔离的 Task Queue（registry.go）</text>
+<text class="mono" x="326" y="498">▶ plaud-project-note-tasks (并发20) ★主链路</text>
+<text class="sub" x="326" y="517">• plaud-ocr-tasks (OCRWorkflow)</text>
+<text class="sub" x="326" y="535">• plaud-overview-tasks (OverviewWorkflow)</text>
+<text class="sub" x="326" y="553">• plaud-transcript-compress-tasks</text>
+
+<!-- Server <-> Worker 长轮询双向箭头 -->
+<path class="edge-blue" d="M238,416 V364" marker-end="url(#arr-blue)"/>
+<rect class="edge-label-bg-blue" x="74" y="376" width="218" height="24"/>
+<text class="edge-text-blue" x="183" y="388" text-anchor="middle" dominant-baseline="central">② gRPC 长轮询拉取 Task（主动拉）</text>
+
+<path class="edge-blue" d="M468,364 V416" marker-end="url(#arr-blue)"/>
+<rect class="edge-label-bg" x="360" y="376" width="220" height="24"/>
+<text class="edge-text" x="470" y="388" text-anchor="middle" dominant-baseline="central">下发 Event History / Activity 参数</text>
+
+<!-- ================= ④ 下游 Python AI 服务 ================= -->
+<rect class="box-amber" x="814" y="212" width="308" height="370"/>
+<rect class="badge-amber" x="826" y="223" width="146" height="19"/>
+<text class="badge-text" x="899" y="232.5" text-anchor="middle" dominant-baseline="central">④ 下游 AI + 回调 Client</text>
+<text class="title" x="826" y="260">plaud-project-summary (Python)</text>
+
+<rect class="sub-card-amber" x="826" y="274" width="284" height="54"/>
+<text class="mono-amber" x="836" y="292">HTTP 入口（非 Temporal Worker）</text>
+<text class="sub" x="836" y="312">接 POST /process → <tspan font-weight="700" fill="#b45309">秒回 202 Accepted</tspan></text>
+
+<rect class="sub-card" x="826" y="340" width="284" height="96"/>
+<text class="mono" x="836" y="358">后台多文件 Agent 流水线（5~10m）</text>
+<text class="sub" x="836" y="378">1. 去噪压缩 (20~30%) → 文件关系</text>
+<text class="sub" x="836" y="396">2. 结构化大纲 → Sub-agent / RAG</text>
+<text class="sub" x="836" y="414">3. 综合生成最终总结 · 落库持久化</text>
+
+<rect class="sub-card" x="826" y="446" width="284" height="56"/>
+<text class="mono" x="836" y="464">业务侧并发兜底 &amp; 模型调度</text>
+<text class="sub" x="836" y="484">Semaphore(3) → Model Hub → LLM</text>
+
+<rect class="sub-card-hi" x="826" y="512" width="284" height="58"/>
+<text class="mono-blue" x="836" y="530">反向扮演 Client（temporalio.client）</text>
+<text class="sub" x="836" y="550">发 Signal("project-note-result") 回调</text>
+
+<!-- ================= 跨区连线（全部在干净走廊内，零交叉文字） ================= -->
+<!-- ① Client -> Server -->
+<path class="edge-blue" d="M636,100 V208" marker-end="url(#arr-blue)"/>
+<rect class="edge-label-bg-blue" x="648" y="114" width="180" height="24"/>
+<text class="edge-text-blue" x="738" y="126" text-anchor="middle" dominant-baseline="central">① StartWorkflow (gRPC)</text>
+
+<!-- ⑤ Worker -> plaud-file 最终回调（走最左外沿 + 上走廊 y=116） -->
+<path class="edge-green" d="M46,500 H14 V116 H590 V104" marker-end="url(#arr-green)"/>
+<rect class="edge-label-bg-green" x="230" y="105" width="204" height="22"/>
+<text class="edge-text-green" x="332" y="116" text-anchor="middle" dominant-baseline="central">⑤ CallbackUpstream HTTP 回调</text>
+
+<!-- 铁律提示牌（独立一行 y=132，不被任何线穿过） -->
+<rect class="no-direct" x="46" y="132" width="214" height="20"/>
+<text class="no-direct-text" x="153" y="142" text-anchor="middle" dominant-baseline="central">铁律：Client 永不直连 Worker</text>
+
+<!-- ③ Worker -> 下游 HTTP POST（走中央走廊 y=482，标签在 x=676..776） -->
+<path class="edge-amber" d="M658,482 H810" marker-end="url(#arr-amber)"/>
+<rect class="edge-label-bg-amber" x="676" y="440" width="102" height="34"/>
+<text class="edge-text-amber" x="727" y="452" text-anchor="middle" dominant-baseline="central">③ HTTP POST</text>
+<text class="edge-text-amber" x="727" y="465" text-anchor="middle" dominant-baseline="central">带 id · 秒回 202</text>
+
+<!-- ④ 下游 -> Server Signal 回调（贴右走廊 x=788 上行，绝不压过 ③ 标签） -->
+<path class="edge-blue" d="M826,541 H788 V286 H662" marker-end="url(#arr-blue)"/>
+<rect class="edge-label-bg-blue" x="676" y="296" width="102" height="34"/>
+<text class="edge-text-blue" x="727" y="308" text-anchor="middle" dominant-baseline="central">④ gRPC Signal</text>
+<text class="edge-text-blue" x="727" y="321" text-anchor="middle" dominant-baseline="central">唤醒 Workflow</text>
+
+<!-- ================= 底部三张架构核心结论卡片 ================= -->
+<rect class="summary-card" x="30" y="616" width="356" height="126"/>
+<rect class="badge-indigo" x="42" y="628" width="72" height="18"/>
+<text class="badge-text" x="78" y="637" text-anchor="middle" dominant-baseline="central">认知 1 · 解耦</text>
+<text class="title" x="124" y="637" dominant-baseline="central">接单与干活彻底分离</text>
+<text class="sub" x="42" y="664">• plaud-file 下单即秒回 200 OK，100 并发不压垮下游</text>
+<text class="sub" x="42" y="684">• Worker 无状态，发版/重启/漂移上游完全无感</text>
+<text class="sub" x="42" y="704">• 全部中间进度与待办队列持久化在 Server DB 中</text>
+<text class="sub" x="42" y="724">• Workflow 等待 Signal 期间占 0 内存 / 0 协程</text>
+
+<rect class="summary-card" x="402" y="616" width="356" height="126"/>
+<rect class="badge-blue" x="414" y="628" width="72" height="18"/>
+<text class="badge-text" x="450" y="637" text-anchor="middle" dominant-baseline="central">认知 2 · 边界</text>
+<text class="title" x="496" y="637" dominant-baseline="central">Go 编排 × Python AI 跨语言协作</text>
+<text class="sub" x="414" y="664">• Go 统一托管多业务 Worker，一业务一 Task Queue</text>
+<text class="sub" x="414" y="684">• Python AI 复用现有 HTTP 网关、灰度与模型生态</text>
+<text class="sub" x="414" y="704">• 跨服务不共享代码，靠 Type + Queue + task_id 契约</text>
+<text class="sub" x="414" y="724">• 下游服务同时兼任 HTTP 服务端与 Temporal Client</text>
+
+<rect class="summary-card-warn" x="774" y="616" width="362" height="126"/>
+<rect class="badge-amber" x="786" y="628" width="72" height="18"/>
+<text class="badge-text" x="822" y="637" text-anchor="middle" dominant-baseline="central">认知 3 · 盲区</text>
+<text class="title" x="868" y="637" dominant-baseline="central">202 + Signal 的代价与演进</text>
+<text class="sub" x="786" y="664">• 202 返回后触发 Activity 即结束，槽位随即释放</text>
+<text class="sub" x="786" y="684">• Python Pod 中途 OOM 只能等 Signal 总超时(5~10m)</text>
+<text class="sub" x="786" y="704">• 演进 A：Python 直接做 Worker + Activity Heartbeat</text>
+<text class="sub" x="786" y="724">• 演进 B：Async Activity Completion + 外部心跳</text>
+</svg>

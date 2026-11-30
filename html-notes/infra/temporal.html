@@ -1,0 +1,809 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Temporal：持久化工作流编排与 Plaud 生产全景 · Study Notes</title>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="../assets/tutorial.js" defer></script>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" href="../index.html#overview">Study Notes<small>Infra · 分布式工作流编排</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找章节</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找本页章节" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav aria-label="Temporal 目录">
+          <a class="chapter-link" href="../index.html#overview">← 返回笔记总目录</a>
+          <div class="nav-group-title">Temporal 架构指南</div>
+          <a class="chapter-link" href="#sec-arch" data-chapter="sec-arch">1. 全局系统架构：Plaud 生产全景图</a>
+          <a class="chapter-link" href="#sec-concepts" data-chapter="sec-concepts">2. 核心原语：Workflow / Activity / Signal / Query</a>
+          <a class="chapter-link" href="#sec-heartbeat" data-chapter="sec-heartbeat">3. 长任务容错专题：Activity Heartbeat 与三模式对比</a>
+          <a class="chapter-link" href="#sec-replay" data-chapter="sec-replay">4. 运行原理：重建不是恢复 &amp; 长轮询</a>
+          <a class="chapter-link" href="#sec-ratelimit" data-chapter="sec-ratelimit">5. 调度削峰：五层限流闸门与 100 并发实战</a>
+          <a class="chapter-link" href="#sec-contract" data-chapter="sec-contract">6. 跨服务契约、错误处理与 K8s 容错</a>
+          <a class="chapter-link" href="#sec-deepagent" data-chapter="sec-deepagent">7. 自主 Agent（Deep Agents）× Temporal 实战</a>
+          <a class="chapter-link" href="#sec-checklist" data-chapter="sec-checklist">8. 一句话总结与面试高频自检</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+
+  <main class="content">
+    <div class="reading">
+      <p class="reading-rule"><a href="../index.html#overview">← 笔记总目录</a> · 源文件：<code>infra/temporal_notes.md</code>（架构升级版）</p>
+
+      <article class="chapter" id="temporal-guide">
+        <header class="chapter-header">
+          <span class="kind">INFRA 架构笔记 · 结合 PLAUD 多文件总结生产实践</span>
+          <h2>Temporal：持久化工作流编排与生产架构全景</h2>
+        </header>
+
+        <div class="am-md">
+          <p><strong>一句话本质：</strong>Temporal 是<strong>持久化工作流编排引擎（Durable Execution）</strong>。它包含定时、并发与限流调度，但调度只是手段——核心承诺是把流程每一步的结果持久化为事件历史，<strong>无论中途发生进程崩溃、机器重启、网络抖动还是跨天等待，业务代码最终一定会执行到 <code>return</code></strong>。</p>
+          <p>本笔记围绕三个核心工程问题展开，所有概念直接锚定在 <strong>Plaud 多文件总结（<code>ProjectNote</code>）</strong>的真实生产系统上：</p>
+          <ul>
+            <li><strong>真实系统怎么拆</strong>：Server、Worker、Client 与独立 Python AI 服务在生产拓扑里分别对应谁？管控边界在哪？</li>
+            <li><strong>长任务怎么保活</strong>：为什么 Plaud 选了「HTTP 202 + Signal」，它和 <code>Activity Heartbeat</code> / <code>Async Activity Completion</code> 有何取舍？</li>
+            <li><strong>高并发与故障怎么扛</strong>：事件重放如何做到 Worker 无状态？100 个并发多文件总结如何经五层闸门平稳削峰？</li>
+          </ul>
+        </div>
+
+        <!-- ==================== 1. 全局系统架构 ==================== -->
+        <section class="lesson-section" id="sec-arch">
+          <h3>1. 全局系统架构：以 Plaud 多文件总结看透全链路</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>理解 Temporal 最快的方式，不是在真空里背「Server / Worker / Client」三个抽象名词，而是直接放进 <strong>Plaud 多文件总结（<code>ProjectNote</code>）</strong>的真实生产拓扑里，一次看清<strong>物理进程、存储底座、网络协议、多队列隔离、回调闭环</strong>以及<strong>管控边界</strong>：</p>
+            </div>
+
+            <figure class="am-diagram am-flow">
+              <img class="lesson-svg" src="../assets/diagrams/diagram-temporal-arch-overview.svg" width="1160" height="760" alt="Plaud 多文件总结 × Temporal 全局生产架构全景图：展示前端网关、Client、Temporal Server、无状态 Go Worker 集群、独立 Python AI 下游服务与可靠性管控边界" loading="lazy">
+              <figcaption>Plaud 多文件总结 × Temporal 生产全景图（点击右上角「放大查看」可无损缩放）：蓝框为 Temporal 原生管控半径，琥珀框为 HTTP 202 返回后进入的外部计算域。</figcaption>
+            </figure>
+
+            <div class="am-md">
+              <h4>1.1 角色映射：启动方、中枢、执行方与外部服务</h4>
+              <p>一句话理顺关系：<strong>Client 是启动方</strong>，<strong>Server 是中枢</strong>，<strong>Worker 是执行方</strong>（执行时可以调用外部服务）；而 <strong><code>plaud-project-summary</code> 就是被 Worker 调用的外部服务</strong>，干完重活后再临时以 Client 身份发 Signal 报回 Server。</p>
+              <div class="am-table-wrap"><table>
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th>Plaud 对应服务</th>
+                    <th>核心职责</th>
+                    <th>边界</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Client</strong>（启动方）</td>
+                    <td><code>plaud-file</code> (Go)</td>
+                    <td>落库后调 <code>ExecuteWorkflow</code> 启动流程，结束后收回调</td>
+                    <td>永不直连 Worker</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Server</strong>（中枢）</td>
+                    <td><code>plaud-temporal</code>（官方镜像）</td>
+                    <td>持久化事件历史、托管队列、路由 Signal、管超时与限流</td>
+                    <td>不跑业务代码</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Worker</strong>（执行方）</td>
+                    <td><code>plaud-temporal-backend</code> (Go)</td>
+                    <td>长轮询拉任务跑 Workflow / Activity，执行中可调用外部服务</td>
+                    <td>无状态，随时可重启</td>
+                  </tr>
+                  <tr>
+                    <td><strong>外部服务</strong>（兼回调 Client）</td>
+                    <td><code>plaud-project-summary</code> (Python)</td>
+                    <td>被 Worker HTTP 触发（秒回 <code>202</code>），后台跑完总结后发 Signal 回调</td>
+                    <td><strong>不是 Worker</strong>（不轮询队列）</td>
+                  </tr>
+                </tbody>
+              </table></div>
+              <p><em>注：<code>plaud-api</code> 只是前置业务网关（鉴权/灰度），与 Temporal 无关。</em> 排雷：名字带 <code>temporal</code> 不等于 Server——类比 MySQL，官方镜像 <code>plaud-temporal</code> 才是数据库本体，注册了 <code>worker.Worker</code> 的 <code>plaud-temporal-backend</code> 只是连库干活的执行方，只调 <code>Client.Dial</code> 的都是 Client。</p>
+
+              <h4>1.2 一个具体 Case + 分步伪代码走查</h4>
+              <p><strong>具体 Case：</strong>用户在 Plaud App 选中 3 份面试材料（<code>简历.pdf</code> + <code>一面录音</code> + <code>岗位 JD</code>），选择「观点对比」策略，点击「生成多文件总结」。<br>
+              <em>前置条件：<code>plaud-temporal-backend</code>（Go Worker）启动时已注册好 <code>ProjectNoteWorkflow</code> 与两个 Activity，并常驻长轮询监听队列 <code>plaud-project-note-tasks</code>（注册代码见 6.1 节）。</em></p>
+
+              <p><strong>先看核心编排全貌（<code>ProjectNoteWorkflow</code> 完整函数）</strong><br>
+              先不要把主流程拆碎——下面就是运行在 Go Worker 上的<strong>完整 <code>ProjectNoteWorkflow</code> 伪代码</strong>，总共就三段：<strong>触发外部 AI（Step ②）→ 挂起等 Signal（Step ③）→ 回调通知业务方（Step ⑤）</strong>。</p>
+              <figure class="am-codeblock">
+                <figcaption class="am-code-head"><span class="am-code-title">编排全貌 · plaud-temporal-backend (Go Worker) 里的完整 ProjectNoteWorkflow</span><span class="am-code-lang">go</span></figcaption>
+                <pre class="am-code"><code data-lang="go">// 编排层禁止直接做网络 I/O，所有 HTTP 动作都委托给 Activity
+func ProjectNoteWorkflow(ctx workflow.Context, input ProjectNoteInput) error {
+    actCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+        StartToCloseTimeout: 30 * time.Second,           // 必填：短 HTTP 触发/回调超时
+    })
+    wfID := workflow.GetInfo(ctx).WorkflowExecution.ID   // "task_proj_1127"
+
+    // ★ Step ②：调度 Activity 发 HTTP POST 触发 Python（透传 workflow_id），拿到 202 即返回
+    err := workflow.ExecuteActivity(actCtx, CallProjectNoteAIActivity, AIRequest{
+        WorkflowID: wfID,
+        Strategy:   input.Strategy,
+        Files:      input.Files,
+    }).Get(ctx, nil)
+    if err != nil { return err }
+
+    // ★ Step ③：挂起等待外部 Signal（此时 Worker 销毁实例释放内存，0 内存占等待）
+    signalChan := workflow.GetSignalChannel(ctx, "project-note-result")
+    var aiResult SignalPayload
+    ok := waitWithTimeout(ctx, signalChan, &amp;aiResult, 10*time.Minute)
+    if !ok { return fmt.Errorf("ai summary timeout") }
+
+    // ★ Step ⑤：Signal 到达后任意 Worker 重放跳过 Step ②，消费结果并回调 plaud-file 结案
+    err = workflow.ExecuteActivity(actCtx, CallbackUpstreamActivity, CallbackReq{
+        TaskID:    input.TaskID,                         // "task_proj_1127"
+        Status:    aiResult.Status,                      // "success"
+        SummaryID: aiResult.SummaryID,                   // "sum_889"
+    }).Get(ctx, nil)                                     // 必须调 .Get() 等待回调完成
+    return err                                           // return nil → Workflow 正式 Completed
+}</code></pre>
+              </figure>
+
+              <p>有了上面的完整主线，再按时间顺序看清<strong>每一步跨服务调用的具体代码</strong>：</p>
+
+              <p><strong>Step ① 业务下单并秒回（<code>plaud-api</code> → <code>plaud-file</code> [Client] → <code>Temporal Server</code>）</strong><br>
+              网关鉴权转发后，<code>plaud-file</code> 落库生成 <code>task_id = "task_proj_1127"</code>，将其复用作 <strong><code>workflow_id</code></strong> 发 gRPC 给 Temporal Server 启动上面的 <code>ProjectNoteWorkflow</code>，不等待结果、毫秒级给前端返回 <code>200 OK</code>。</p>
+              <figure class="am-codeblock">
+                <figcaption class="am-code-head"><span class="am-code-title">Step ① · Client 启动方：plaud-file (Go)</span><span class="am-code-lang">go</span></figcaption>
+                <pre class="am-code"><code data-lang="go">func CreateProjectNoteTask(req CreateReq) HttpResp {
+    taskID := "task_proj_1127"
+    db.InsertTask(taskID, status="RUNNING", files=["简历.pdf", "一面录音", "JD"])
+
+    // 只发一次 gRPC 给 Temporal Server（永不直连 Worker）
+    // 注：Go SDK 的 ExecuteWorkflow 是异步下单立刻返回（不调 run.Get() 就不阻塞）
+    _, err := temporalClient.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
+        ID:        taskID,                      // ★ 业务 task_id 复用作 workflow_id
+        TaskQueue: "plaud-project-note-tasks",
+    }, "ProjectNoteWorkflow", ProjectNoteInput{
+        TaskID:   taskID,
+        Strategy: "观点对比",
+        Files:    ["简历.pdf", "一面录音", "JD"],
+    })
+    if err != nil { return HTTP 500 }
+    return HTTP 200 OK { task_id: taskID }      // 前端立刻返回，无排队阻塞
+}</code></pre>
+              </figure>
+
+              <p><strong>Step ② Worker 拉单并由 Activity 发起外部 HTTP（<code>Temporal Server</code> → <code>Go Worker</code> → <code>plaud-project-summary</code>）</strong><br>
+              Server 写下初始事件并入队；常驻 Go Worker 拉起 <code>ProjectNoteWorkflow</code> 走到 <code>CallProjectNoteAIActivity</code>，由 Activity 发起真正的 <code>http.Post</code> 并透传 <code>workflow_id</code>。</p>
+              <figure class="am-codeblock">
+                <figcaption class="am-code-head"><span class="am-code-title">Step ② · Go Worker Activity 真正发起外部 HTTP POST</span><span class="am-code-lang">go</span></figcaption>
+                <pre class="am-code"><code data-lang="go">func CallProjectNoteAIActivity(ctx context.Context, req AIRequest) error {
+    body, _ := json.Marshal(req)                         // 包含 workflow_id / strategy / files
+    resp, err := http.Post(
+        "http://plaud-project-summary/api/temporal/project-summary/process",
+        "application/json",
+        bytes.NewReader(body),
+    )
+    if err != nil {
+        return fmt.Errorf("http post failed: %w", err)   // 瞬时错误交由 Temporal 重试
+    }
+    defer resp.Body.Close()
+    if resp.StatusCode != 202 {
+        return fmt.Errorf("unexpected status: %d", resp.StatusCode)
+    }
+    return nil                                           // 收到 202 → Activity 结束释放槽位
+}</code></pre>
+              </figure>
+
+              <p><strong>Step ③ 外部服务秒回 202，Go Workflow 挂起释放内存（<code>plaud-project-summary</code> ⇄ <code>Go Worker</code>）</strong><br>
+              Python 外部服务接到 POST 后，把耗时 5~10 分钟的 Agent 总结丢进后台协程、立刻返回 <code>202 Accepted</code>。Go 侧触发 Activity 随之结束，<code>ProjectNoteWorkflow</code> 走到上面全貌代码里的 <code>waitWithTimeout(signalChan)</code> 挂起，<strong>Worker 销毁本次实例释放内存</strong>（状态持久化在 Server DB）。</p>
+              <figure class="am-codeblock">
+                <figcaption class="am-code-head"><span class="am-code-title">Step ③ · Python 外部服务 HTTP 入口秒回 202</span><span class="am-code-lang">python</span></figcaption>
+                <pre class="am-code"><code data-lang="python">@app.post("/api/temporal/project-summary/process")
+async def process(req: AIRequest):
+    asyncio.create_task(
+        run_agent_and_signal(req.workflow_id, req.files, req.strategy)
+    )
+    return Response(status_code=202)                     # 秒回 202，不占用 Go Worker 连接</code></pre>
+              </figure>
+
+              <p><strong>Step ④ 后台跑完并反向发 Signal（<code>plaud-project-summary</code> [反向 Client] → <code>Temporal Server</code>）</strong><br>
+              Python 后台耗时 5 分钟完成“压缩 → 文件关系 → 大纲 → Sub-agent/RAG 抽取 → 综合总结”并落业务库（生成 <code>summary_id = "sum_889"</code>）；随后复用进程内全局 <code>temporalio.client</code>，凭透传下来的 <code>workflow_id</code> 发 gRPC Signal 直达 Server。</p>
+              <figure class="am-codeblock">
+                <figcaption class="am-code-head"><span class="am-code-title">Step ④ · Python 后台跑完后反向作为 Client 发 Signal</span><span class="am-code-lang">python</span></figcaption>
+                <pre class="am-code"><code data-lang="python">async def run_agent_and_signal(workflow_id: str, files: list, strategy: str):
+    # 1. 后台多文件 Agent 流水线（Semaphore 保护下游 LLM RPM/TPM）
+    async with llm_semaphore:
+        summary_id = await run_multi_file_agent(files, strategy)  # → "sum_889"
+
+    # 2. ★ 反向扮演 Temporal Client（复用服务启动时连好的全局单例 client）
+    #    连接目标：plaud-temporal.infra.svc:7233, namespace="backend-ai"
+    handle = temporal_client.get_workflow_handle(workflow_id)     # "task_proj_1127"
+    await handle.signal("project-note-result", {                  # gRPC 直达 Server，无需队列
+        "status":     "success",
+        "summary_id": summary_id,                                 # 只传引用 ID，不传大文本
+    })</code></pre>
+              </figure>
+
+              <p><strong>Step ⑤ 唤醒任意 Worker 回调原 Client 收尾（<code>Temporal Server</code> → <code>Go Worker</code> → <code>plaud-file</code> [Client 启动方]）</strong><br>
+              Server 把 Signal 写入 Event History 并派新 <code>Workflow Task</code>；任意空闲 Go Worker 从头重放上面的 <code>ProjectNoteWorkflow</code>（跳过已完成的 Step ②、直接消费 Signal），推进到 <code>CallbackUpstreamActivity</code> 发 HTTP POST 回调最初的启动方 <strong><code>plaud-file</code>（它是 Client，不是 Worker）</strong>，更新业务库为 <code>COMPLETED</code> 并推送前端。</p>
+              <figure class="am-codeblock">
+                <figcaption class="am-code-head"><span class="am-code-title">Step ⑤ · Go Worker 回调 Activity + plaud-file（原 Client 启动方）落库结案</span><span class="am-code-lang">go</span></figcaption>
+                <pre class="am-code"><code data-lang="go">// 1) [Go Worker · Activity] 真正发 HTTP POST 回调业务方的代码
+func CallbackUpstreamActivity(ctx context.Context, req CallbackReq) error {
+    body, _ := json.Marshal(req)
+    resp, err := http.Post("http://plaud-file/v1/project/note-callback", "application/json", bytes.NewReader(body))
+    if err != nil { return err }                // 失败自动重试，保证回调必达
+    defer resp.Body.Close()
+    return nil
+}
+
+// 2) [Client 启动方 · 普通 HTTP 接口] plaud-file（★ 它是 Client，不是 Worker）
+func OnProjectNoteCallback(req CallbackReq) {
+    db.UpdateTask(req.TaskID, status="COMPLETED", summary_id=req.SummaryID)
+    pushToFrontend(req.TaskID, "总结已生成")
+}</code></pre>
+              </figure>
+
+              <h4>1.3 机制深挖：外部计算域的 Signal 为什么能精准打回 Server？</h4>
+              <p>结合上面的 Step ④，把最容易卡壳的三个底层机制一次说透：</p>
+              <ul>
+                <li><strong>不是 Worker 也能连 Server</strong>：<code>plaud-project-summary</code> 不注册 Workflow、不轮询 Task Queue，只需引入轻量 <code>temporalio.client.Client</code>，在 K8s 内网直连 <code>plaud-temporal:7233</code>（指定同一 <code>namespace="backend-ai"</code>）即可发送 Signal。</li>
+                <li><strong>无需 Task Queue，靠 <code>(namespace, workflow_id)</code> 精准路由</strong>：<code>handle.signal(...)</code> 发的是 <code>SignalWorkflowExecution</code> gRPC，只传 <code>workflow_id</code> + <code>signal_name</code> + <code>payload</code>。Server 在 DB 查到挂起中的 Workflow 后，在一个事务里写 <code>WorkflowExecutionSignaled</code> 事件并自动向其原队列派发新 <code>Workflow Task</code>，由<strong>任意一台</strong>空闲 Go Worker 接手。</li>
+                <li><strong>Payload 只传引用 ID，不传总结全文</strong>：Temporal 单条 Payload 有体积上限（默认 2MB），且所有 Signal 参数都会持久化进 Event History 随每次重放传输；因此总结正文先落业务库，Signal 里只传 <code>status</code> 与 <code>summary_id</code>。</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 2. 核心原语 ==================== -->
+        <section class="lesson-section" id="sec-concepts">
+          <h3>2. 核心原语：Workflow、Activity、Task Queue、Signal 与 Query</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>2.1 Workflow vs Activity：严格隔离「编排」与「副作用」</h4>
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>对比维度</th>
+                  <th>Workflow（流程编排器）</th>
+                  <th>Activity（实际干活的函数）</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>职责</strong></td>
+                  <td>定义执行顺序、分支、等待与协调逻辑</td>
+                  <td>执行真实 I/O（HTTP 请求、DB 读写、调用 LLM、文件操作）</td>
+                </tr>
+                <tr>
+                  <td><strong>确定性要求</strong></td>
+                  <td><strong>必须严格确定性</strong>（禁止直接用 <code>random</code> / <code>datetime.now()</code> / 外部 I/O，改用 <code>workflow.random()</code> 与 <code>workflow.now()</code>）</td>
+                  <td>不要求确定性，可自由做任意 I/O</td>
+                </tr>
+                <tr>
+                  <td><strong>失败恢复机制</strong></td>
+                  <td>读取 Server 事件历史从头重放快进</td>
+                  <td>按 <code>RetryPolicy</code> 重新执行（配合 Heartbeat 可断点续传）</td>
+                </tr>
+                <tr>
+                  <td><strong>典型生命周期</strong></td>
+                  <td>可运行数分钟乃至数月（等待期间 0 内存）</td>
+                  <td>必须设置超时（短任务设 <code>start_to_close</code>，长任务必配 <code>heartbeat_timeout</code>）</td>
+                </tr>
+              </tbody>
+            </table></div>
+            <p><strong>关键理解：Workflow 的“确定性”≠ 必须提前写死固定步骤。</strong>它指的是「给定相同输入 + 相同历史账本，重放必须走出一模一样的分支」——调 LLM 虽然每次结果不同，但只要关进 Activity，结果就会定格进历史账本，Workflow 依据这份历史结果做动态 <code>while</code> 循环依然是 100% 确定性的（详见第 7 节）。</p>
+
+            <p>以下用 <strong>Python SDK</strong> 展示与第 1 节等价的最小语法骨架，一眼看清四个核心装饰器如何协作（注意 Signal 名称显式指定为 <code>"project-note-result"</code>，与跨服务契约保持一致）：</p>
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">Workflow / Activity / Signal / Query 最小骨架（Python SDK）</span><span class="am-code-lang">python</span></figcaption>
+              <pre class="am-code"><code data-lang="python">from datetime import timedelta
+from temporalio import activity, workflow
+from temporalio.common import RetryPolicy
+
+@activity.defn
+async def call_ai_service(workflow_id: str, payload: dict) -> str:
+    """所有外部 I/O 必须放进 Activity；这里触发下游并返回 202。"""
+    async with aiohttp.ClientSession() as session:
+        async with session.post(URL, json={"workflow_id": workflow_id, **payload}) as resp:
+            return await resp.text()
+
+@workflow.defn
+class ProjectNoteWorkflow:
+    def __init__(self):
+        self._result: dict | None = None          # 重放时由事件历史自动还原
+
+    @workflow.run
+    async def run(self, payload: dict) -> dict:
+        await workflow.execute_activity(
+            call_ai_service,
+            args=[workflow.info().workflow_id, payload],
+            start_to_close_timeout=timedelta(seconds=30),
+            retry_policy=RetryPolicy(maximum_attempts=3, initial_interval=timedelta(seconds=1)),
+        )
+        # 挂起等待外部 Signal（期间 Worker 销毁实例，0 内存占用）
+        await workflow.wait_condition(lambda: self._result is not None, timeout=timedelta(minutes=10))
+        return self._result
+
+    @workflow.signal(name="project-note-result")  # ★ 显式对齐跨服务 Signal 名
+    async def on_project_note_result(self, data: dict):
+        self._result = data                       # Signal 会写入 Event History
+
+    @workflow.query
+    def get_status(self) -> str:
+        return "done" if self._result else "running"</code></pre>
+            </figure>
+
+            <h4>2.2 Signal vs Query：外部与运行中 Workflow 的两种交互</h4>
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>维度</th>
+                  <th>Signal（异步写入）</th>
+                  <th>Query（同步只读）</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>方向与作用</strong></td>
+                  <td>外部向 Workflow 推数据、驱动状态变化（如 AI 完成回调、人工审批）</td>
+                  <td>同步查询 Workflow 当前内存状态，禁止修改状态</td>
+                </tr>
+                <tr>
+                  <td><strong>持久化与路由</strong></td>
+                  <td><strong>写入 Event History</strong>；仅凭 <code>workflow_id</code> 由 Server 直接路由，不经 Task Queue</td>
+                  <td>不写历史；临时拉起一次只读重放返回结果</td>
+                </tr>
+                <tr>
+                  <td><strong>同步语义</strong></td>
+                  <td>异步（fire-and-forget）</td>
+                  <td>同步等待返回值</td>
+                </tr>
+              </tbody>
+            </table></div>
+
+            <h4>2.3 为什么 Task Queue 用「数据库 + 长轮询」而不用 Kafka？</h4>
+            <ul>
+              <li><strong>同步匹配（Sync Match）</strong>：如果有 Worker 正挂着长轮询，Server 直接把任务交过去，省去先落盘再拉取的延迟。</li>
+              <li><strong>精确一次派发</strong>：靠数据库锁（<code>SELECT ... FOR UPDATE</code>）保证同一 Task 不会被两个 Worker 同时领走。</li>
+              <li><strong>强事务原子性</strong>：写入 Event History 与创建下一个待办 Task 在<strong>同一个数据库事务</strong>里提交，杜绝“事件写了但队列没发出去”的分布式双写一致性难题。</li>
+            </ul>
+          </div></div>
+        </section>
+
+        <!-- ==================== 3. Activity Heartbeat 专题 ==================== -->
+        <section class="lesson-section" id="sec-heartbeat">
+          <h3>3. 长任务容错专题：Activity Heartbeat 与三种异步模式对比</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p><strong>先纠正一个常见误解：</strong>在 Temporal 官方体系里，<strong>直接把长计算放进 Activity + 打 Heartbeat 反而比「HTTP 202 + Signal」更简单、更标准</strong>（不用写 202 接口、后台协程、透传 <code>workflow_id</code> 和 Signal 超时逻辑）；<code>Signal</code> 的正统原生场景其实是等<strong>人工审批</strong>或<strong>不受控的第三方 Webhook（如支付回调）</strong>。</p>
+
+              <h4>3.1 为什么「HTTP 202 + Signal」怕下游 OOM？Heartbeat 解决什么？</h4>
+              <p>假设 Workflow 中把总超时设为 <strong>10 分钟</strong>（原生模式在 <code>execute_activity</code> 的 <code>start_to_close_timeout</code> 配；202 + Signal 模式在 <code>waitWithTimeout</code> 配）。当 <strong>外部 Python 服务（<code>plaud-project-summary</code>）的 Pod 在第 20 秒突然 OOM 挂掉</strong>时：</p>
+              <ul>
+                <li><strong>HTTP 202 + Signal 的盲区</strong>：Python 内存里的后台协程瞬间消失，再也不会发 Signal 回来；Temporal DB 里状态虽然没丢，但记着的是“下游已接单，正在正常等 Signal”，<strong>分不清 Python 是正在算还是已经死透了</strong>，只能让用户白等满 10 分钟超时才兜底重跑。</li>
+                <li><strong><code>Activity Heartbeat</code> 的三大能力</strong>（在 Workflow 侧配置 <code>heartbeat_timeout=30s</code>）：
+                  <ol>
+                    <li><strong>秒级 OOM 感知</strong>：执行期间定期打心跳；一旦 Pod OOM 断心跳，<strong>30 秒内</strong>立刻触发重试换健康 Pod 拉起（SDK 内置节流，默认约按超时的 80% 合并发送）。</li>
+                    <li><strong>断点续传（Heartbeat Details）</strong>：心跳可附带进度（如已完成分段 ID 列表），新 Pod 接手读取 <code>heartbeat_details</code> 接着跑，不重烧 Token。</li>
+                    <li><strong>取消信号传递通道</strong>：Temporal Server 无法主动 push 取消，而是<strong>借下一次 Heartbeat 响应把取消信号带回 Worker</strong>（Python 抛 <code>CancelledError</code>），马上停掉后续 LLM 调用止损。</li>
+                  </ol>
+                </li>
+              </ul>
+
+              <h4>3.2 实战写法：零侵入后台心跳协程 &amp; HTTP 不互斥</h4>
+              <ul>
+                <li><strong>不用在每个工具/操作里到处写 <code>heartbeat()</code></strong>：只需在 Activity 最外层挂一个 <strong>10 行后台定时协程</strong>（每 10 秒报一次平安），业务代码零侵入，还能避免“思考型大模型单次推理 45 秒超过 30 秒心跳超时”的误杀。</li>
+                <li><strong>HTTP 方式与 Heartbeat 不互斥</strong>：真正耗时 5~10 分钟的是 <code>plaud-project-summary</code>，所以改造对象正是它——要么<strong>彻底改成 Python Worker（形态 1A：砍掉中间 Go Worker，形成 <code>plaud-file ↔ Server ↔ plaud-project-summary</code> 黄金三进程；或形态 1B：保留 Go Workflow 跨语言调 Python Activity）</strong>，要么<strong>轻改保留 HTTP 202 入口、用 <code>Async Activity Completion</code>（传 <code>task_token</code> + 外部定时心跳）</strong>。</li>
+              </ul>
+
+              <h4>3.3 三种长耗时异步架构模式对比</h4>
+              <p>把 Plaud 现有的「HTTP 202 + Signal」与两种 Heartbeat 模式放在同一坐标系对比：</p>
+            </div>
+
+            <figure class="am-diagram am-flow">
+              <img class="lesson-svg" src="../assets/diagrams/diagram-temporal-heartbeat-vs-signal.svg" width="1040" height="500" alt="三种长耗时异步模式对比：HTTP 202 + Signal vs 原生 Python Worker + Heartbeat vs Async Activity Completion + 外部心跳" loading="lazy">
+              <figcaption>长任务三种模式架构权衡：模式 1 强解耦但 OOM 感知慢；模式 2 容错最完整且代码最简；模式 3 兼顾跨语言 HTTP 解耦与 30s 级探活。</figcaption>
+            </figure>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">零侵入后台心跳协程 + 断点续传 + Async Activity Completion 外部心跳对照</span><span class="am-code-lang">python</span></figcaption>
+              <pre class="am-code"><code data-lang="python">import asyncio
+from temporalio import activity
+from temporalio.client import Client
+
+# ========== 通用最佳实践：Activity 入口挂 10 行后台定时心跳（零侵入业务代码） ==========
+@activity.defn
+async def run_long_ai_task(req: dict) -> str:
+    async def keep_alive():
+        while True:
+            activity.heartbeat("alive")           # 每 10s 报平安；Pod 一旦 OOM 协程随之消失
+            await asyncio.sleep(10)
+
+    hb_task = asyncio.create_task(keep_alive())
+    try:
+        # 内部随便调思考型模型（哪怕单次卡 45s 也不会误超时）或跑 Deep Agent
+        return await execute_business_logic(req)
+    finally:
+        hb_task.cancel()                          # 结束或被取消时清理协程
+
+# ========== 模式 2（分段任务）：心跳携带已完成 ID 实现无损断点续传 ==========
+@activity.defn
+async def summarize_sections(sections: list[str]) -> list[str]:
+    info = activity.info()
+    # ★ 不仅恢复索引，更要恢复已完成分段的落库 ID，否则重试后前面分段的结果会丢失
+    done_ids: list[str] = list(info.heartbeat_details[0]) if info.heartbeat_details else []
+    for sec in sections[len(done_ids):]:
+        sec_id = await run_llm_and_save_section(sec)
+        done_ids.append(sec_id)
+        activity.heartbeat(done_ids)              # 保活 + 持久化进度列表 + 接收取消信号
+    return done_ids
+
+# ========== 模式 3（保留 HTTP 202）：Async Activity Completion + 外部打心跳 ==========
+# 1) Go Worker 发 HTTP POST 时透传 activity.GetInfo(ctx).TaskToken，并返回 activity.ErrResultPending
+# 2) 下游 Python 仍是普通 HTTP 服务，后台按 task_token 定期打心跳并最终 complete（替代 Signal）：
+async def run_external_summary(client: Client, task_token: bytes, req: dict):
+    handle = client.get_async_activity_handle(task_token=task_token)
+    async def keep_alive():
+        while True:
+            await handle.heartbeat("alive")       # HTTP 外部服务照常拥有 30s 探活！
+            await asyncio.sleep(10)
+
+    hb_task = asyncio.create_task(keep_alive())
+    try:
+        summary_id = await execute_business_logic(req)
+        await handle.complete({"summary_id": summary_id})
+    finally:
+        hb_task.cancel()</code></pre>
+            </figure>
+          </div>
+        </section>
+
+        <!-- ==================== 4. 底层原理：重建不是恢复 ==================== -->
+        <section class="lesson-section" id="sec-replay">
+          <h3>4. 底层运行原理：重建不是恢复 &amp; 长轮询拉取</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>理解 Temporal 为什么能做到“Worker 随时宕机不丢状态、Workflow 跑几个月占 0 内存”，核心在于打破一个直觉误区：</p>
+              <ul>
+                <li><strong>❌ 常见误解（恢复）</strong>：Workflow 启动后常驻 Worker 内存，遇到 <code>await</code> 就挂起协程，等 Activity 返回再继续。</li>
+                <li><strong>✅ 真实机制（重建）</strong>：像“关掉游戏 → 重开 → 靠存档录像快进到当前进度”。每次有新事件（Activity 完成、Signal 到达、Timer 到期），任意一台 Worker 都会<strong>新建一个 Workflow 实例，从头跑一遍代码</strong>——遇到历史里已有结果的 <code>await</code> 直接跳过，推进到下一个未完成的 <code>await</code> 产出命令后，<strong>实例立刻销毁释放内存</strong>。</li>
+              </ul>
+
+              <div class="am-table-wrap"><table>
+                <thead>
+                  <tr>
+                    <th>维度</th>
+                    <th>Workflow Task（“通知 / 决策”）</th>
+                    <th>Activity Task（“干活 / I/O”）</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Server 下发内容</strong></td>
+                    <td>Event History 事件历史</td>
+                    <td>Activity 函数名 + 参数</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Worker 动作</strong></td>
+                    <td>重放 Workflow 代码，决策下一步命令</td>
+                    <td>执行真实 HTTP / DB / LLM 调用</td>
+                  </tr>
+                  <tr>
+                    <td><strong>耗时级别</strong></td>
+                    <td>毫秒级</td>
+                    <td>秒级到分钟级</td>
+                  </tr>
+                </tbody>
+              </table></div>
+            </div>
+
+            <figure class="am-diagram am-seq">
+              <img class="lesson-svg" src="../assets/diagrams/diagram-temporal-replay-timeline.svg" width="1020" height="450" alt="Temporal 重建不是恢复：Workflow Task、Activity Task 与 Event History 事件重放时间线" loading="lazy">
+              <figcaption>事件重放时间线：Worker 每次遇 <code>await</code> 即销毁实例；Server 端不断追加的 Event History 才是唯一真相源，因此可无缝切换 Worker Pod 继续推进。</figcaption>
+            </figure>
+
+            <div class="am-md">
+              <h4>4.1 重放遇到 Activity 时的三态精确规则</h4>
+              <p>很多同学会问：“重放跳过前面步骤到底怎么做到不重复执行？” Temporal Server 的 Event History 记录了每一步 Activity 状态，重放走到 <code>execute_activity</code> 时只分 3 种情况：</p>
+              <ol>
+                <li><strong>账本记着「已成功（<code>ActivityTaskCompleted</code>）」</strong>：SDK 直接把账本里存的旧返回值吐给变量，<strong>绝不重新执行</strong>（毫秒级跳过）。</li>
+                <li><strong>账本「尚无记录」</strong>：这才是真正的新步骤，下发命令给 Server 派发给 Worker <strong>真正执行</strong>。</li>
+                <li><strong>之前「失败 / 心跳超时」</strong>：还在 <code>RetryPolicy</code> 额度内时，Server 在后台自动退避重试，根本不惊动 Workflow；重试耗尽彻底失败（<code>ActivityTaskFailed</code>）后，才会在重放时把异常抛给 Workflow 的 <code>try / except</code> 走降级分支。</li>
+              </ol>
+
+              <h4>4.2 Event History 到底存什么？底层用什么数据库？</h4>
+              <p><strong>Event History 不是专门存 Signal 的表</strong>——它是某一个 Workflow 实例从生到死的<strong>完整追加式流水账（类似 MySQL WAL / 银行流水）</strong>，Signal 只是其中一种事件。以 <code>task_proj_1127</code> 为例，账本里按顺序记着：</p>
+              <p><code>WorkflowExecutionStarted</code>（入参）→ <code>ActivityTaskCompleted</code>（202 触发成功，重放跳过靠它）→ <code>TimerStarted</code>（10 分钟超时定时器）→ <strong><code>WorkflowExecutionSignaled</code>（Signal 只是这一条）</strong> → <code>TimerCanceled</code> → <code>ActivityTaskCompleted</code>（回调 <code>plaud-file</code>）→ <code>WorkflowExecutionCompleted</code>。</p>
+              <div class="am-table-wrap"><table>
+                <thead>
+                  <tr>
+                    <th>部署规模</th>
+                    <th>Temporal Server 底层数据库</th>
+                    <th>选型说明</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>本地开发 / 测试</strong></td>
+                    <td><strong>SQLite</strong></td>
+                    <td><code>temporal server start-dev</code> 内置，零配置秒起</td>
+                  </tr>
+                  <tr>
+                    <td><strong>绝大多数生产环境（首选）</strong></td>
+                    <td><strong>PostgreSQL</strong> 或 <strong>MySQL 8.0+</strong></td>
+                    <td>v1.20+ 原生支持 SQL Visibility（Web UI 检索），配一个云 RDS 即可跑完整套服务，<strong>不用额外搭 ES</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>超大规模 / 极高写入</strong></td>
+                    <td><strong>Cassandra</strong> + <strong>Elasticsearch</strong></td>
+                    <td>单库写吞吐扛不住时才用：Cassandra 扛海量事件写入，ES 负责检索</td>
+                  </tr>
+                </tbody>
+              </table></div>
+
+              <h4>4.3 Worker 长轮询（Long Polling）机制</h4>
+              <ul>
+                <li><strong>全部由 SDK 自动托管</strong>：业务代码只需 <code>worker.New(...)</code> 并注册 Workflow/Activity，SDK 会自动拉起 Poller 协程循环发起 <code>PollWorkflowTaskQueue</code> 与 <code>PollActivityTaskQueue</code> gRPC 长轮询。</li>
+                <li><strong>为什么用长轮询而非定时短轮询</strong>：空闲时只挂一条 gRPC 连接不发无效请求；新任务一入队立即毫秒级返回；默认 60s 无任务则空返回并立刻重连，避免死连接。</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 5. 调度与五层限流 ==================== -->
+        <section class="lesson-section" id="sec-ratelimit">
+          <h3>5. 调度削峰：五层限流闸门与 100 并发实战</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>Temporal 的调度本质不是预排时间表，而是<strong>「Task Queue 持久化待办 + Worker 长轮询按限流闸门匀速领活」</strong>。假设前端瞬间涌入 <strong>100 个多文件总结请求</strong>，下游 LLM 有严格的 RPM/TPM 限制，整条链路靠五层闸门协同削峰：</p>
+            </div>
+
+            <figure class="am-diagram am-flow">
+              <img class="lesson-svg" src="../assets/diagrams/diagram-temporal-rate-limit-gates.svg" width="1020" height="480" alt="Temporal 五层限流闸门与 100 个并发 LLM 请求削峰填谷全景" loading="lazy">
+              <figcaption>五层限流闸门与 100 并发实战（右侧按「标准长 Activity 占槽 5 分钟」的经典模型演示）：核心价值是把“待办列表”彻底交给数据库，前端毫秒级收 200 OK，其余 80 个任务 0 内存静躺 DB 等待轮转。</figcaption>
+            </figure>
+
+            <div class="am-md">
+              <h4>Worker 限流旋钮速查（<code>worker.Options</code>）</h4>
+              <div class="am-table-wrap"><table>
+                <thead>
+                  <tr>
+                    <th>配置旋钮</th>
+                    <th>作用</th>
+                    <th>控制粒度</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>MaxConcurrentActivityExecutionSize</code></td>
+                    <td>单 Worker 同时执行 Activity 的最大并发数</td>
+                    <td>Worker 本地槽位</td>
+                  </tr>
+                  <tr>
+                    <td><code>MaxConcurrentWorkflowTaskExecutionSize</code></td>
+                    <td>单 Worker 同时处理 Workflow 决策的最大并发数</td>
+                    <td>Worker 本地槽位</td>
+                  </tr>
+                  <tr>
+                    <td><code>WorkerActivitiesPerSecond</code></td>
+                    <td>单个 Worker 每秒最多启动的 Activity 数</td>
+                    <td>Worker 本地限速</td>
+                  </tr>
+                  <tr>
+                    <td><code>TaskQueueActivitiesPerSecond</code></td>
+                    <td><strong>整条 Task Queue 每秒最多启动的 Activity 总数</strong>（多 Pod 扩容时总量仍受控）</td>
+                    <td><strong>Server 全局限速（最强）</strong></td>
+                  </tr>
+                </tbody>
+              </table></div>
+
+              <p><strong>⚠️ 生产细节辨析——202 异步模式下的槽位释放时机：</strong></p>
+              <ul>
+                <li>如果 Activity 是<strong>同步等待</strong>（或原生 Python 长 Activity），它跑完 5 分钟释放槽位后，Server 才放下一个任务，<code>MaxConcurrentActivityExecutionSize</code> 就是精准背压。</li>
+                <li>如果像 Plaud 现状那样下游收到请求就<strong>秒回 <code>202 Accepted</code></strong>、后台异步跑完再发 <code>Signal</code>，那么触发用 HTTP Activity 返回 202 时槽位就已经释放了——此时真正保护 LLM 不被压垮的闸门是下游 Python 内部的 <code>asyncio.Semaphore(3)</code>（以及 <code>TaskQueueActivitiesPerSecond</code> 控制单位时间投递速率）。</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 6. 跨服务契约与错误处理 ==================== -->
+        <section class="lesson-section" id="sec-contract">
+          <h3>6. 跨服务契约、错误处理与 K8s 容错</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>6.1 跨语言 SDK 命名避坑与多业务队列隔离</h4>
+            <ul>
+              <li><strong>⚠️ 避坑：Go 与 Python SDK 启动方法命名相反</strong>（这也是阅读跨语言代码时最容易混淆的点）：
+                <ul>
+                  <li><strong>异步下单、立刻返回 Handle</strong>：Go 叫 <code>client.ExecuteWorkflow(...)</code>（不调 <code>run.Get()</code> 就不阻塞，见 Step ①）；Python 叫 <code>client.start_workflow(...)</code>。</li>
+                  <li><strong>同步阻塞、等 Workflow 跑完拿结果</strong>：Go 需要再调 <code>run.Get(ctx, &amp;res)</code>；Python 直接调 <code>client.execute_workflow(...)</code>。</li>
+                </ul>
+              </li>
+              <li><strong><code>Workflow Type</code> vs <code>Workflow ID</code></strong>：Type 是流程模板名（如 <code>"ProjectNoteWorkflow"</code>），ID 是实例唯一键（Plaud 直接复用业务 <code>task_id</code>，方便日志串联、Signal 路由和 Web UI 检索）。</li>
+              <li><strong>Namespace 隔离</strong>：类似 K8s Namespace，不同环境或业务线（如 <code>backend-ai</code>）的 Workflow ID 与 Task Queue 互相隔离。</li>
+            </ul>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">Worker 多业务队列注册（plaud-temporal-backend · internal/registry/registry.go）</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">// 进程启动时声明式注册多个 Worker：一业务一队列，各自并发与限流互不影响
+var Workers = []WorkerDef{
+    {Name: "ocr",                 TaskQueue: "plaud-ocr-tasks",                 MaxConcurrentActivities: 20},
+    {Name: "overview",            TaskQueue: "plaud-overview-tasks",            MaxConcurrentActivities: 20},
+    {Name: "project_note",        TaskQueue: "plaud-project-note-tasks",        MaxConcurrentActivities: 20},
+    {Name: "transcript-compress", TaskQueue: "plaud-transcript-compress-tasks", MaxConcurrentActivities: 20},
+}</code></pre>
+            </figure>
+
+            <h4>6.2 分级错误处理与云原生 K8s 故障自愈</h4>
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>故障场景</th>
+                  <th>性质判断</th>
+                  <th>Temporal / 工程处置方式</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>网络抖动、下游 503、LLM 429 限流</td>
+                  <td>可重试瞬时故障</td>
+                  <td>Activity 配置 <code>RetryPolicy</code>（指数退避 <code>backoff_coefficient=2.0</code>）+ 下游 Model Hub 节点调度</td>
+                </tr>
+                <tr>
+                  <td>参数校验失败、权限缺失、永久配置错</td>
+                  <td>不可重试业务错</td>
+                  <td>抛出 <code>ApplicationError(..., non_retryable=True)</code> 立即失败，不浪费重试次数</td>
+                </tr>
+                <tr>
+                  <td>Worker Pod 滚动发版 / 优雅关停</td>
+                  <td>预期内停机</td>
+                  <td>K8s 摘流停止拉新 Task，等待宽限期（如 30~60s）收尾；若超时被强杀，Server 租约/心跳超时后自动派给健康 Pod</td>
+                </tr>
+                <tr>
+                  <td>运行长任务时 Pod 突然 OOM</td>
+                  <td>突发进程猝死</td>
+                  <td>若采用 <strong>Activity Heartbeat</strong>，30s 内检测断连并带 <code>heartbeat_details</code> 漂移重跑；若为 <strong>202 + Signal</strong>，需依赖 <code>wait_condition</code> 总超时兜底重投</td>
+                </tr>
+              </tbody>
+            </table></div>
+          </div></div>
+        </section>
+
+        <!-- ==================== 7. 自主 Agent × Temporal ==================== -->
+        <section class="lesson-section" id="sec-deepagent">
+          <h3>7. 自主 AI Agent（Deep Agents）× Temporal：动态每步如何持久化？</h3>
+          <div class="lesson-body"><div class="am-md">
+            <p>如果多文件总结是<strong>固定阶段流水线</strong>（压缩 → 关系 → 大纲 → Section → Reduce），直接拆成 5 个 Temporal Activity 即可天然获得每步持久化。<strong>但如果它是纯自主 Agent（如基于 LangGraph 的 Deep Agents）——每一步调什么工具、跑几轮在运行前完全不确定——就不能硬拆成固定阶段。</strong>此时生产落地有两条成熟路线：</p>
+
+            <h4>7.1 路线 1（使用现成 Deep Agents / LangGraph，强烈推荐）：双层持久化</h4>
+            <p>Temporal 不关心 Agent 内部走几步，只将其包成 <strong>1 个挂有后台定时心跳的长 Activity</strong>；内部动态每一步的状态持久化交给 LangGraph 的外部 Checkpointer，两者分工明确、缺一不可：</p>
+            <ul>
+              <li><strong>内层（LangGraph <code>AsyncPostgresSaver</code>）负责「记住动态跑到哪一步」</strong>：固定 <code>thread_id = workflow_id</code>，每跑完任意一轮规划、读文件或工具调用，自动将完整 <code>State</code>（消息历史、<code>todos</code>、工具回执）快照入 Postgres；Agent 读写的文件落 S3 / Postgres（<strong>绝不写 Pod 本地 <code>/tmp</code></strong>）。</li>
+              <li><strong>外层（Temporal Activity + 10s 定时 Heartbeat）负责「30 秒发现 Pod 死了并拉起 + 随时取消」</strong>：如果只有 Checkpointer 没有 Heartbeat，Pod 第 1 分钟 OOM 后断点虽在库里，仍要干等 15 分钟总超时才被拉起；加上 <code>heartbeat_timeout=30s</code> 后，30 秒内换健康 Pod 凭同一 <code>thread_id</code> 调 <code>agent.astream(None, config)</code> 无缝续跑。</li>
+            </ul>
+
+            <h4>7.2 路线 2（自研 Agent Loop / OpenAI Agents SDK）：把动态 <code>while</code> 循环写成 Workflow</h4>
+            <p>Temporal Workflow 并非静态 DAG，完全支持运行时决定调用什么工具的动态循环——只要把“单次 LLM 推理”与“单次 Tool 执行”封装成 Activity，历史账本就会把每一轮动态决策定格下来，重放 100% 确定：</p>
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">路线 2：全原生 Temporal Durable Agent Loop（每轮动态决策与工具调用自动持久化）</span><span class="am-code-lang">python</span></figcaption>
+              <pre class="am-code"><code data-lang="python">@workflow.defn
+class DynamicAgentWorkflow:
+    @workflow.run
+    async def run(self, user_query: str) -> str:
+        messages = [{"role": "user", "content": user_query}]
+
+        # ★ 跑几轮、每轮调什么工具，运行前完全不确定！
+        for step in range(max_steps):
+            # 1) 调一次 LLM（结果写入 Event History，重放时直接复用）
+            llm_resp = await workflow.execute_activity(
+                call_llm_act, messages, start_to_close_timeout=timedelta(minutes=2)
+            )
+            messages.append(llm_resp)
+
+            if not llm_resp.get("tool_calls"):
+                return llm_resp["content"]
+
+            # 2) 按本轮模型动态提出的工具列表并行执行（大输出采用 Claim Check 存引用 ID）
+            tool_results = await asyncio.gather(*[
+                workflow.execute_activity(
+                    run_tool_act, tc,
+                    start_to_close_timeout=timedelta(minutes=5),
+                    heartbeat_timeout=timedelta(seconds=30),
+                )
+                for tc in llm_resp["tool_calls"]
+            ])
+            messages.extend(tool_results)</code></pre>
+            </figure>
+
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>实现形态</th>
+                  <th>推荐路线</th>
+                  <th>谁管动态每步持久化</th>
+                  <th>核心取舍</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>现成 <code>deepagents</code> / LangGraph</strong></td>
+                  <td><strong>路线 1</strong>（单 Activity + Heartbeat + Postgres Checkpointer）</td>
+                  <td>LangGraph Postgres Checkpointer（内）+ Temporal（外）</td>
+                  <td>改造成本最低，直接复用框架全部能力；需配套持久化文件存储</td>
+                </tr>
+                <tr>
+                  <td><strong>自研 Agent Loop / OpenAI Agents SDK</strong></td>
+                  <td><strong>路线 2</strong>（Workflow 即 <code>while</code> 循环，LLM/Tool 为 Activity）</td>
+                  <td>Temporal Event History 一家全包</td>
+                  <td>架构最纯粹，Web UI 可直接追踪每轮思考与工具；大上下文需用 Claim Check 传引用 ID</td>
+                </tr>
+              </tbody>
+            </table></div>
+          </div></div>
+        </section>
+
+        <!-- ==================== 8. 总结与面试自检 ==================== -->
+        <section class="lesson-section" id="sec-checklist">
+          <h3>8. 一句话总结与面试高频自检</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>六条核心心智模型</h4>
+            <ol>
+              <li><strong>本质</strong>：把每一步结果持久化为 Server DB 事件历史，靠确定性重放保证业务代码一定执行到 <code>return</code>。</li>
+              <li><strong>三进程解耦</strong>：Client 永不直连 Worker，全部经 Server 中转；Worker 完全无状态，随时可崩溃扩容。</li>
+              <li><strong>重建不是恢复</strong>：每次新事件到达都新建 Workflow 实例靠历史快进，遇 <code>await</code> 即销毁释放内存。</li>
+              <li><strong>调度即持久化队列 + 限流</strong>：<code>start_workflow</code> 秒回入库，Worker 长轮询按本地槽位与全局速率匀速消化。</li>
+              <li><strong>跨语言协作</strong>：Go 编排 + Python AI 靠 <code>Workflow Type + Task Queue + task_id</code> 极简契约打通，下游反向当 Client 发 Signal。</li>
+              <li><strong>长任务保活选型</strong>：HTTP 202 + Signal 解耦强但 OOM 感知慢；原生 <code>Activity Heartbeat</code> 或 <code>Async Activity Completion</code> 可实现 30s 探活、断点续传与取消传递。</li>
+            </ol>
+
+            <h4>面试高频深挖自检（点击展开参考思路）</h4>
+            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
+              <summary style="cursor:pointer;font-weight:700">Q1：为什么你们用 HTTP 异步计算 + Signal 回传，而不用 Activity Heartbeat？</summary>
+              <p style="margin-top:10px">先给<strong>现实工程原因</strong>：Go 后端统一维护多业务共享的 Temporal Worker 集群，Python AI 总结服务是独立 HTTP 服务，采用 HTTP 202 + Signal 复用现有网关、灰度与 Python 生态，避免额外运维 Python Worker 集群。再主动点出<strong>权衡代价与演进方案</strong>：202 返回后 Temporal 看不到 Python Pod 实时生死，若中途 OOM 只能等 <code>wait_condition</code> 总超时（5~10 min）；若要补齐 30s 级 OOM 感知、进度断点续传和任务取消，可升级为<strong>原生 Python Worker + <code>activity.heartbeat(progress)</code></strong>，或在不改变独立 HTTP 架构前提下改用 <strong>Async Activity Completion（传 <code>task_token</code> + 下游外部打心跳）</strong>。</p>
+            </details>
+
+            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
+              <summary style="cursor:pointer;font-weight:700">Q2：长任务跑 3 分钟，但 K8s Pod 关停宽限期只有 30 秒，或者 Pod 突然 OOM，怎么防止任务丢？</summary>
+              <p style="margin-top:10px">分两层答：<strong>① 优雅关停（SIGTERM）</strong>：Pod 收到信号先摘流停止领新任务，尽量在宽限期内把短收尾做完；若超过 30s 被 SIGKILL 强杀，任务记录仍安全持久化在 Temporal Server DB 中。<strong>② 强杀 / OOM 恢复</strong>：依赖 Temporal 的故障探测自动重投到健康 Pod——若跑在带 <code>heartbeat_timeout=30s</code> 的 Activity 内，30s 内即可自动漂移并读取 <code>heartbeat_details</code> 从已完成 section 断点续跑；同时下游写库/回调需基于 <code>task_id</code> 做幂等防重。</p>
+            </details>
+
+            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
+              <summary style="cursor:pointer;font-weight:700">Q3：为什么 Workflow 代码里严禁直接调用 <code>datetime.now()</code> 或 <code>random.random()</code>？</summary>
+              <p style="margin-top:10px">因为 Temporal 采用<strong>事件重放重建</strong>机制：同一个 Workflow 会被不同 Worker 从头执行多次，每次把历史结果喂给 <code>await</code> 快进。如果代码里依赖实时时钟或随机数，重放时走出的分支会与原始事件历史对不上，直接触发 <code>NonDeterminismError</code>。因此必须使用框架提供的确定性 API（<code>workflow.now()</code>、<code>workflow.random()</code>），让首次执行的值记录在 Event History 中供后续重放复现。</p>
+            </details>
+
+            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
+              <summary style="cursor:pointer;font-weight:700">Q4：如果多文件总结用的是纯自主 Deep Agent（步骤动态不确定），怎么结合 Temporal 做到限流 10 分钟后或 OOM 后断点续跑？</summary>
+              <p style="margin-top:10px">采用<strong>双层持久化（路线 1）</strong>：外层用 1 个 Temporal Activity 包住 Deep Agent，在入口挂一个 10 行后台定时心跳协程（每 10s <code>activity.heartbeat()</code>，<code>heartbeat_timeout=30s</code>）；内层给 Deep Agent 挂载外部 <code>AsyncPostgresSaver</code> Checkpointer（固定 <code>thread_id = workflow_id</code>）并将读写文件落 S3/Postgres（不放 <code>/tmp</code>）。无论 Pod OOM 还是 LLM 限流退避 10 分钟后重试，Temporal 负责快速拉起新 Pod，新 Pod 凭同一 <code>thread_id</code> 直接从 Postgres 恢复上一步 State 续跑，既不丢状态也不重复烧 Token。</p>
+            </details>
+
+            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
+              <summary style="cursor:pointer;font-weight:700">Q5：自己部署一套 Temporal Server，底层数据库怎么选？Event History 只存 Signal 吗？</summary>
+              <p style="margin-top:10px">绝大多数生产场景直接选 <strong>PostgreSQL</strong>（或 MySQL 8.0+）云 RDS 即可——Temporal v1.20+ 已支持 SQL 原生 Visibility，无需额外维护 Elasticsearch；仅超大规模写吞吐才上 Cassandra + ES。Event History 存的是整个 Workflow 实例从启动到结案的完整追加式流水账（入参、每次 Activity 结果、定时器、Signal、最终结果），Signal 只是其中一种事件。</p>
+            </details>
+          </div></div>
+        </section>
+
+        <nav class="chapter-nav" aria-label="页面导航">
+          <a href="../index.html#overview">← 返回笔记总目录</a>
+          <a href="#temporal-guide">回到本页顶部 ↑</a>
+        </nav>
+      </article>
+
+      <footer class="footer">
+        <p>由 <code>infra/temporal_notes.md</code> 重构升级为 HTML 架构笔记 · 样式与 <code>learn-agent/docs/tutorial.html</code> 保持一致。</p>
+      </footer>
+    </div>
+  </main>
+</div>
+
+<dialog id="diagram-view" aria-labelledby="diagram-title">
+  <div class="dialog-bar">
+    <span id="diagram-title">图示</span>
+    <div>
+      <button id="diagram-size" type="button">原始尺寸</button>
+      <button id="diagram-close" type="button">关闭</button>
+    </div>
+  </div>
+  <div id="diagram-canvas" class="diagram-canvas"></div>
+</dialog>
+</body>
+</html>

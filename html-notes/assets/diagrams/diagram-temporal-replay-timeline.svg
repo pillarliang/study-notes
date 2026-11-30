@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="am-diagram" viewBox="0 0 1020 450" aria-label="Temporal 重建不是恢复：Workflow Task、Activity Task 与 Event History 事件重放时间线">
+<style>
+  svg { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .bg { fill: #ffffff; }
+  .lane-w { fill: #f0f9ff; stroke: #bae6fd; stroke-width: 1.2; rx: 8px; }
+  .lane-a { fill: #fffbeb; stroke: #fde68a; stroke-width: 1.2; rx: 8px; }
+  .lane-h { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.2; rx: 8px; }
+  .lane-title { font-size: 12px; font-weight: 700; fill: #0f172a; }
+  .box-wf { fill: #ffffff; stroke: #0284c7; stroke-width: 1.5; rx: 6px; }
+  .box-act { fill: #ffffff; stroke: #d97706; stroke-width: 1.5; rx: 6px; }
+  .box-sig { fill: #ecfdf5; stroke: #059669; stroke-width: 1.5; rx: 6px; }
+  .box-hist { fill: #ffffff; stroke: #64748b; stroke-width: 1.2; rx: 5px; }
+  .h4 { font-size: 11.5px; font-weight: 700; fill: #0f172a; }
+  .txt { font-size: 10.5px; fill: #334155; }
+  .txt-blue { font-size: 10.5px; fill: #0369a1; font-weight: 600; }
+  .txt-red { font-size: 10px; fill: #dc2626; font-weight: 700; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; fill: #1e293b; }
+  .edge { fill: none; stroke: #475569; stroke-width: 1.4; }
+  .edge-dash { fill: none; stroke: #0284c7; stroke-width: 1.3; stroke-dasharray: 4 3; }
+</style>
+<defs>
+  <marker id="ar" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M0,1 L9,5 L0,9 z" fill="#475569"/>
+  </marker>
+</defs>
+
+<rect class="bg" x="0" y="0" width="1020" height="450"/>
+
+<!-- Three horizontal lanes -->
+<rect class="lane-w" x="18" y="18" width="984" height="132"/>
+<text class="lane-title" x="30" y="38">Worker · Workflow Task（毫秒级 · 每次新建实例 → 历史快进 → 遇 await 销毁释放内存）</text>
+
+<rect class="lane-a" x="18" y="166" width="984" height="106"/>
+<text class="lane-title" x="30" y="186">Worker · Activity Task &amp; 外部事件（真实 I/O · 秒~分钟级）</text>
+
+<rect class="lane-h" x="18" y="288" width="984" height="144"/>
+<text class="lane-title" x="30" y="308">Temporal Server · Event History（持久化事件日志：每次 Workflow Task 的重放依据）</text>
+
+<!-- Workflow Task #1 -->
+<rect class="box-wf" x="34" y="50" width="174" height="86"/>
+<text class="h4" x="44" y="68">Workflow Task #1</text>
+<text class="txt" x="44" y="85">• 新建实例（Worker A）</text>
+<text class="txt" x="44" y="101">• 走到 await activity</text>
+<text class="txt-red" x="44" y="121">✕ 产出命令后实例销毁</text>
+
+<!-- Activity Task #1 -->
+<rect class="box-act" x="150" y="198" width="166" height="60"/>
+<text class="h4" x="160" y="216">Activity Task #1</text>
+<text class="txt" x="160" y="233">HTTP POST 触发下游 AI</text>
+<text class="txt" x="160" y="248">返回 202 Accepted</text>
+
+<!-- Workflow Task #2 -->
+<rect class="box-wf" x="280" y="50" width="184" height="86"/>
+<text class="h4" x="290" y="68">Workflow Task #2</text>
+<text class="txt-blue" x="290" y="85">↻ 新建实例（可换 Worker B）</text>
+<text class="txt" x="290" y="101">• 跳过 #1 → 到 wait_condition</text>
+<text class="txt-red" x="290" y="121">✕ 挂起暂停，实例销毁</text>
+
+<!-- Signal Arrival -->
+<rect class="box-sig" x="464" y="198" width="162" height="60"/>
+<text class="h4" x="474" y="216">外部 Signal 到达</text>
+<text class="txt" x="474" y="233">5~10 min 后 AI 完成</text>
+<text class="txt" x="474" y="248">发 gRPC Signal 唤醒</text>
+
+<!-- Workflow Task #3 -->
+<rect class="box-wf" x="556" y="50" width="184" height="86"/>
+<text class="h4" x="566" y="68">Workflow Task #3</text>
+<text class="txt-blue" x="566" y="85">↻ 新建实例重放 #1+#2</text>
+<text class="txt" x="566" y="101">• 消费 Signal → 调回调</text>
+<text class="txt-red" x="566" y="121">✕ 产出命令后实例销毁</text>
+
+<!-- Activity Task #2 -->
+<rect class="box-act" x="706" y="198" width="154" height="60"/>
+<text class="h4" x="716" y="216">Activity Task #2</text>
+<text class="txt" x="716" y="233">CallbackUpstream</text>
+<text class="txt" x="716" y="248">HTTP 通知 plaud-file</text>
+
+<!-- Workflow Task #4 -->
+<rect class="box-wf" x="816" y="50" width="170" height="86"/>
+<text class="h4" x="826" y="68">Workflow Task #4</text>
+<text class="txt-blue" x="826" y="85">↻ 新建实例重放全部</text>
+<text class="txt" x="826" y="101">• 执行至 return 结案</text>
+<text class="txt-blue" x="826" y="121">✔ Workflow Completed</text>
+
+<!-- Flow arrows between lanes -->
+<path class="edge" d="M180,136 V194" marker-end="url(#ar)"/>
+<path class="edge" d="M298,198 V140" marker-end="url(#ar)"/>
+<path class="edge" d="M584,198 V140" marker-end="url(#ar)"/>
+<path class="edge" d="M724,136 V194" marker-end="url(#ar)"/>
+<path class="edge" d="M842,198 V140" marker-end="url(#ar)"/>
+
+<!-- History boxes -->
+<rect class="box-hist" x="34" y="324" width="212" height="94"/>
+<text class="h4" x="44" y="342">Task #1 读取历史</text>
+<text class="mono" x="44" y="362">[1] WorkflowStarted</text>
+<text class="txt" x="44" y="384">→ 生成命令：</text>
+<text class="mono" x="44" y="402">ScheduleActivity(#1)</text>
+
+<rect class="box-hist" x="266" y="324" width="226" height="94"/>
+<text class="h4" x="276" y="342">Task #2 读取历史</text>
+<text class="mono" x="276" y="360">[1] WorkflowStarted</text>
+<text class="mono" x="276" y="376">[2] ActivityScheduled(#1)</text>
+<text class="mono" x="276" y="392">[3] ActivityCompleted(202)</text>
+<text class="txt-blue" x="276" y="409">→ 快进跳过 #1，停在 wait</text>
+
+<rect class="box-hist" x="512" y="324" width="232" height="94"/>
+<text class="h4" x="522" y="342">Task #3 读取历史</text>
+<text class="mono" x="522" y="360">[1..3] ...前面事件...</text>
+<text class="mono" x="522" y="376">[4] SignalReceived{result}</text>
+<text class="txt-blue" x="522" y="394">→ 满足 wait_condition</text>
+<text class="mono" x="522" y="409">→ ScheduleActivity(#2)</text>
+
+<rect class="box-hist" x="764" y="324" width="222" height="94"/>
+<text class="h4" x="774" y="342">Task #4 读取历史</text>
+<text class="mono" x="774" y="360">[1..5] ...全部历史...</text>
+<text class="mono" x="774" y="376">[6] ActivityCompleted(#2)</text>
+<text class="txt-blue" x="774" y="394">→ 全部 await 跳过，return</text>
+<text class="mono" x="774" y="409">[7] WorkflowCompleted</text>
+
+<!-- History progression arrows -->
+<path class="edge-dash" d="M246,371 H262" marker-end="url(#ar)"/>
+<path class="edge-dash" d="M492,371 H508" marker-end="url(#ar)"/>
+<path class="edge-dash" d="M744,371 H760" marker-end="url(#ar)"/>
+</svg>
