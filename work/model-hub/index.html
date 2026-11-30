@@ -2314,6 +2314,253 @@ figure.am-diagram figcaption { font-size: 12.5px; color: var(--ink-2, #64748b); 
 </svg>
   <figcaption>图 3-1：统一模式端到端数据链路与方言隔离带（请求信封演进与响应标准化）</figcaption>
 </figure>
+
+        <h4>③ 全景双轨贯通：去程 ModelRequest 与回程 ModelResponse 双向闭环架构</h4>
+        <p>为了彻底看清一次调用的完整往返，避免传统拓扑图中线条交织混乱，Model Hub 将整个数据生命周期抽象为<strong>两条独立且对称的并行流向轨道</strong>：</p>
+        <ul>
+          <li><strong>去程轨道（下行 · ModelRequest）</strong>：业务入参 ➔ SDK Wrapper 封装信封 ➔ CoreEngine 路由选路与前置拦截（限流/熔断） ➔ Provider 编码 ➔ 物理大模型。</li>
+          <li><strong>回程轨道（上行 · ModelResponse）</strong>：物理返回 200/429 ➔ Provider 逆向解码并组装信封 ➔ 插件执行 <code>PostCall / OnError</code> 记账（<strong>更新 429 环形缓冲区滑动窗口</strong>） ➔ Wrapper 还原原生对象交付业务。</li>
+          <li><strong>异常回流救生圈（红虚线）</strong>：当遭遇 429 或 5xx 时，触发自适应权重渐进降权，并驱动引擎发起同模型 Failover 或跨厂商 Fallback。</li>
+        </ul>
+      </div>
+
+      <figure class="am-diagram am-flow" id="diagram-bidirectional-full">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" class="lesson-svg" role="img" aria-label="Model Hub 双向全景架构与数据流闭环图">
+  <defs>
+    <marker id="bi-arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 1 L8 5 L0 9 Z" fill="#2563eb"/>
+    </marker>
+    <marker id="bi-arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 1 L8 5 L0 9 Z" fill="#16a34a"/>
+    </marker>
+    <marker id="bi-arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 1 L8 5 L0 9 Z" fill="#dc2626"/>
+    </marker>
+    <marker id="bi-arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 1 L8 5 L0 9 Z" fill="#9333ea"/>
+    </marker>
+  </defs>
+
+  <!-- 纵向阶段背景柱 -->
+  <rect x="20" y="15" width="150" height="505" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="95" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#475569">① 业务接入层</text>
+
+  <rect x="190" y="15" width="165" height="505" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="272" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#475569">② SDK 包装层</text>
+
+  <rect x="375" y="15" width="195" height="505" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="472" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#475569">③ 核心编排引擎</text>
+
+  <rect x="590" y="15" width="170" height="505" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="675" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#475569">④ Provider 适配层</text>
+
+  <rect x="780" y="15" width="160" height="505" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="860" y="36" text-anchor="middle" font-size="12" font-weight="700" fill="#475569">⑤ 物理云厂商</text>
+
+  <!-- ── 轨道一：去程请求流 (ModelRequest) 蓝色系 从左向右 ── -->
+  <rect x="30" y="55" width="900" height="24" rx="4" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="45" y="71" font-size="11.5" font-weight="700" fill="#1d4ed8">▼ 去程下行流：ModelRequest 调度与发包（左 ➔ 右）</text>
+
+  <!-- 1-Req -->
+  <g transform="translate(30, 90)">
+    <rect width="130" height="80" rx="6" fill="#fff" stroke="#93c5fd" stroke-width="1.5"/>
+    <text x="65" y="24" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e40af">业务发起调用</text>
+    <text x="65" y="44" text-anchor="middle" font-size="11" fill="#475569">chat.create()</text>
+    <text x="65" y="62" text-anchor="middle" font-size="10.5" fill="#64748b">指定逻辑模型名</text>
+  </g>
+
+  <path d="M160 130 L200 130" stroke="#2563eb" stroke-width="2" marker-end="url(#bi-arrow-blue)"/>
+
+  <!-- 2-Req -->
+  <g transform="translate(200, 90)">
+    <rect width="145" height="80" rx="6" fill="#fff" stroke="#2563eb" stroke-width="2"/>
+    <text x="72" y="22" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e40af">SDK 打包信封</text>
+    <rect x="12" y="32" width="121" height="22" rx="4" fill="#dbeafe"/>
+    <text x="72" y="47" text-anchor="middle" font-size="11" font-weight="700" fill="#1d4ed8">ModelRequest</text>
+    <text x="72" y="68" text-anchor="middle" font-size="10.5" fill="#475569">messages / raw_req</text>
+  </g>
+
+  <path d="M345 130 L385 130" stroke="#2563eb" stroke-width="2" marker-end="url(#bi-arrow-blue)"/>
+
+  <!-- 3-Req -->
+  <g transform="translate(385, 85)">
+    <rect width="175" height="90" rx="6" fill="#fff" stroke="#2563eb" stroke-width="2"/>
+    <text x="87" y="22" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e40af">CoreEngine 调度拦截</text>
+    <text x="87" y="42" text-anchor="middle" font-size="10.5" fill="#475569">① Router 算权重选 Endpoint</text>
+    <text x="87" y="60" text-anchor="middle" font-size="10.5" fill="#475569">② RateLimiter 令牌桶检查</text>
+    <text x="87" y="78" text-anchor="middle" font-size="10.5" fill="#475569">③ 熔断器 CLOSED 放行</text>
+  </g>
+
+  <path d="M560 130 L600 130" stroke="#2563eb" stroke-width="2" marker-end="url(#bi-arrow-blue)"/>
+
+  <!-- 4-Req -->
+  <g transform="translate(600, 90)">
+    <rect width="150" height="80" rx="6" fill="#fff" stroke="#2563eb" stroke-width="1.5"/>
+    <text x="75" y="22" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e40af">Provider 正向编码</text>
+    <text x="75" y="44" text-anchor="middle" font-size="10.5" fill="#475569">翻译为各厂商 API 报文</text>
+    <text x="75" y="64" text-anchor="middle" font-size="10.5" fill="#64748b">命中 ClientPool 连接</text>
+  </g>
+
+  <path d="M750 130 L790 130" stroke="#2563eb" stroke-width="2" marker-end="url(#bi-arrow-blue)"/>
+
+  <!-- 5-Req -->
+  <g transform="translate(790, 90)">
+    <rect width="140" height="80" rx="6" fill="#fff" stroke="#93c5fd" stroke-width="1.5"/>
+    <text x="70" y="24" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e40af">云端算力承接</text>
+    <text x="70" y="44" text-anchor="middle" font-size="11" fill="#475569">POST /v1/chat</text>
+    <text x="70" y="64" text-anchor="middle" font-size="10.5" fill="#64748b">大模型推理中...</text>
+  </g>
+
+
+  <!-- ── 中间层：核心共享状态中枢 (紫/琥珀) ── -->
+  <rect x="200" y="195" width="550" height="90" rx="8" fill="#faf5ff" stroke="#c084fc" stroke-width="1.5"/>
+  <text x="215" y="214" font-size="11.5" font-weight="700" fill="#7e22ce">● 核心共享状态中枢（双向调度的决策依据）</text>
+
+  <!-- 状态 1: 429 环形缓冲 -->
+  <g transform="translate(215, 224)">
+    <rect width="165" height="50" rx="5" fill="#fff" stroke="#e9d5ff"/>
+    <text x="82" y="16" text-anchor="middle" font-size="11" font-weight="700" fill="#9333ea">429 环形缓冲滑动窗口</text>
+    <text x="82" y="32" text-anchor="middle" font-size="10" fill="#6b7280">时间桶记录 S/E 比例</text>
+    <text x="82" y="44" text-anchor="middle" font-size="10" font-weight="600" fill="#c026d3">动态计算受罚乘数 M_t</text>
+  </g>
+
+  <!-- 状态 2: 熔断器 -->
+  <g transform="translate(390, 224)">
+    <rect width="170" height="50" rx="5" fill="#fff" stroke="#e9d5ff"/>
+    <text x="85" y="16" text-anchor="middle" font-size="11" font-weight="700" fill="#9333ea">熔断状态机 &amp; 候选池</text>
+    <text x="85" y="32" text-anchor="middle" font-size="10" fill="#6b7280">CLOSED / OPEN 隔离</text>
+    <text x="85" y="44" text-anchor="middle" font-size="10" fill="#6b7280">tried_endpoints 排除重试</text>
+  </g>
+
+  <!-- 状态 3: ConfigStore -->
+  <g transform="translate(570, 224)">
+    <rect width="165" height="50" rx="5" fill="#fff" stroke="#e9d5ff"/>
+    <text x="82" y="16" text-anchor="middle" font-size="11" font-weight="700" fill="#9333ea">热配置 &amp; Fallback 链</text>
+    <text x="82" y="32" text-anchor="middle" font-size="10" fill="#6b7280">AppConfig 零停机重载</text>
+    <text x="82" y="44" text-anchor="middle" font-size="10" fill="#6b7280">跨厂商模型降级跃迁链</text>
+  </g>
+
+
+  <!-- ── 轨道二：回程响应流 (ModelResponse) 绿色系 从右向左 ── -->
+  <rect x="30" y="305" width="900" height="24" rx="4" fill="#f0fdf4" stroke="#bbf7d0"/>
+  <text x="45" y="321" font-size="11.5" font-weight="700" fill="#15803d">▲ 回程上行流：ModelResponse 逆向还原与交付（右 ➔ 左）</text>
+
+  <!-- 5-Res -->
+  <g transform="translate(790, 345)">
+    <rect width="140" height="85" rx="6" fill="#fff" stroke="#86efac" stroke-width="1.5"/>
+    <text x="70" y="22" text-anchor="middle" font-size="11.5" font-weight="700" fill="#166534">云端返回响应</text>
+    <text x="70" y="42" text-anchor="middle" font-size="11" font-weight="600" fill="#16a34a">200 OK / 429 报错</text>
+    <text x="70" y="60" text-anchor="middle" font-size="10.5" fill="#475569">原始 Response Body</text>
+  </g>
+
+  <path d="M790 385 L750 385" stroke="#16a34a" stroke-width="2" marker-end="url(#bi-arrow-green)"/>
+
+  <!-- 4-Res -->
+  <g transform="translate(600, 340)">
+    <rect width="150" height="95" rx="6" fill="#fff" stroke="#16a34a" stroke-width="2"/>
+    <text x="75" y="22" text-anchor="middle" font-size="11.5" font-weight="700" fill="#166534">Provider 逆向解码</text>
+    <rect x="14" y="32" width="122" height="22" rx="4" fill="#dcfce7"/>
+    <text x="75" y="47" text-anchor="middle" font-size="11" font-weight="700" fill="#15803d">ModelResponse</text>
+    <text x="75" y="68" text-anchor="middle" font-size="10.5" fill="#475569">组装统一 choices/usage</text>
+    <text x="75" y="84" text-anchor="middle" font-size="10" fill="#64748b">保留 raw_response</text>
+  </g>
+
+  <path d="M600 385 L560 385" stroke="#16a34a" stroke-width="2" marker-end="url(#bi-arrow-green)"/>
+
+  <!-- 3-Res -->
+  <g transform="translate(385, 340)">
+    <rect width="175" height="95" rx="6" fill="#fff" stroke="#16a34a" stroke-width="2"/>
+    <text x="87" y="22" text-anchor="middle" font-size="11.5" font-weight="700" fill="#166534">后置拦截 &amp; 状态回馈</text>
+    <text x="87" y="42" text-anchor="middle" font-size="10.5" fill="#475569">① Langfuse 记录 Token/成本</text>
+    <text x="87" y="60" text-anchor="middle" font-size="10.5" font-weight="600" fill="#15803d">② 环形缓冲区记录【成功】</text>
+    <text x="87" y="78" text-anchor="middle" font-size="10.5" fill="#475569">③ 附加 retry_stats 诊断元数据</text>
+  </g>
+
+  <!-- 回馈中枢虚线箭头 -->
+  <path d="M472 340 L472 290" stroke="#16a34a" stroke-width="1.8" stroke-dasharray="3 3" marker-end="url(#bi-arrow-green)"/>
+
+  <path d="M385 385 L345 385" stroke="#16a34a" stroke-width="2" marker-end="url(#bi-arrow-green)"/>
+
+  <!-- 2-Res -->
+  <g transform="translate(200, 345)">
+    <rect width="145" height="85" rx="6" fill="#fff" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="72" y="22" text-anchor="middle" font-size="11.5" font-weight="700" fill="#166534">SDK 还原出参</text>
+    <text x="72" y="44" text-anchor="middle" font-size="10.5" fill="#475569">提取 raw_response</text>
+    <text x="72" y="64" text-anchor="middle" font-size="10.5" fill="#475569">还原为 ChatCompletion</text>
+  </g>
+
+  <path d="M200 385 L160 385" stroke="#16a34a" stroke-width="2" marker-end="url(#bi-arrow-green)"/>
+
+  <!-- 1-Res -->
+  <g transform="translate(30, 345)">
+    <rect width="130" height="85" rx="6" fill="#fff" stroke="#86efac" stroke-width="1.5"/>
+    <text x="65" y="24" text-anchor="middle" font-size="11.5" font-weight="700" fill="#166534">业务拿到结果</text>
+    <text x="65" y="44" text-anchor="middle" font-size="11" fill="#475569">response.choices</text>
+    <text x="65" y="64" text-anchor="middle" font-size="10.5" fill="#16a34a" font-weight="600">透明享受全部容错</text>
+  </g>
+
+
+  <!-- ── 异常与重试回路 (红色虚线) ── -->
+  <path d="M790 405 C 750 470, 600 480, 480 470" fill="none" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#bi-arrow-red)"/>
+  <rect x="580" y="465" width="165" height="20" rx="3" fill="#fef2f2" stroke="#fecaca"/>
+  <text x="662" y="479" text-anchor="middle" font-size="10.5" font-weight="700" fill="#b91c1c">上游 429 ➔ 环形缓冲区记【失败】</text>
+
+  <path d="M430 435 C 360 455, 360 250, 430 180" fill="none" stroke="#dc2626" stroke-width="2" marker-end="url(#bi-arrow-red)"/>
+  <rect x="330" y="285" width="115" height="30" rx="4" fill="#fef2f2" stroke="#ef4444"/>
+  <text x="387" y="299" text-anchor="middle" font-size="10.5" font-weight="700" fill="#b91c1c">内循环: 切换备用节点</text>
+  <text x="387" y="311" text-anchor="middle" font-size="10" fill="#dc2626">外循环: Fallback 跨模型</text>
+
+</svg>
+  <figcaption>图 3-1B：Model Hub 双向全景架构与数据流闭环图（去程 ModelRequest 调度 ⟷ 回程 ModelResponse 逆向还原 ⟷ 429 环形缓冲记账与容错重试）</figcaption>
+</figure>
+
+      <div class="am-md">
+        <h4>④ 数据信封镜像对称：ModelRequest 与 ModelResponse 核心字段对照</h4>
+        <div class="am-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">设计维度</th>
+                <th scope="col">下行信封：<code>ModelRequest</code> (去程任务书)</th>
+                <th scope="col">上行信封：<code>ModelResponse</code> (回程汇报单)</th>
+                <th scope="col">架构作用与价值</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">核心载荷</th>
+                <td><code>messages: list[dict]</code>（标准化提示词列表）</td>
+                <td><code>choices: list[Choice]</code>（统一生成文本/工具调用）</td>
+                <td>抹平方言差异：无论底层是 Anthropic 还是 Gemini，业务两端只看标准结构。</td>
+              </tr>
+              <tr>
+                <th scope="row">用量与计费</th>
+                <td><code>temperature</code> / <code>max_tokens</code>（标准化参数）</td>
+                <td><code>usage: Usage</code>（prompt_tokens / completion_tokens）</td>
+                <td>统一成本归因：所有模型的 Token 计量格式对齐，直接驱动 Langfuse 成本审计。</td>
+              </tr>
+              <tr>
+                <th scope="row">物理映射</th>
+                <td><code>logical_model</code>（业务指定的逻辑别名，如 summary-gemini）</td>
+                <td><code>model</code> 与 <code>endpoint_id</code>（真正承载计算的物理模型和节点）</td>
+                <td>实现物理透明：业务只认逻辑名，底层通过哪个具体 Endpoint 响应一目了然。</td>
+              </tr>
+              <tr>
+                <th scope="row">透传逃生舱</th>
+                <td><code>raw_request: dict</code>（用户传入的厂商原生未清洗字典）</td>
+                <td><code>raw_response: Any</code>（厂商返回的未经修改的原生响应对象）</td>
+                <td><strong>透传模式的核心</strong>：供 Wrapper 零损还原原生 SDK 对象，彻底杜绝高级参数丢失。</td>
+              </tr>
+              <tr>
+                <th scope="row">链路诊断</th>
+                <td><code>session_id</code> / <code>app_id</code>（粘性会话与应用标识）</td>
+                <td><code>latency_ms</code> 与 <code>retry_stats: RetryStats</code></td>
+                <td>容错全景复盘：若发生过 429 重试或节点切换，在 <code>retry_stats</code> 中完整保留路径。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </section>
 

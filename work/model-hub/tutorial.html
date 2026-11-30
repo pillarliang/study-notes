@@ -1697,6 +1697,20 @@ figure.am-diagram figcaption { font-size: 12.5px; color: var(--ink-2, #64748b); 
   margin: 8px 0 !important;
 }
 
+
+/* Integrated architecture: readable scrollable SVGs and local section navigation. */
+.pipeline-nav { display:flex; flex-wrap:wrap; gap:8px; margin:18px 0 26px; }
+.pipeline-nav a { padding:6px 12px; border:1px solid var(--line-2); border-radius:6px; background:var(--fill); color:var(--accent); text-decoration:none; font-size:13px; }
+.pipeline-nav a:hover { border-color:var(--accent); }
+.integrated-diagram svg.integrated-svg { width:1120px; min-width:850px; max-width:100%; height:auto; }
+.integrated-diagram { text-align:left; }
+figure.am-diagram.integrated-diagram { max-width:100% !important; background:var(--paper) !important; border-color:var(--line-2) !important; }
+svg.integrated-svg { background:var(--paper); }
+svg.integrated-svg text { paint-order:stroke; stroke:var(--paper); stroke-width:4px; stroke-linejoin:round; }
+figure.integrated-diagram figcaption { color:var(--ink-2) !important; }
+#part-2-pipeline h4, #blackbox-lifecycle { scroll-margin-top:28px; }
+#part-2-pipeline th { min-width:110px; }
+@media print { .integrated-diagram svg.integrated-svg { min-width:0; width:100%; } }
 </style>
 </head>
 <body>
@@ -1742,6 +1756,7 @@ figure.am-diagram figcaption { font-size: 12.5px; color: var(--ink-2, #64748b); 
         
         <div class="nav-group-title">二、数据链路与方言隔离</div>
         <a class="chapter-link" href="#part-2" data-chapter="part-2">第二篇：统一数据链路与方言隔离治理</a>
+        <a class="chapter-link" href="#part-2-pipeline" data-chapter="part-2-pipeline">完整调用闭环 · 四处图解整合</a>
         
         <div class="nav-group-title">三、流量调度与容错韧性</div>
         <a class="chapter-link" href="#part-3" data-chapter="part-3">第三篇：调度策略与三级多层容错体系</a>
@@ -1879,7 +1894,7 @@ figure.am-diagram figcaption { font-size: 12.5px; color: var(--ink-2, #64748b); 
         
         <ul>
           <li><strong>1. Logical Model（逻辑模型名）</strong>：业务面向的唯一抽象标识（如 <code>summary-gemini</code>、<code>chat-gpt4o</code>）。业务代码终身只与逻辑名交互，对底层使用几张显卡、部署在哪个地域、使用的是官方还是云代理完全脱敏。</li>
-          <li><strong>2. Endpoint（物理实例节点）</strong>：承载物理机房坐标、API Key 凭据、基础权重、单点超时与限流规则。每个 Endpoint 挂载独立的断路器（Circuit Breaker）与自适应权重调节器。</li>
+          <li><strong>2. Endpoint（物理调用目标）</strong>：描述厂商、物理模型、地址或地域、凭证引用、基础权重与超时等配置；启用的治理插件通常按 Endpoint 维护独立健康状态。它不一定对应一台独占的物理机器。</li>
           <li><strong>3. Provider（协议与驱动适配器）</strong>：实现特定供应商的通信协议规范（如 <code>OpenAIProvider</code>、<code>AzureOpenAIProvider</code>、<code>GeminiProvider</code>、<code>AnthropicProvider</code>），抹平方言差异并复用底层 SDK 客户端连接池。</li>
         </ul>
       </div>
@@ -1939,15 +1954,20 @@ figure.am-diagram figcaption { font-size: 12.5px; color: var(--ink-2, #64748b); 
   <figcaption>图 1-1：Model Hub 三层核心抽象心智模型（Logical Model ⟷ Endpoint ⟷ Provider 彻底解耦）</figcaption>
 </figure>
 
-      <div class="am-md">
-        <h4>黑盒交互流：一次调用在三层抽象间的生命周期</h4>
-        <ul>
-          <li><strong>业务调用方 → Model Hub</strong>：提交包含目标逻辑模型名（如 <code>summary-gemini</code>）与对话消息的统一请求信封 <code>ModelRequest</code>。</li>
-          <li><strong>Model Hub 核心编排（CoreEngine）</strong>：查找 AppConfig 配置，解析该逻辑模型绑定的 Endpoint 候选池（如 <code>gemini-pro-us</code> 权重 70，<code>gemini-pro-jp</code> 权重 30）。</li>
-          <li><strong>Router 调度器</strong>：结合实时健康状态与动态惩罚权重，加权随机选出一个可用 Endpoint。</li>
-          <li><strong>Provider 驱动适配</strong>：由该 Endpoint 绑定的 Provider（如 <code>GeminiProvider</code>）将 <code>ModelRequest</code> 编码为底层 SDK 的专用入参，通过连接池发起物理 API 请求。</li>
-          <li><strong>异常与结果归一化</strong>：若成功，解码为标准 <code>ModelResponse</code> 返回业务方；若遭遇 429 限流或网络异常，触发多层容错救援链。</li>
-        </ul>
+      <div class="am-md" id="blackbox-lifecycle">
+        <h4>黑盒交互流：一次调用在三层抽象间的完整生命周期</h4>
+        <p><strong>Logical Model 描述业务要什么，Endpoint 决定本次去哪里，Provider 决定如何与那里通信。</strong>一次业务请求可能产生多次物理尝试；切换 Endpoint 不一定切换逻辑模型，切换 Provider 也不一定意味着跨协议风格。</p>
+        <ol>
+          <li><strong>进入同一编排入口：</strong>ChatModelHub、ModelHubClient 或 SDK Wrapper 构造 <code>ModelRequest</code>，由 Transport 交给 CoreEngine。入口同时决定最终返回框架对象、统一对象还是原生 SDK 对象。</li>
+          <li><strong>解析业务意图：</strong>引擎依据 <code>app_id + logical_model</code> 及环境、请求类型等条件，从运行配置取得 Endpoint 候选、路由策略和 Fallback 规则。</li>
+          <li><strong>在每次尝试前重新选路：</strong>综合配置禁用项、本请求已失败端点、熔断与限流排除集，再读取动态权重；Router 选出 Endpoint，生成 <code>RoutingDecision</code>。</li>
+          <li><strong>准备本次物理请求：</strong>选路之后合并该端点的默认参数；从 Provider Registry 找到驱动。Provider 根据统一、同风格或跨风格模式处理报文，并通过 ClientPool 复用 SDK Client。</li>
+          <li><strong>完成一次尝试并记账：</strong>厂商成功响应被包装或标准化；异常被分类。尝试级生命周期钩子更新该 Endpoint 的滑窗、限流和熔断状态。</li>
+          <li><strong>成功则沿入口返回：</strong>引擎补齐用量、耗时和重试信息，执行响应钩子；入口还原业务所需类型。LangChain 业务通常拿到 AIMessage，而非裸 ModelResponse。</li>
+          <li><strong>失败则按作用域救援：</strong>同端点 Retry、同逻辑模型 Failover、跨逻辑模型 Fallback 分别处理不同问题；可用候选、重试预算和错误分类共同决定下一步。</li>
+          <li><strong>形成跨请求反馈：</strong>本次尝试的结果影响后续选路；请求成功并不抹去此前的失败记录。最终不可恢复时携带错误原因退出，流式输出还要遵守已交付内容的边界。</li>
+        </ol>
+        <p class="reading-rule"><strong>完整展开：</strong><a href="#diagram-module-collaboration">模块分工总图</a> → <a href="#part-2-pipeline">完整调用闭环</a> → <a href="#pipeline-attempt-example">429 重试实例</a>。后文沿用同一套术语与顺序。</p>
       </div>
     </div>
   </section>
@@ -1974,7 +1994,7 @@ figure.am-diagram figcaption { font-size: 12.5px; color: var(--ink-2, #64748b); 
               <tr>
                 <td><strong>① 统一模式<br>(Unified Mode)</strong></td>
                 <td><code>ModelHubClient.invoke()</code><br>或 <code>ChatModelHub</code> (LangChain)</td>
-                <td><span class="badge badge--blue">2 次转换</span><br>(业务 → Hub → 厂商)</td>
+                <td><span class="badge badge--blue">2 次转换</span><br>(Provider 请求编码 + 响应解码)</td>
                 <td>全自研全新业务、标准化微服务、高度要求模型供应商无关的系统。</td>
                 <td><strong>解耦最彻底</strong>：上层完全不感知厂商协议；缺点是新厂商特有冷门参数需显式声明在透传字典。</td>
               </tr>
@@ -2002,141 +2022,83 @@ figure.am-diagram figcaption { font-size: 12.5px; color: var(--ink-2, #64748b); 
         </div>
       </div>
 
-      <figure class="am-diagram am-flow">
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" class="lesson-svg" role="img" aria-label="Model Hub 模块间协作与分层架构图">
-  <defs>
-    <marker id="m-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 1 L8 5 L0 9 Z" fill="var(--ink-2, #475569)"/>
-    </marker>
-    <marker id="m-arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 1 L8 5 L0 9 Z" fill="var(--accent, #2563eb)"/>
-    </marker>
-    <marker id="m-arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 1 L8 5 L0 9 Z" fill="#9333ea"/>
-    </marker>
-  </defs>
-
-  <!-- 1. 业务接入层 -->
-  <rect class="am-cluster" x="20" y="15" width="920" height="75" rx="8"/>
-  <text class="am-cluster-label" x="35" y="34">1. 业务接入层 (Entry Layer · 三种接入形态)</text>
-
-  <g transform="translate(40, 44)">
-    <rect class="am-node-shape" width="260" height="36" rx="5"/>
-    <text class="am-node-text" x="130" y="18" text-anchor="middle" dominant-baseline="central" font-weight="600">LangChain (ChatModelHub)</text>
-  </g>
-  <g transform="translate(340, 44)">
-    <rect class="am-node-shape" width="280" height="36" rx="5" fill="var(--accent-bg, #eff6ff)" stroke="var(--accent, #2563eb)"/>
-    <text class="am-node-text" x="140" y="18" text-anchor="middle" dominant-baseline="central" font-weight="600" fill="var(--accent, #2563eb)">SDK Wrapper (wrap_openai 透传)</text>
-  </g>
-  <g transform="translate(660, 44)">
-    <rect class="am-node-shape" width="260" height="36" rx="5"/>
-    <text class="am-node-text" x="130" y="18" text-anchor="middle" dominant-baseline="central" font-weight="600">ModelHubClient (统一标准 API)</text>
-  </g>
-
-  <!-- Arrow to CoreEngine -->
-  <path class="am-edge" d="M480 90 L480 125" marker-end="url(#m-arrow-blue)" stroke-width="2"/>
-  <rect x="405" y="96" width="150" height="20" rx="3" fill="var(--paper, #fff)" stroke="var(--line, #cbd5e1)"/>
-  <text x="480" y="110" text-anchor="middle" font-size="10.5" fill="var(--accent, #2563eb)" font-weight="600">ModelRequest 统一信封</text>
-
-  <!-- 2. 调度编排核心 CoreEngine & 配置驱动中枢 -->
-  <rect class="am-cluster" x="20" y="130" width="920" height="150" rx="8"/>
-  <text class="am-cluster-label" x="35" y="148">2. 调度编排核心 (CoreEngine) 与配置驱动中枢</text>
-
-  <!-- ConfigStore (Left) -->
-  <g transform="translate(40, 160)">
-    <rect class="am-node-shape" width="190" height="105" rx="6" fill="#f8fafc"/>
-    <text class="am-node-text" x="95" y="20" text-anchor="middle" font-weight="600">ConfigStore 配置中枢</text>
-    <text class="am-step" x="95" y="40" text-anchor="middle">YAML / AppConfig 源</text>
-    <text class="am-step" x="95" y="58" text-anchor="middle">动态热重载 (零停机)</text>
-    <text class="am-step" x="95" y="76" text-anchor="middle">版本平滑轮转校验</text>
-    <text class="am-step" x="95" y="94" text-anchor="middle">双配置无锁原子切换</text>
-  </g>
-
-  <!-- CoreEngine Box (Center) -->
-  <g transform="translate(260, 150)">
-    <rect class="am-node-shape" width="410" height="120" rx="6" fill="var(--paper, #fff)" stroke="var(--accent, #2563eb)" stroke-width="2"/>
-    <text class="am-node-text" x="205" y="22" text-anchor="middle" font-weight="700" font-size="13" fill="var(--accent, #2563eb)">CoreEngine 核心编排引擎 (调度大脑)</text>
-    <text class="am-step" x="205" y="44" text-anchor="middle">外循环：Fallback 跨模型降级链 (死循环检测 + 元数据回写)</text>
-    <text class="am-step" x="205" y="64" text-anchor="middle">内循环：Retry 同端点重试 + Failover 切换备用健康端点</text>
-    <text class="am-step" x="205" y="86" text-anchor="middle">流式调度：Streaming Chunk 管道劫持与增量拼接</text>
-    <text class="am-step" x="205" y="106" text-anchor="middle" fill="#16a34a" font-weight="600">无状态调度器 · 协议不可知 · 只管打谁与容错</text>
-  </g>
-
-  <!-- Plugins (Right) -->
-  <g transform="translate(695, 160)">
-    <rect class="am-node-shape" width="225" height="105" rx="6" fill="#fefce8" stroke="#ca8a04"/>
-    <text class="am-node-text" x="112" y="20" text-anchor="middle" font-weight="600" fill="#a16207">Plugin System 插件链</text>
-    <text class="am-step" x="112" y="40" text-anchor="middle">熔断器 (5xx状态机二值隔离)</text>
-    <text class="am-step" x="112" y="58" text-anchor="middle">自适应权重 (429动态重分配)</text>
-    <text class="am-step" x="112" y="76" text-anchor="middle">限流器 (令牌桶主动控速)</text>
-    <text class="am-step" x="112" y="94" text-anchor="middle">Tracing (OTel / Langfuse)</text>
-  </g>
-
-  <!-- Engine to Config & Plugin connections -->
-  <path class="am-edge" d="M230 212 L260 212" marker-end="url(#m-arrow)" stroke-dasharray="3 3"/>
-  <path class="am-edge" d="M670 212 L695 212" marker-end="url(#m-arrow-purple)"/>
-
-  <!-- Arrow to Router -->
-  <path class="am-edge" d="M480 270 L480 300" marker-end="url(#m-arrow-blue)" stroke-width="2"/>
-  <rect x="420" y="275" width="120" height="20" rx="3" fill="var(--paper, #fff)" stroke="var(--line, #cbd5e1)"/>
-  <text x="480" y="289" text-anchor="middle" font-size="10.5" fill="var(--accent, #2563eb)" font-weight="600">调用 _route() 寻址</text>
-
-  <!-- 3. 动态路由与决策层 -->
-  <rect class="am-cluster" x="20" y="305" width="920" height="70" rx="8"/>
-  <text class="am-cluster-label" x="35" y="323">3. 动态路由与决策层 (Router · 物理寻址与流量计算)</text>
-
-  <g transform="translate(50, 332)">
-    <rect class="am-node-shape" width="250" height="32" rx="4"/>
-    <text class="am-node-text" x="125" y="16" text-anchor="middle" dominant-baseline="central">策略算法 (权重随机 / 轮询 / 优先级)</text>
-  </g>
-  <g transform="translate(340, 332)">
-    <rect class="am-node-shape" width="280" height="32" rx="4" fill="var(--accent-bg, #eff6ff)" stroke="var(--accent, #2563eb)"/>
-    <text class="am-node-text" x="140" y="16" text-anchor="middle" dominant-baseline="central" font-weight="600">自适应动态权重计算 (WeightMultiplier)</text>
-  </g>
-  <g transform="translate(660, 332)">
-    <rect class="am-node-shape" width="250" height="32" rx="4"/>
-    <text class="am-node-text" x="125" y="16" text-anchor="middle" dominant-baseline="central">动态健康过滤 (排除故障/熔断端点)</text>
-  </g>
-
-  <!-- Arrow to Provider -->
-  <path class="am-edge" d="M480 375 L480 405" marker-end="url(#m-arrow-blue)" stroke-width="2"/>
-  <rect x="390" y="380" width="180" height="20" rx="3" fill="var(--paper, #fff)" stroke="var(--line, #cbd5e1)"/>
-  <text x="480" y="394" text-anchor="middle" font-size="10.5" fill="var(--accent, #2563eb)" font-weight="600">下发 RoutingDecision (物理坐标)</text>
-
-  <!-- 4. 供应商适配层 -->
-  <rect class="am-cluster" x="20" y="410" width="920" height="115" rx="8"/>
-  <text class="am-cluster-label" x="35" y="428">4. 供应商适配层 (Provider Layer · 三岔分派与方言隔离带)</text>
-
-  <g transform="translate(40, 440)">
-    <rect class="am-node-shape" width="260" height="70" rx="6"/>
-    <text class="am-node-text" x="130" y="20" text-anchor="middle" font-weight="600">_invoke_unified</text>
-    <text class="am-step" x="130" y="38" text-anchor="middle">两次对象转换：统一入参 → 厂商参数</text>
-    <text class="am-step" x="130" y="54" text-anchor="middle">厂商响应 → 统一 ModelResponse</text>
-  </g>
-
-  <g transform="translate(330, 440)">
-    <rect class="am-node-shape" width="290" height="70" rx="6" fill="var(--accent-bg, #eff6ff)" stroke="var(--accent, #2563eb)"/>
-    <text class="am-node-text" x="145" y="20" text-anchor="middle" font-weight="600" fill="var(--accent, #2563eb)">_invoke_passthrough (同风格透传)</text>
-    <text class="am-step" x="145" y="38" text-anchor="middle">0 次转换：raw_request 原样透传底层 SDK</text>
-    <text class="am-step" x="145" y="54" text-anchor="middle" font-weight="600" fill="#16a34a">无损保留厂商独有参数与原生性能</text>
-  </g>
-
-  <g transform="translate(650, 440)">
-    <rect class="am-node-shape" width="270" height="70" rx="6" fill="#faf5ff" stroke="#9333ea"/>
-    <text class="am-node-text" x="135" y="20" text-anchor="middle" font-weight="600" fill="#7e22ce">_invoke_adapted (跨风格适配器)</text>
-    <text class="am-step" x="135" y="38" text-anchor="middle">Adapter 矩阵双向翻译 (OpenAI ↔ Claude)</text>
-    <text class="am-step" x="135" y="54" text-anchor="middle">请求体 / 响应体 / 流式Chunk / 异常翻译</text>
-  </g>
-
-  <!-- 5. 客户端连接池与物理供应商层 -->
-  <rect class="am-cluster" x="20" y="535" width="920" height="65" rx="8"/>
-  <text class="am-cluster-label" x="35" y="552">5. 客户端连接池 (ClientPool) 与物理供应商底层</text>
-  <text class="am-node-text" x="480" y="575" text-anchor="middle" font-size="12">
-    ClientPool 客户端复用：OpenAI Direct · Azure OpenAI · Anthropic Claude · Google Gemini · 阿里通义千问 · 字节火山方舟 · AWS Bedrock
-  </text>
-</svg>
-  <figcaption>图 2-1：Model Hub 模块间协作与分层架构图（Entry Layer ⟷ CoreEngine ⟷ ConfigStore ⟷ Plugins ⟷ Router ⟷ Provider ⟷ ClientPool）</figcaption>
-</figure>
+<figure class="am-diagram am-flow integrated-diagram" id="diagram-module-collaboration"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 850" width="1120" height="850" class="lesson-svg integrated-svg" role="img" aria-labelledby="hub-modules-title hub-modules-desc" aria-label="Model Hub 模块协作总图：入口、配置、编排、路由与方言边界">
+<title id="hub-modules-title">Model Hub 模块协作总图：入口、配置、编排、路由与方言边界</title>
+<desc id="hub-modules-desc">实线表示调用关系，虚线表示配置或运行状态输入。ConfigStore 和插件向编排提供决策依据；Router 返回物理坐标；Provider 负责三种模式和客户端调用。结果与异常返回 CoreEngine。</desc>
+<defs>
+<marker id="hub-modules-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+<path d="M0 1 L9 5 L0 9 Z" fill="var(--accent)"/>
+</marker>
+<marker id="hub-modules-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+<path d="M0 1 L9 5 L0 9 Z" fill="var(--ok)"/>
+</marker>
+<marker id="hub-modules-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+<path d="M0 1 L9 5 L0 9 Z" fill="var(--err)"/>
+</marker>
+<marker id="hub-modules-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+<path d="M0 1 L9 5 L0 9 Z" fill="var(--ink-2)"/>
+</marker>
+</defs>
+<rect x="20" y="15" width="1080" height="82" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="560.0" y="42" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">Entry Layer · 入口决定业务看到的输入与输出</text>
+<text x="560.0" y="67" text-anchor="middle" font-size="14" fill="var(--ink-2)">ChatModelHub：框架消息　｜　ModelHubClient：统一对象　｜　SDK Wrapper：原生 SDK 参数与对象</text>
+<path d="M560 97 V129" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-modules-blue)"/>
+<rect x="300" y="129" width="520" height="70" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="560.0" y="156" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">Transport · 传递 ModelRequest</text>
+<text x="560.0" y="181" text-anchor="middle" font-size="14" fill="var(--ink-2)">DirectProviderTransport → CoreEngine（进程内调用）</text>
+<path d="M560 199 V240" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-modules-blue)"/>
+<rect x="20" y="240" width="250" height="210" rx="9" fill="var(--paper)" stroke="var(--line-2)" stroke-width="1.5"/>
+<text x="145.0" y="267" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">ConfigStore → RuntimeConfig</text>
+<text x="145.0" y="292" text-anchor="middle" font-size="14" fill="var(--ink-2)">文件 / AppConfig / HTTP 来源</text>
+<text x="145.0" y="315" text-anchor="middle" font-size="14" fill="var(--ink-2)">app_id + logical_model 查配置</text>
+<text x="145.0" y="338" text-anchor="middle" font-size="14" fill="var(--ink-2)">Endpoint / 凭证引用 / 物理模型</text>
+<text x="145.0" y="361" text-anchor="middle" font-size="14" fill="var(--ink-2)">路由策略 / 重试 / Fallback</text>
+<text x="145.0" y="384" text-anchor="middle" font-size="14" fill="var(--ink-2)">基础权重与插件配置</text>
+<rect x="320" y="240" width="480" height="210" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="560.0" y="267" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">CoreEngine · 调用编排与生命周期</text>
+<text x="560.0" y="292" text-anchor="middle" font-size="14" fill="var(--ink-2)">校验请求、建立 context、执行请求级钩子</text>
+<text x="560.0" y="315" text-anchor="middle" font-size="14" fill="var(--ink-2)">外层：逻辑模型 Fallback 与循环检测</text>
+<text x="560.0" y="338" text-anchor="middle" font-size="14" fill="var(--ink-2)">内层：Retry / Failover 与尝试预算</text>
+<text x="560.0" y="361" text-anchor="middle" font-size="14" fill="var(--ink-2)">每次选择前读取排除集、动态权重</text>
+<text x="560.0" y="384" text-anchor="middle" font-size="14" fill="var(--ink-2)">路由后合并参数；成功 / 异常分别收尾</text>
+<rect x="850" y="240" width="250" height="210" rx="9" fill="var(--paper)" stroke="var(--line-2)" stroke-width="1.5"/>
+<text x="975.0" y="267" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">Plugins · 决策与反馈</text>
+<text x="975.0" y="292" text-anchor="middle" font-size="14" fill="var(--ink-2)">请求级：before / after / error</text>
+<text x="975.0" y="315" text-anchor="middle" font-size="14" fill="var(--ink-2)">尝试级：InvocationLifecycleHook</text>
+<text x="975.0" y="338" text-anchor="middle" font-size="14" fill="var(--ink-2)">过滤：EndpointFilterProvider</text>
+<text x="975.0" y="361" text-anchor="middle" font-size="14" fill="var(--ink-2)">权重：WeightAdjustmentProvider</text>
+<text x="975.0" y="384" text-anchor="middle" font-size="14" fill="var(--ink-2)">退避：RetryInfoProvider</text>
+<path d="M270 340 H320" fill="none" stroke="var(--ink-2)" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#hub-modules-gray)"/>
+<path d="M850 340 H800" fill="none" stroke="var(--ink-2)" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#hub-modules-gray)"/>
+<path d="M560 450 V500" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-modules-blue)"/>
+<text x="560" y="482" text-anchor="middle" font-size="14" fill="var(--ink-2)">每次尝试重新计算候选集与权重</text>
+<rect x="320" y="500" width="480" height="86" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="560.0" y="527" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">Router.choose → RoutingDecision</text>
+<text x="560.0" y="552" text-anchor="middle" font-size="14" fill="var(--ink-2)">选 Endpoint，返回 provider / model / base_url / 凭证等坐标</text>
+<rect x="20" y="500" width="250" height="86" rx="9" fill="var(--paper)" stroke="var(--line-2)" stroke-width="1.5"/>
+<text x="145.0" y="527" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">Endpoint · 被选择的配置实例</text>
+<text x="145.0" y="552" text-anchor="middle" font-size="14" fill="var(--ink-2)">地域、配额、权重、超时等</text>
+<path d="M270 543 H320" fill="none" stroke="var(--ink-2)" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#hub-modules-gray)"/>
+<rect x="850" y="500" width="250" height="86" rx="9" fill="var(--paper)" stroke="var(--line-2)" stroke-width="1.5"/>
+<text x="975.0" y="527" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">运行状态 · 跨请求延续</text>
+<text x="975.0" y="552" text-anchor="middle" font-size="14" fill="var(--ink-2)">滑窗 / 熔断 / 限流 / Client 缓存</text>
+<path d="M975 500 V450" fill="none" stroke="var(--ink-2)" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#hub-modules-gray)"/>
+<path d="M560 586 V630" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-modules-blue)"/>
+<text x="560" y="614" text-anchor="middle" font-size="14" fill="var(--ink-2)">Engine 获取 Provider，并合并所选端点的默认参数</text>
+<rect x="230" y="630" width="660" height="86" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="560.0" y="657" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">Provider · 方言隔离边界</text>
+<text x="560.0" y="682" text-anchor="middle" font-size="14" fill="var(--ink-2)">统一编码 / 同风格透传 / 跨风格 Adapter（请求、响应、流式）</text>
+<path d="M560 716 V734 H380 V752" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-modules-blue)"/>
+<rect x="230" y="752" width="300" height="72" rx="9" fill="var(--paper)" stroke="var(--line-2)" stroke-width="1.5"/>
+<text x="380.0" y="779" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">ClientPool → 原生 SDK Client</text>
+<text x="380.0" y="804" text-anchor="middle" font-size="14" fill="var(--ink-2)">复用客户端及其 HTTP 连接</text>
+<rect x="650" y="752" width="240" height="72" rx="9" fill="var(--paper)" stroke="var(--line-2)" stroke-width="1.5"/>
+<text x="770.0" y="779" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">厂商 API</text>
+<text x="770.0" y="804" text-anchor="middle" font-size="14" fill="var(--ink-2)">实际网络请求与计算</text>
+<path d="M530 789 H650" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-modules-blue)"/>
+<path d="M890 674 H1110 V220 H780 V240" fill="none" stroke="var(--ok)" stroke-width="1.8" marker-end="url(#hub-modules-green)"/>
+<text x="990" y="650" text-anchor="middle" font-size="13" fill="var(--ok)">ModelResponse / ProviderError</text>
+</svg><figcaption>图 2-1：Model Hub 模块间协作与分层架构图（实线：调用与返回；虚线：配置与状态输入）。Endpoint 是路由目标，ConfigStore 与 Plugins 为编排提供依据。</figcaption></figure>
     </div>
   </section>
 
@@ -2224,96 +2186,292 @@ figure.am-diagram figcaption { font-size: 12.5px; color: var(--ink-2, #64748b); 
 
   <!-- 2. 端到端数据链路与生命周期 -->
   <section class="lesson-section" id="part-2-pipeline">
-    <h3>2. 黑盒交互：统一模式端到端数据链路</h3>
+    <h3>2. 完整调用闭环：模块分工、数据演变、容错与状态反馈</h3>
     <div class="lesson-body">
       <div class="am-md">
-        <p>在统一模式下，一次标准的大模型调用在系统内部流经八个严格解耦的生命周期阶段：</p>
+        <p>把前面的三层抽象和模块拓扑放进同一次调用，可以得到下面这条完整主线：<strong>入口建信封 → 配置定候选 → 插件提供状态 → Router 选坐标 → Provider 处理方言 → ClientPool 复用连接 → 厂商返回 → 尝试记账 → 请求收尾 → 入口还原</strong>。错误从物理调用处回到编排器，决定重试、切端点、换模型或退出。</p>
+        <nav class="pipeline-nav" aria-label="完整调用闭环阅读导航">
+          <a href="#pipeline-responsibilities">模块职责</a><a href="#diagram-envelope-boundaries">数据形态</a><a href="#diagram-bidirectional-full">完整闭环图</a><a href="#pipeline-stages">逐步时序</a><a href="#pipeline-hooks">插件粒度</a><a href="#pipeline-attempt-example">429 实例</a><a href="#pipeline-streaming">流式边界</a><a href="#pipeline-evidence">依据与版本差异</a>
+        </nav>
+        <h4 id="pipeline-responsibilities">① 模块职责：谁持有什么，谁决定什么？</h4>
+        <div class="am-table-wrap"><table>
+          <thead><tr><th scope="col">模块</th><th scope="col">输入 → 输出 / 责任</th><th scope="col">需要守住的边界</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Entry Layer</th><td>框架消息或原生 kwargs → ModelRequest；回程还原入口类型。</td><td>保留业务意图与模式字段；源风格由入口确定，不随 Fallback 改成目标厂商风格。</td></tr>
+            <tr><th scope="row">Transport</th><td>DirectProviderTransport 将请求交给 Engine；为其他传输实现保留替换点。</td><td>进程内转发本身不等于身份认证；端点参数合并必须等 Router 选定目标后进行。</td></tr>
+            <tr><th scope="row">ConfigStore / RuntimeConfig</th><td>配置来源经解析形成逻辑模型、Endpoint、凭证、Policy 和插件配置。</td><td>基础权重属于配置；实时乘数属于运行状态。热更新是否启用、何时生效取决于具体 Store 和刷新实现。</td></tr>
+            <tr><th scope="row">CoreEngine</th><td>建立 context，组织插件、路由、参数合并、Provider 调用、重试和 Fallback。</td><td>读取统一请求、响应与错误；厂商报文转换留在 Provider 边界内。</td></tr>
+            <tr><th scope="row">Plugins</th><td>提供排除集、权重、退避建议；接收尝试结果；执行请求观测与响应处理。</td><td>请求钩子与尝试钩子分开；429 软降权、限流过滤、熔断过滤不能混为一个动作。</td></tr>
+            <tr><th scope="row">Router / Endpoint</th><td>候选 + 策略 + 状态 → 所选 Endpoint 的 RoutingDecision。</td><td>Endpoint 是目标配置实例；Router 负责选择，真正调用由 Engine 交给 Provider。</td></tr>
+            <tr><th scope="row">Provider Registry / Provider / Adapter</th><td>按 decision.provider 取驱动；处理统一编码、同风格透传或跨风格双向转换。</td><td>跨风格 Adapter 是 Provider 内部的专门分支；统一模式不必经过跨风格 Adapter。</td></tr>
+            <tr><th scope="row">ClientPool / SDK / API</th><td>复用原生 SDK Client 与底层连接，调用实际厂商服务。</td><td>客户端池不是响应缓存，也不选择业务模型；凭证与地址变更需要正确隔离或刷新客户端。</td></tr>
+          </tbody>
+        </table></div>
+        <p><strong>两种生命周期：</strong>request_id、attempt、已尝试端点、当前模型和 Fallback 路径随本次调用推进；端点滑窗、熔断状态、限流状态和 Client 缓存通常跨请求复用。仅使用进程内插件时，多个进程不自动共享这些状态。</p>
 
-        <ul>
-          <li><strong>① 业务入口装配</strong>：业务层调用 <code>ModelHubClient.invoke()</code> 或 <code>ChatModelHub.invoke()</code>，将请求封装为标准信封 <code>ModelRequest</code>。</li>
-          <li><strong>② Transport 传输校验</strong>：提取 <code>app_id</code> 进行身份验证，将运行时动态 kwargs 与默认配置参数合并，交由 <code>CoreEngine</code>。</li>
-          <li><strong>③ 调度引擎前置钩子</strong>：<code>CoreEngine</code> 遍历执行 <code>PreCallHook</code> 插件链（如 Langfuse 开启 Trace、RateLimiter 申请令牌）。</li>
-          <li><strong>④ Router 决策端点</strong>：调度器排除当前已处于熔断（Open）或故障状态的 Endpoint，根据路由策略（如加权随机）选出最佳目标端点。</li>
-          <li><strong>⑤ Provider 驱动分派</strong>：目标 Endpoint 绑定的 Provider 接收到 <code>ModelRequest</code>，由其内部 Adapter 翻译为厂商专属入参（如构建 Anthropic Messages API 报文）。</li>
-          <li><strong>⑥ 物理调用与连接复用</strong>：从 <code>ClientPool</code> 命中已有的原生 SDK 实例或 HTTP 长连接，发送物理网络请求。</li>
-          <li><strong>⑦ 异常分类与健康回馈</strong>：捕获响应。若遇 429 或 5xx，将异常标准化后触发 <code>OnErrorHook</code>（自适应权重降权、熔断器计数），并由引擎决定是否发起 L1/L3 容错救援。</li>
-          <li><strong>⑧ 后置钩子与统一返回</strong>：请求成功，遍历执行 <code>PostCallHook</code>（记录 Token 消耗、上报指标），将厂商私有结果标准化为 <code>ModelResponse</code> 返回调用方。</li>
-        </ul>
+        <h4 id="pipeline-data">② 数据演变：统一信封并不意味着只有一种业务返回值</h4>
+        <p><code>ModelRequest</code> 承载业务意图与调用模式；<code>RoutingDecision</code> 是某次尝试的物理坐标卡。两者分别回答“要什么”和“这次发到哪里”。选择端点不需要把原始业务逻辑模型永久覆盖为物理模型。</p>
       </div>
+      <figure class="am-diagram am-flow integrated-diagram" id="diagram-envelope-boundaries"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 640" width="1120" height="640" class="lesson-svg integrated-svg" role="img" aria-labelledby="hub-data-title hub-data-desc" aria-label="请求信封、物理坐标与三种模式的数据转换图">
+<title id="hub-data-title">请求信封、物理坐标与三种模式的数据转换图</title>
+<desc id="hub-data-desc">统一入口和 SDK Wrapper 都构建 ModelRequest。CoreEngine 与 Router 产生 RoutingDecision，Provider 在统一、同风格和跨风格三个分支中处理数据。成功返回 ModelResponse，异常返回 ProviderError，入口再还原业务类型。</desc>
+<defs>
+<marker id="hub-data-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+<path d="M0 1 L9 5 L0 9 Z" fill="var(--accent)"/>
+</marker>
+<marker id="hub-data-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+<path d="M0 1 L9 5 L0 9 Z" fill="var(--ok)"/>
+</marker>
+<marker id="hub-data-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+<path d="M0 1 L9 5 L0 9 Z" fill="var(--err)"/>
+</marker>
+<marker id="hub-data-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+<path d="M0 1 L9 5 L0 9 Z" fill="var(--ink-2)"/>
+</marker>
+</defs>
+<rect x="20" y="15" width="520" height="88" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="280.0" y="42" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">统一入口 · ChatModelHub / ModelHubClient</text>
+<text x="280.0" y="67" text-anchor="middle" font-size="14" fill="var(--ink-2)">messages + 统一参数 + provider_params</text>
+<rect x="580" y="15" width="520" height="88" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="840.0" y="42" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">SDK Wrapper · 原生 SDK 调用</text>
+<text x="840.0" y="67" text-anchor="middle" font-size="14" fill="var(--ink-2)">raw_request + raw_method + source_style + passthrough_mode</text>
+<path d="M280 103 V135 H560 V155" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-data-blue)"/>
+<path d="M840 103 V135 H560" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-data-blue)"/>
+<rect x="180" y="155" width="760" height="98" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="560.0" y="182" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">CoreEngine：ModelRequest + context → Router：RoutingDecision</text>
+<text x="560.0" y="207" text-anchor="middle" font-size="14" fill="var(--ink-2)">logical_model 保留业务意图；decision.model 指明本次物理模型</text>
+<text x="560.0" y="230" text-anchor="middle" font-size="14" fill="var(--ink-2)">选定 Endpoint 后合并参数 → eff_request + decision → Provider</text>
+<path d="M560 253 V282 H190 V308" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-data-blue)"/>
+<path d="M560 282 V308" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-data-blue)"/>
+<path d="M560 282 H930 V308" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-data-blue)"/>
+<rect x="20" y="308" width="340" height="163" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="190.0" y="335" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">① 统一模式</text>
+<text x="190.0" y="360" text-anchor="middle" font-size="14" fill="var(--ink-2)">ModelRequest → 厂商参数</text>
+<text x="190.0" y="383" text-anchor="middle" font-size="14" fill="var(--ink-2)">Provider 调用 SDK / API</text>
+<text x="190.0" y="406" text-anchor="middle" font-size="14" fill="var(--ink-2)">厂商响应 → ModelResponse</text>
+<text x="190.0" y="429" text-anchor="middle" font-size="14" fill="var(--ink-2)">业务端按入口得到统一 / 框架对象</text>
+<rect x="390" y="308" width="340" height="163" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="560.0" y="335" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">② 同风格透传</text>
+<text x="560.0" y="360" text-anchor="middle" font-size="14" fill="var(--ink-2)">raw_request → 同风格 SDK</text>
+<text x="560.0" y="383" text-anchor="middle" font-size="14" fill="var(--ink-2)">保留原生响应于 raw_response</text>
+<text x="560.0" y="406" text-anchor="middle" font-size="14" fill="var(--ink-2)">Wrapper 交回源风格 SDK 对象</text>
+<text x="560.0" y="429" text-anchor="middle" font-size="14" fill="var(--ink-2)">仍执行路由、容错与状态反馈</text>
+<rect x="760" y="308" width="340" height="163" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="930.0" y="335" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">③ 跨风格透传</text>
+<text x="930.0" y="360" text-anchor="middle" font-size="14" fill="var(--ink-2)">Adapter：源参数 → 目标参数</text>
+<text x="930.0" y="383" text-anchor="middle" font-size="14" fill="var(--ink-2)">目标响应 → 源风格响应</text>
+<text x="930.0" y="406" text-anchor="middle" font-size="14" fill="var(--ink-2)">通过 raw_response 交回 Wrapper</text>
+<text x="930.0" y="429" text-anchor="middle" font-size="14" fill="var(--ink-2)">仅覆盖已实现的字段与方法</text>
+<path d="M190 471 V500 H560 V525" fill="none" stroke="var(--ok)" stroke-width="1.8" marker-end="url(#hub-data-green)"/>
+<path d="M560 471 V525" fill="none" stroke="var(--ok)" stroke-width="1.8" marker-end="url(#hub-data-green)"/>
+<path d="M930 471 V500 H560" fill="none" stroke="var(--ok)" stroke-width="1.8" marker-end="url(#hub-data-green)"/>
+<rect x="180" y="525" width="760" height="92" rx="9" fill="var(--paper)" stroke="var(--ok)" stroke-width="1.5"/>
+<text x="560.0" y="552" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">成功：ModelResponse → 尝试记账 → 请求收尾 → 入口返回</text>
+<text x="560.0" y="577" text-anchor="middle" font-size="14" fill="var(--ink-2)">失败另走 ProviderError / 原始异常信息 → 健康反馈 → 重试决策</text>
+<text x="560.0" y="600" text-anchor="middle" font-size="14" fill="var(--ink-2)">HTTP 429 不会被当成正常的 ModelResponse 直接交给业务</text>
+</svg><figcaption>图 3-1：端到端数据链路与方言隔离带（统一模式为主线，同时标明两种透传分支；Engine 操作统一信封与路由坐标，翻译在 Provider 边界内完成）。</figcaption></figure>
+      <div class="am-md">
+        <div class="am-table-wrap"><table>
+          <thead><tr><th scope="col">边界 / 数据</th><th scope="col">需要保留的内容</th><th scope="col">生成与消费位置</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">统一请求字段</th><td>app_id、logical_model、messages、temperature、max_tokens；厂商参数袋 provider_params。</td><td>入口区分统一参数和扩展参数；Engine 合并端点默认值；Provider 负责解释。具体字段位置以数据模型版本为准。</td></tr>
+            <tr><th scope="row">透传四字段</th><td>passthrough_mode、source_style、raw_request、raw_method。</td><td>Wrapper 构造，Provider 消费；跨模型 Fallback 必须保留，不能只复制 messages 和 logical_model。</td></tr>
+            <tr><th scope="row">RoutingDecision</th><td>endpoint_id、provider、物理 model、base_url、凭证、超时和扩展配置。</td><td>每次路由产生；Provider 用它创建或取得正确的 Client。凭证只用于调用，不进入普通诊断日志。</td></tr>
+            <tr><th scope="row">ModelResponse</th><td>标准内容、工具调用、用量；透传时还携带 raw_response；引擎补充请求与尝试元数据。</td><td>Provider 构造，Engine 收尾，入口还原。源风格适配后的对象也可放在 raw_response，不能一律理解为“目标厂商未经转换的对象”。</td></tr>
+            <tr><th scope="row">ProviderError / 原始错误</th><td>状态码、原因、目标端点和原始异常上下文；指南还描述 raw_error 透传信息。</td><td>异常分支交给 Engine 分类与救援；最终失败由入口抛出。429 不是一条正常成功响应。</td></tr>
+          </tbody>
+        </table></div>
+        <p><strong>回程对照：</strong>ModelHubClient / 直接 Engine 调用返回统一结果；ChatModelHub 把统一结果转换为 <code>AIMessage</code>（流式为 <code>AIMessageChunk</code>）；SDK Wrapper 交回源风格 SDK 对象。跨厂商仅表示目标厂商变化，是否跨风格还取决于协议兼容性和 Adapter 支持。</p>
 
-      <figure class="am-diagram am-flow">
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 260" class="lesson-svg" role="img" aria-label="统一模式端到端数据链路与方言隔离带">
-  <defs>
-    <marker id="fl-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 1 L8 5 L0 9 Z" fill="var(--accent, #2563eb)"/>
-    </marker>
-    <marker id="fl-back" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 1 L8 5 L0 9 Z" fill="#16a34a"/>
-    </marker>
-  </defs>
+        <h4>③ 完整闭环：一次成功调用，可能包含多次失败尝试</h4>
+        <p>下面以<strong>非流式调用</strong>为主线。蓝色路径展开一次尝试，绿色路径交付成功结果，红色路径解释当前请求如何救援；右侧状态反馈同时影响当前重试和后续请求。</p>
+      </div>
+      <figure class="am-diagram am-flow integrated-diagram" id="diagram-bidirectional-full"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1225" width="1120" height="1225" class="lesson-svg integrated-svg" role="img" aria-labelledby="hub-loop-title hub-loop-desc" aria-label="完整调用闭环：请求、尝试、响应、异常与后续调度">
+<title id="hub-loop-title">完整调用闭环：请求、尝试、响应、异常与后续调度</title>
+<desc id="hub-loop-desc">从入口到配置解析、过滤调权、路由、Provider 和厂商 API。每次 Provider 成功或失败都反馈尝试状态。成功经请求级收尾返回，错误按预算 Retry 或 Failover，当前模型耗尽后按配置 Fallback。不可恢复错误上抛。</desc>
+<defs>
+<marker id="hub-loop-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+<path d="M0 1 L9 5 L0 9 Z" fill="var(--accent)"/>
+</marker>
+<marker id="hub-loop-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+<path d="M0 1 L9 5 L0 9 Z" fill="var(--ok)"/>
+</marker>
+<marker id="hub-loop-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+<path d="M0 1 L9 5 L0 9 Z" fill="var(--err)"/>
+</marker>
+<marker id="hub-loop-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+<path d="M0 1 L9 5 L0 9 Z" fill="var(--ink-2)"/>
+</marker>
+</defs>
+<rect x="300" y="20" width="520" height="79" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="560.0" y="47" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">① 入口与 Transport</text>
+<text x="560.0" y="72" text-anchor="middle" font-size="14" fill="var(--ink-2)">业务输入 → ModelRequest → Engine</text>
+<path d="M560 99 V129" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-loop-blue)"/>
+<rect x="300" y="129" width="520" height="93" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="560.0" y="156" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">② 校验、context、请求级 before_request</text>
+<text x="560.0" y="181" text-anchor="middle" font-size="14" fill="var(--ink-2)">读取当前逻辑模型的配置与策略</text>
+<text x="560.0" y="204" text-anchor="middle" font-size="14" fill="var(--ink-2)">请求标识 / 原始逻辑模型 / Fallback 访问记录</text>
+<path d="M560 222 V265" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-loop-blue)"/>
+<rect x="300" y="265" width="520" height="94" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="560.0" y="292" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">③ 过滤与调权 → ④ Router 选 Endpoint</text>
+<text x="560.0" y="317" text-anchor="middle" font-size="14" fill="var(--ink-2)">排除集：禁用 / 已失败 / 熔断 / 限流策略</text>
+<text x="560.0" y="340" text-anchor="middle" font-size="14" fill="var(--ink-2)">有效权重 + 路由策略 → RoutingDecision</text>
+<rect x="860" y="265" width="240" height="145" rx="9" fill="var(--paper)" stroke="var(--line-2)" stroke-width="1.5"/>
+<text x="980.0" y="292" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">配置与运行状态输入</text>
+<text x="980.0" y="317" text-anchor="middle" font-size="14" fill="var(--ink-2)">RuntimeConfig：候选与策略</text>
+<text x="980.0" y="340" text-anchor="middle" font-size="14" fill="var(--ink-2)">Plugins：排除集 / 乘数</text>
+<text x="980.0" y="363" text-anchor="middle" font-size="14" fill="var(--ink-2)">统计按 Endpoint 隔离</text>
+<text x="980.0" y="386" text-anchor="middle" font-size="14" fill="var(--ink-2)">下一次尝试重新读取</text>
+<path d="M860 312 H820" fill="none" stroke="var(--ink-2)" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#hub-loop-gray)"/>
+<path d="M560 359 V399" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-loop-blue)"/>
+<rect x="300" y="399" width="520" height="94" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="560.0" y="426" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">⑤ 合并参数 → ⑥ Provider 三岔分派</text>
+<text x="560.0" y="451" text-anchor="middle" font-size="14" fill="var(--ink-2)">调用参数 &gt; 所选 Endpoint 默认值 &gt; 全局默认</text>
+<text x="560.0" y="474" text-anchor="middle" font-size="14" fill="var(--ink-2)">统一编码 / 同风格透传 / 跨风格 Adapter</text>
+<path d="M560 493 V533" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-loop-blue)"/>
+<rect x="300" y="533" width="520" height="79" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="560.0" y="560" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">⑦ ClientPool → SDK → 厂商 API</text>
+<text x="560.0" y="585" text-anchor="middle" font-size="14" fill="var(--ink-2)">复用客户端；执行本次物理调用</text>
+<path d="M560 612 V652" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hub-loop-blue)"/>
+<rect x="300" y="652" width="520" height="94" rx="9" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+<text x="560.0" y="679" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">⑧ Provider 归一化调用结果</text>
+<text x="560.0" y="704" text-anchor="middle" font-size="14" fill="var(--ink-2)">成功：ModelResponse（或带 raw_response）</text>
+<text x="560.0" y="727" text-anchor="middle" font-size="14" fill="var(--ink-2)">失败：ProviderError（状态码、原因、原始错误）</text>
+<rect x="860" y="570" width="240" height="176" rx="9" fill="var(--paper)" stroke="var(--line-2)" stroke-width="1.5"/>
+<text x="980.0" y="597" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">尝试级反馈 · 每次结果</text>
+<text x="980.0" y="622" text-anchor="middle" font-size="14" fill="var(--ink-2)">InvocationLifecycleHook</text>
+<text x="980.0" y="645" text-anchor="middle" font-size="14" fill="var(--ink-2)">成功 / 429 → 自适应滑窗</text>
+<text x="980.0" y="668" text-anchor="middle" font-size="14" fill="var(--ink-2)">5xx 等 → 熔断健康计数</text>
+<text x="980.0" y="691" text-anchor="middle" font-size="14" fill="var(--ink-2)">429 / Retry-After → 限流</text>
+<text x="980.0" y="714" text-anchor="middle" font-size="14" fill="var(--ink-2)">本次失败也必须留下记录</text>
+<path d="M820 699 H860" fill="none" stroke="var(--ink-2)" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#hub-loop-gray)"/>
+<path d="M980 570 V410" fill="none" stroke="var(--ink-2)" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#hub-loop-gray)"/>
+<text x="980" y="475" text-anchor="middle" font-size="14" fill="var(--ink-2)">更新状态</text>
+<text x="980" y="499" text-anchor="middle" font-size="14" fill="var(--ink-2)">影响后续调度</text>
+<path d="M560 746 V806" fill="none" stroke="var(--ok)" stroke-width="1.8" marker-end="url(#hub-loop-green)"/>
+<text x="610" y="781" text-anchor="middle" font-size="14" fill="var(--ok)">成功</text>
+<rect x="300" y="806" width="520" height="105" rx="9" fill="var(--paper)" stroke="var(--ok)" stroke-width="1.5"/>
+<text x="560.0" y="833" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">⑨ 请求收尾 → ⑩ 入口还原 → 业务</text>
+<text x="560.0" y="858" text-anchor="middle" font-size="14" fill="var(--ink-2)">after_response、用量 / 耗时 / retry_stats</text>
+<text x="560.0" y="881" text-anchor="middle" font-size="14" fill="var(--ink-2)">ModelHubClient：统一结果；LangChain：AIMessage</text>
+<text x="560.0" y="904" text-anchor="middle" font-size="14" fill="var(--ink-2)">Wrapper：源风格 SDK 响应对象</text>
+<path d="M300 699 H260" fill="none" stroke="var(--err)" stroke-width="1.8" marker-end="url(#hub-loop-red)"/>
+<rect x="20" y="652" width="240" height="118" rx="9" fill="var(--paper)" stroke="var(--err)" stroke-width="1.5"/>
+<text x="140.0" y="679" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">错误分类与预算判断</text>
+<text x="140.0" y="704" text-anchor="middle" font-size="14" fill="var(--ink-2)">请求错误 / 端点错误？</text>
+<text x="140.0" y="727" text-anchor="middle" font-size="14" fill="var(--ink-2)">是否允许重试或切换？</text>
+<text x="140.0" y="750" text-anchor="middle" font-size="14" fill="var(--ink-2)">退避、取消、时间预算</text>
+<path d="M140 652 V580" fill="none" stroke="var(--err)" stroke-width="1.8" marker-end="url(#hub-loop-red)"/>
+<rect x="20" y="455" width="240" height="125" rx="9" fill="var(--paper)" stroke="var(--err)" stroke-width="1.5"/>
+<text x="140.0" y="482" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">Retry / Failover</text>
+<text x="140.0" y="507" text-anchor="middle" font-size="14" fill="var(--ink-2)">同端点退避重试</text>
+<text x="140.0" y="530" text-anchor="middle" font-size="14" fill="var(--ink-2)">或同模型切换 Endpoint</text>
+<text x="140.0" y="553" text-anchor="middle" font-size="14" fill="var(--ink-2)">先记账，再重新过滤与路由</text>
+<path d="M140 455 V312 H300" fill="none" stroke="var(--err)" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#hub-loop-red)"/>
+<path d="M140 770 V945" fill="none" stroke="var(--err)" stroke-width="1.8" marker-end="url(#hub-loop-red)"/>
+<text x="140" y="846" text-anchor="middle" font-size="14" fill="var(--err)">当前模型耗尽</text>
+<text x="140" y="870" text-anchor="middle" font-size="14" fill="var(--err)">且允许降级</text>
+<rect x="20" y="945" width="800" height="103" rx="9" fill="var(--paper)" stroke="var(--err)" stroke-width="1.5"/>
+<text x="420.0" y="972" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">Fallback · 外层跨逻辑模型</text>
+<text x="420.0" y="997" text-anchor="middle" font-size="14" fill="var(--ink-2)">检查备用模型、能力兼容性、已访问模型与深度限制</text>
+<text x="420.0" y="1020" text-anchor="middle" font-size="14" fill="var(--ink-2)">保留原始请求 / 透传四字段；换 logical_model 后重新读取候选与策略</text>
+<path d="M20 995 H5 V175 H300" fill="none" stroke="var(--err)" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#hub-loop-red)"/>
+<path d="M420 1048 V1100" fill="none" stroke="var(--err)" stroke-width="1.8" marker-end="url(#hub-loop-red)"/>
+<rect x="20" y="1100" width="800" height="92" rx="9" fill="var(--paper)" stroke="var(--err)" stroke-width="1.5"/>
+<text x="420.0" y="1127" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">终止路径 · 不可恢复 / 预算耗尽 / 无可用 Fallback / 取消</text>
+<text x="420.0" y="1152" text-anchor="middle" font-size="14" fill="var(--ink-2)">在相应作用域执行 on_error，保留最后错误与重试链路，再由入口向调用方抛出</text>
+<text x="420.0" y="1175" text-anchor="middle" font-size="14" fill="var(--ink-2)">不可恢复错误可直接到达此处；无需机械地遍历完每个端点</text>
+<rect x="860" y="840" width="240" height="208" rx="9" fill="var(--paper)" stroke="var(--line-2)" stroke-width="1.5"/>
+<text x="980.0" y="867" text-anchor="middle" font-size="16" fill="var(--ink)" font-weight="700">读图边界</text>
+<text x="980.0" y="892" text-anchor="middle" font-size="14" fill="var(--ink-2)">蓝线：请求与物理调用</text>
+<text x="980.0" y="915" text-anchor="middle" font-size="14" fill="var(--ink-2)">绿线：成功返回</text>
+<text x="980.0" y="938" text-anchor="middle" font-size="14" fill="var(--ink-2)">红线：重试 / 降级 / 失败</text>
+<text x="980.0" y="961" text-anchor="middle" font-size="14" fill="var(--ink-2)">虚线：状态或下一轮输入</text>
+<text x="980.0" y="984" text-anchor="middle" font-size="14" fill="var(--ink-2)">统计：attempt ≠ request</text>
+<text x="980.0" y="1007" text-anchor="middle" font-size="14" fill="var(--ink-2)">流式：还需检查已交付边界</text>
+</svg><figcaption>图 3-1B：Model Hub 完整双向调用闭环（①—⑩ 对应下表；成功回程与异常分支分开，每次尝试先反馈状态，再决定返回、Retry、Failover 或 Fallback）。</figcaption></figure>
+      <div class="am-md">
+        <h4 id="pipeline-stages">④ 沿图逐步执行：每一步的输入、动作与结果</h4>
+        <div class="am-table-wrap"><table>
+          <thead><tr><th scope="col">步骤</th><th scope="col">执行动作</th><th scope="col">这一刻必须明确的信息</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">① 入口与转发</th><td>将框架输入或原生 kwargs 打包成 ModelRequest，经 Transport 交给 Engine。</td><td>app_id、原始 logical_model、请求类型、stream 标记；统一模式字段或透传四字段。</td></tr>
+            <tr><th scope="row">② 请求准备与配置</th><td>按模式校验请求，建立 context，运行 before_request；解析当前模型及其候选、策略与 Fallback。</td><td>保留 request_id 与原始意图；Fallback 访问集负责防循环。钩子可能按当前模型调用作用域执行，详见下表。</td></tr>
+            <tr><th scope="row">③ 过滤与动态权重</th><td>汇总配置禁用、已尝试失败、熔断和限流排除项；向权重插件获取有效乘数。</td><td>被排除的端点不参与本次选择。仍有正权重不代表可绕过 OPEN 或限流排除。</td></tr>
+            <tr><th scope="row">④ 路由与坐标</th><td>Router 按加权随机、轮询、优先级等策略选择 Endpoint；配置层解析凭证，形成 RoutingDecision。</td><td>WeightedRandom 才能直接按有效权重占比理解选择概率；其他路由策略遵循各自规则。</td></tr>
+            <tr><th scope="row">⑤ 合并有效参数</th><td>基于本次选中的端点构建 eff_request；调用显式值覆盖端点默认值，再回落到全局默认。</td><td>切换端点后必须重新合并，避免将上一个 Provider 的专有默认参数带入新端点；字段合并和深浅拷贝以实现为准。</td></tr>
+            <tr><th scope="row">⑥ Provider 分派</th><td>Registry 定位驱动；统一模式编码，同风格透传保留原生载荷，跨风格选择 Adapter 并映射方法。</td><td>Adapter 的参数、响应、工具调用、流式与方法支持有边界，不能从“有 Adapter”推导所有特性无损兼容。</td></tr>
+            <tr><th scope="row">⑦ 物理调用</th><td>ClientPool 取得可复用客户端，由 SDK 发起厂商请求。</td><td>Hub 的一次 Provider 尝试可能包含 SDK 自带重试。排查请求放大时需要分别统计两层次数。</td></tr>
+            <tr><th scope="row">⑧ 结果与尝试记账</th><td>成功形成 ModelResponse；失败标准化异常；InvocationLifecycleHook 将结果反馈给端点治理插件。</td><td>成功、429、5xx 和本地异常按各插件口径处理；被路由过滤而未调用的端点不产生一笔厂商成功或 429。</td></tr>
+            <tr><th scope="row">⑨ 请求收尾</th><td>成功后补充耗时、用量、retry_stats 与 Fallback 信息，执行 after_response；终止错误走 on_error。</td><td>HTTP 成功与业务可接受不总相同；指南描述响应插件也可拒绝结果并触发后续错误处理。不要把它重复记成物理 429。</td></tr>
+            <tr><th scope="row">⑩ 交付与后续</th><td>入口还原对象或异常；保留本次路径用于诊断，运行状态继续参与后续调用。</td><td>最终成功率、物理尝试错误率、最终响应 Token 与所有尝试成本是不同指标，不能用一个数相互替代。</td></tr>
+          </tbody>
+        </table></div>
 
-  <!-- Participants -->
-  <g transform="translate(30, 20)">
-    <rect class="am-node-shape" width="110" height="30" rx="4"/>
-    <text class="am-node-text" x="55" y="16" text-anchor="middle" font-weight="600">1. 业务调用方</text>
-  </g>
-  <line x1="85" y1="50" x2="85" y2="240" stroke="var(--line-2, #cbd5e1)" stroke-dasharray="3 3"/>
+        <h4 id="pipeline-hooks">⑤ 插件闭环：请求钩子、路由能力、尝试通知分开理解</h4>
+        <div class="am-table-wrap"><table>
+          <thead><tr><th scope="col">层次</th><th scope="col">接口 / 时机</th><th scope="col">更新或影响什么</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">请求处理作用域</th><td>before_request、after_response、on_error。</td><td>请求改写、响应处理、观测与最终错误。普通端点 Retry 不等于重新触发一次完整请求钩子链。</td></tr>
+            <tr><th scope="row">每次路由前</th><td>EndpointFilterProvider、WeightAdjustmentProvider。</td><td>Engine 获取排除集与权重，再交给 Router；过滤和调权不是单靠 before_request 完成。</td></tr>
+            <tr><th scope="row">每次 Provider 结果</th><td>InvocationLifecycleHook；指南以 _notify_invocation_success / failure 描述通知入口。</td><td>无论最终业务是否成功，每次端点尝试都反馈健康状态；成功记在实际成功的端点，失败记在实际失败的端点。</td></tr>
+            <tr><th scope="row">重试与退避</th><td>RetryInfoProvider；支持版本还提供 on_retry_attempt / on_retry_exhausted。</td><td>汇总 Retry-After 等建议，决定下一次尝试的等待与记录，不增加无限重试能力。</td></tr>
+          </tbody>
+        </table></div>
+        <p class="am-note"><strong>“请求级”有作用域：</strong>指南简表称请求级钩子“整个请求一次”，但其详细调用结构把部分钩子放在单模型 <code>_invoke_internal</code> 内；Fallback 进入另一个模型时可能再次执行。应区分业务请求、模型调用、端点尝试三层，不能仅凭名称断言整个 Fallback 链只触发一次。这里的闭环强调尝试级反馈必不可少，精确次数应对照所用版本。</p>
+        <p><strong>429 反馈链：</strong>本次端点结果 → 追加带时间的滑窗样本 → 淘汰过期样本 → 按统计口径计算 429 比例 → 产生乘数 → 下一次路由读取。通常成功样本也进入统计；仅记录最终成功会漏掉被救援的 429。环形缓冲区和 deque 都可以承载滑动窗口，但不能从这条反馈链推出具体数据结构。</p>
+        <pre class="am-code"><code>示意公式（参数与统计口径以当前版本为准）：
+rate_429[e] = 窗口内记入的 429 次数 / 窗口内纳入统计的尝试次数
+multiplier[e] = max(min_ratio, 1 - penalty_factor × rate_429[e])
+临时权重[e] = 配置基础权重[e] × multiplier[e]
+加权随机概率[e] = 最终有效权重[e] / 可参与选择端点的最终有效权重之和</code></pre>
+        <p><strong>乘数下限不等于流量占比下限：</strong>例如 A/B 基础权重为 70/30，仅 A 的乘数降到 0.1、未开启补偿重分配且两端点都可参与选择时，A 的概率是 <code>7 / (7 + 30) ≈ 18.9%</code>，不是 10%。如果 A 被熔断或限流规则排除，本轮选择概率仍为零。权重重分配只改变流量去向，不会创造备用端点的物理容量。</p>
 
-  <g transform="translate(180, 20)">
-    <rect class="am-node-shape" width="110" height="30" rx="4" fill="var(--accent-bg, #eff6ff)" stroke="var(--accent, #2563eb)"/>
-    <text class="am-node-text" x="55" y="16" text-anchor="middle" font-weight="600" fill="var(--accent, #2563eb)">2. CoreEngine</text>
-  </g>
-  <line x1="235" y1="50" x2="235" y2="240" stroke="var(--line-2, #cbd5e1)" stroke-dasharray="3 3"/>
+        <h4 id="pipeline-attempt-example">⑥ 一条可复盘的实例：A 两次 429，切 B 成功</h4>
+        <p>假设业务调用 <code>summary-primary</code>，候选为 A、B；本例策略允许 A 遇 429 后先按退避建议重试一次，继续失败再 Failover，且总预算足够。此处是解释流程的配置示例，不代表所有部署都固定重试两次。</p>
+        <div class="am-table-wrap"><table>
+          <thead><tr><th scope="col">事件</th><th scope="col">当前请求如何推进</th><th scope="col">跨请求状态如何变化</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Attempt 1：A → 429</th><td>Provider 产生错误；先通知失败，再检查同端点重试条件和 Retry-After。</td><td>A 的 429 记录进入其窗口；自适应权重与限流插件处理各自状态。是否排除 A 由配置决定。</td></tr>
+            <tr><th scope="row">Attempt 2：A → 429</th><td>等待后且 A 仍符合准入条件才再次调用；失败后消耗预算、记录端点，准备切换。</td><td>A 又增加一次失败样本；它的统计不能被最后的业务成功覆盖。若 A 已被过滤，这次调用应跳过而非强行发送。</td></tr>
+            <tr><th scope="row">Attempt 3：B → 成功</th><td>重新过滤与选路，合并 B 的参数，通过 B 的 Provider 发起调用并取得成功响应。</td><td>成功记在 B 的窗口；A 的历史失败保留到窗口淘汰或按实现清理。</td></tr>
+            <tr><th scope="row">业务收到成功</th><td>返回值包含可用的结果与诊断信息；本例是一笔业务请求、三次 Provider 尝试、两次追加尝试。</td><td>最终请求成功率可以是 100%，本例尝试级 429 比例却为 2/3；两者回答不同问题。</td></tr>
+          </tbody>
+        </table></div>
+        <p><strong>若 B 也失败：</strong>在当前模型无可用候选或达到相应耗尽条件后，由外层检查备用逻辑模型。新的模型有自己的候选、路由策略与驱动；请求保留原始标识和透传四字段。跨风格 Fallback 重新经过 Adapter，最终仍按最初入口的风格返回。没有可行路径、触发循环限制或命中不可恢复条件时，保留原因并上抛。</p>
+        <p><strong>一个模型不必试遍所有端点才退出：</strong>候选可能被禁用、熔断或限流过滤；尝试预算也可能先耗尽。配置中的 max_retries 通常表示“首次之后的重试次数”，具体实现是否按端点、当前模型或整个请求限制，须区分清楚。</p>
 
-  <g transform="translate(330, 20)">
-    <rect class="am-node-shape" width="110" height="30" rx="4"/>
-    <text class="am-node-text" x="55" y="16" text-anchor="middle" font-weight="600">3. Router</text>
-  </g>
-  <line x1="385" y1="50" x2="385" y2="240" stroke="var(--line-2, #cbd5e1)" stroke-dasharray="3 3"/>
+        <h4 id="pipeline-errors">⑦ 异常决策：错误信号与救援动作是两条维度</h4>
+        <div class="am-table-wrap"><table>
+          <thead><tr><th scope="col">信号</th><th scope="col">治理与反馈</th><th scope="col">编排动作与边界</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">429</th><td>自适应降权；RateLimiter 可解释 Retry-After。推荐配置将 429 从熔断错误中排除。</td><td>按策略退避、Retry 或 Failover；不是每次 429 都立刻熔断或跨模型降级。</td></tr>
+            <tr><th scope="row">5xx / 网络超时</th><td>按规则记录失败，达到阈值后影响熔断状态。</td><td>在预算内救援；一次 5xx 不等于节点永久损坏，超时也不证明厂商从未执行请求。</td></tr>
+            <tr><th scope="row">400 / 401 / 403</th><td>区分请求格式问题与端点配置、权限问题，避免把所有 4xx 当成同一种故障。</td><td>同参数同端点盲重试通常无益；是否尝试其他端点或 Fallback 取决于错误分类与实现。指南与旧图在此有差异，不能写成全版本统一的绝对规则。</td></tr>
+            <tr><th scope="row">无可用候选</th><td>可能来自配置为空、能力不匹配、禁用、已失败排除或健康过滤。</td><td>引擎按当前模型耗尽语义进入 Fallback 判断；没有真的调用厂商，就不应虚构一条 429 样本。</td></tr>
+            <tr><th scope="row">Adapter / 响应校验失败</th><td>记录转换或业务校验失败，区分物理请求是否发生及是否已成功返回。</td><td>按分类处理，不归入厂商 429；检查备用端点是否具备请求所需的工具、结构化输出或其他能力。</td></tr>
+          </tbody>
+        </table></div>
 
-  <g transform="translate(480, 20)">
-    <rect class="am-node-shape" width="110" height="30" rx="4" fill="#faf5ff" stroke="#9333ea"/>
-    <text class="am-node-text" x="55" y="16" text-anchor="middle" font-weight="600" fill="#7e22ce">4. Provider</text>
-  </g>
-  <line x1="535" y1="50" x2="535" y2="240" stroke="var(--line-2, #cbd5e1)" stroke-dasharray="3 3"/>
+        <h4 id="pipeline-streaming">⑧ 流式、超时与取消：闭环还需要一个“已交付”边界</h4>
+        <ul>
+          <li><strong>拿到迭代器不等于完成调用：</strong>异常可能在获取迭代器时发生，也可能在迭代首个或后续 chunk 时发生。不要在拿到 stream 对象时就把整个调用记为成功。</li>
+          <li><strong>尚未交付内容：</strong>只有当错误落在当前实现覆盖的重试或 stream wrapper 边界内，才能按策略透明救援；不能保证所有“首 chunk 前异常”天然都被捕获。</li>
+          <li><strong>已经交付内容：</strong>已发送的文本和工具调用无法收回。默认中止并暴露部分失败；支持恢复插件的版本可显式选择重跑或续写，但需要处理重复内容、工具副作用和上下文拼接。</li>
+          <li><strong>流结束时：</strong>汇总可获得的内容、终止原因与 usage，再运行相应收尾逻辑；流中断时不要将缺失的用量当成零，或把部分响应记成完整成功。</li>
+          <li><strong>工程约束：</strong>需要分别约束单次网络超时、退避等待、模型重试和整条 Fallback 链的总时间；调用方取消后应停止继续排队与调用并释放流资源。这些是应检查的边界，不代表仅配置 timeout_ms 就已具备全链路 deadline。</li>
+        </ul>
 
-  <g transform="translate(630, 20)">
-    <rect class="am-node-shape" width="100" height="30" rx="4"/>
-    <text class="am-node-text" x="50" y="16" text-anchor="middle" font-weight="600">5. 物理厂商 API</text>
-  </g>
-  <line x1="680" y1="50" x2="680" y2="240" stroke="var(--line-2, #cbd5e1)" stroke-dasharray="3 3"/>
-
-  <!-- Sequence messages -->
-  <!-- 1 -> 2 -->
-  <path class="am-edge" d="M85 75 L235 75" marker-end="url(#fl-arrow)" stroke-width="1.5"/>
-  <text x="160" y="68" text-anchor="middle" font-size="10.5" fill="var(--accent, #2563eb)">ModelRequest(逻辑名)</text>
-
-  <!-- 2 -> 3 -->
-  <path class="am-edge" d="M235 100 L385 100" marker-end="url(#fl-arrow)" stroke-width="1.5"/>
-  <text x="310" y="93" text-anchor="middle" font-size="10.5">_route(逻辑名)</text>
-
-  <!-- 3 -> 2 -->
-  <path class="am-edge" d="M385 125 L235 125" marker-end="url(#fl-arrow)" stroke-width="1.5" stroke-dasharray="3 2"/>
-  <text x="310" y="118" text-anchor="middle" font-size="10.5">返回 EndpointConfig</text>
-
-  <!-- 2 -> 4 -->
-  <path class="am-edge" d="M235 150 L535 150" marker-end="url(#fl-arrow)" stroke-width="1.5"/>
-  <text x="385" y="143" text-anchor="middle" font-size="10.5" fill="#7e22ce">_invoke(endpoint, request)</text>
-
-  <!-- 4 -> 5 -->
-  <path class="am-edge" d="M535 175 L680 175" marker-end="url(#fl-arrow)" stroke-width="1.5"/>
-  <text x="607" y="168" text-anchor="middle" font-size="10.5">厂商私有 HTTP JSON</text>
-
-  <!-- 5 -> 4 -->
-  <path class="am-edge" d="M680 200 L535 200" marker-end="url(#fl-back)" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="3 2"/>
-  <text x="607" y="193" text-anchor="middle" font-size="10.5" fill="#16a34a">厂商私有 Response</text>
-
-  <!-- 4 -> 1 -->
-  <path class="am-edge" d="M535 225 L85 225" marker-end="url(#fl-back)" stroke="#16a34a" stroke-width="2"/>
-  <text x="310" y="218" text-anchor="middle" font-size="10.5" fill="#16a34a" font-weight="600">标准化 ModelResponse (已抹平方言差异)</text>
-</svg>
-  <figcaption>图 3-1：统一模式端到端数据链路与方言隔离带（请求信封演进与响应标准化）</figcaption>
-</figure>
+        <h4 id="pipeline-evidence">⑨ 阅读依据与实现差异</h4>
+        <p>本节依据同目录 <a href="PlaudModelHub完全指南.md">《Plaud Model Hub 完全指南》</a> 的“2.4 十大核心组件”“3.1—3.6 数据链路”“5.1.7 流式生命周期”“9.3 插件协议与流式恢复”“11.2 滑动窗口”整合。当前工作区未包含该指南引用的独立 Model Hub 源码，以下细节不能当作已核实的运行时事实：</p>
+        <ul>
+          <li><strong>滑窗实现：</strong>旧页面写“60 秒、时间桶环形缓冲、无锁原子计数”；指南 §11.2 描述的是时间戳 deque，示例默认 120 秒。闭环统一称“滑动窗口”，数据结构、窗口长度、样本分母与并发保证以所用版本为准。</li>
+          <li><strong>Client 缓存键：</strong>旧页面写四元组，指南 §2.4 描述按 endpoint_id 缓存。两者都表达客户端复用，但精确键和凭证更新后的失效机制需核对实现。</li>
+          <li><strong>请求钩子次数与 4xx 动作：</strong>指南简述与详细流程存在粒度差异；Fallback 是否重入钩子、某类 4xx 是否 Failover，要按实际调用栈与配置判断。</li>
+          <li><strong>流式恢复：</strong>指南同时描述基础版本的“中途失败上抛”和扩展版本的 ContinuationDecision；部署了哪条路径决定实际行为。</li>
+        </ul>
+        <p class="reading-rule"><strong>复盘一次调用时依次确认：</strong>入口类型与原始模型 → 每次 RoutingDecision → 生效参数与调用模式 → 每次 Provider 结果 → 各插件状态变化 → 重试 / 降级原因 → 最终入口输出。这样可以同时解释“这次为什么成功或失败”和“下一次为什么会选另一个端点”。</p>
+      </div>
     </div>
   </section>
 
@@ -2326,7 +2484,7 @@ figure.am-diagram figcaption { font-size: 12.5px; color: var(--ink-2, #64748b); 
         
         <ul>
           <li><strong>外循环 · Fallback 跨模型降级链</strong>：负责模型级别的容灾。当一个逻辑模型的所有可用端点均彻底耗尽时，才驱动流量沿降级链跳转到备用模型（如 <code>gemini-pro</code> → <code>gpt-4o</code>）。外循环严格执行环路死锁检测与元数据回写。</li>
-          <li><strong>内循环 · Retry & Failover 端点级高可用</strong>：负责同模型内部的端点调度。在最多 <code>max_retries</code> 次尝试内，若某个端点遭遇暂时性网络故障或 429，立即动态下调该端点权重，并在剩余健康端点中快速选取下一个进行 Failover。</li>
+          <li><strong>内循环 · Retry & Failover 端点级高可用</strong>：负责同模型内部的端点调度。在配置允许的尝试预算内，根据错误类型、退避建议与候选状态决定同端点 Retry 或同模型 Failover；429 自适应降权与 5xx 熔断统计分别处理。<code>max_retries</code> 的计数口径应与首次尝试区分，详见<a href="#pipeline-attempt-example">完整闭环实例</a>。</li>
         </ul>
       </div>
 
@@ -2862,6 +3020,7 @@ figure.am-diagram figcaption { font-size: 12.5px; color: var(--ink-2, #64748b); 
   <!-- 5. 故障决策矩阵 -->
   <section class="lesson-section" id="part-3-matrix">
     <h3>5. 故障类型与流转动作决策矩阵速查</h3>
+    <p class="scope">下表的次数、阈值与动作是原页面的策略示例，不是所有版本的固定行为；尤其 4xx 与 Fallback 条件应以<a href="#pipeline-errors">整合后的异常决策边界</a>及实际配置为准。</p>
     <div class="lesson-body">
       <div class="am-md">
         <p>生产高频故障信号与系统各防御层的联动流转对照表：</p>
@@ -2972,7 +3131,8 @@ figure.am-diagram figcaption { font-size: 12.5px; color: var(--ink-2, #64748b); 
 
   <!-- 2. 滑动窗口与错误率统计 -->
   <section class="lesson-section" id="part-4-window">
-    <h3>2. 环形缓冲区滑动窗口（Ring Buffer Sliding Window）</h3>
+    <h3>2. 滑动窗口统计与环形缓冲实现示意</h3>
+    <p class="scope">版本说明：下文的 60 秒时间桶与原子计数是原页面的实现示意；同目录指南 §11.2 描述 deque 与 120 秒窗口，尚未用源码核实。完整调用链只依赖滑窗反馈语义，参见<a href="#pipeline-evidence">依据与实现差异</a>。</p>
     <div class="lesson-body">
       <div class="am-md">
         <p>为了精确捕捉最近时间段的实时负载，自适应权重插件为每个 Endpoint 维护了一个基于时间分桶的环形缓冲区（Ring Buffer）：</p>
@@ -3559,7 +3719,8 @@ pytest tests/test_adaptive_weights.py -v -k <span class="c-s">"test_redistributi
           <li>每次实例化都会新建底层 <code>httpx.Client</code>，导致在高并发下<strong>频繁进行 TCP 三次握手与 TLS 加密握手</strong>，不仅额外增加 100~200ms 的网络握手延迟，更会在高并发压测时迅速耗尽操作系统的 Socket 文件描述符（<code>Too many open files</code> 崩溃）。</li>
         </ul>
 
-        <h4>四元组哈希缓存机制</h4>
+        <h4>四元组哈希缓存机制（原页面示意）</h4>
+        <p class="scope">指南 §2.4 另描述按 endpoint_id 缓存；缓存键、共享范围与失效行为需按当前实现确认，参见<a href="#pipeline-evidence">版本差异</a>。</p>
         <p><code>ClientPool</code> 维护全局线程安全的单例客户端字典，以四元组构筑哈希键：</p>
         <div class="star-box">
           <code>CacheKey = (provider_type, api_key_hash, base_url, proxy)</code>
