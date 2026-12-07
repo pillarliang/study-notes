@@ -81,7 +81,13 @@ Project Summary 就是为此而生：**输入一个项目下的多份素材，�
 
 ### 4.3 状态设计：SummaryState 是工具之间唯一的数据总线 ⭐
 
-这是整个 Agent 的骨架，也是面试我最想讲的点。**工具之间从不互相调用，全部通过一个共享的 `SummaryState` 读写来传递数据**——上一个工具把结果写进某个 state 字段，下一个工具从里面读。数据流是这样的：
+这是整个 Agent 的骨架，也是面试我最想讲的点。**工具之间从不互相调用，全部通过一个共享的 `SummaryState` 读写来传递数据**——上一个工具把结果写进某个 state 字段，下一个工具从里面读。
+
+> [!tip] 架构精髓：控制流与数据流分离（Control Plane vs. Data Plane）
+> - **`messages` 是控制流**：只跑极短的指令和工具状态回执（如「已完成，已写入 `final_summary`」），主 Agent 的 LLM **不感知** `SummaryState` 里的大块正文，专心做流程调度，context 永远干净；
+> - **`SummaryState` 是数据流**：所有大块中间产物（文件全文、`extracted_sections`、`merged_sections`、`final_summary`）都在 state 里流转，由工具通过 `InjectedState` 直接读写，**彻底绕开主 LLM 的上下文窗口**，既省 token，又避免大模型转手搬运大段文本时的截断和幻觉。
+
+数据流是这样的：
 
 ```text
 file_infos
@@ -158,8 +164,8 @@ Assembly：assemble_final_document —— 按大纲组装、补过渡语 → fin
 ```
 
 > [!note] 这里有两个面试高频追问点
-> **① 维度转换是 map-reduce 的精髓**：Map 阶段**按文件切**（每个文件抽出它的各个 section），Reduce 阶段**换成按 section 切**（把所有文件的同一个 section 放一起合并）。先纵向拆、再横向并，去重合并就发生在这个维度翻转里。
-> **② 子 Agent 隔离为什么重要**：Map-Reduce 会产生大量中间产物（每个文件 × 每个 section）。如果都堆在主 Agent 的 context 里，会迅速撑爆 context window、还会干扰主 Agent 的判断。把它整体下沉到子 Agent，主 Agent 只看到「做完了」的结论，**主 Agent 的 context 始终干净**。这是 multi-agent 里 context 隔离的典型收益。
+> **① 维度转换是 map-reduce 的精髓**：Map 阶段**按文件切**（每个文件 1 次 LLM 调用，通过 `FileSectionExtraction` 列表一次性抽出它的全部 $M$ 个 section，避免同一文件重复输入浪费 token），Reduce 阶段**换成按 section 切**（把所有文件的同一个 section 放一起并行合并）。先纵向拆、再横向并，去重合并就发生在这个维度翻转里（工具内部业务层共 $N + M + 1$ 次 LLM 调用）。
+> **② 子 Agent 隔离为什么重要**：Map-Reduce 过程会产生大量中间产物（例如 10 个文件 × 5 个 section = 50 份抽取片段）以及多步工具交互历史。把它整体下沉到子 Agent 后，子 Agent 内部 `messages` 执行完直接丢弃，只把 `final_summary` 写回共享 `SummaryState` 并向主 Agent 返回一句简短回执，**主 Agent 的 context 始终干净**。这是 multi-agent 里 context 隔离的典型收益。
 
 > [!important] 追问：SubAgent 和主 Agent 如何交互？（三层回答）
 >
@@ -167,7 +173,7 @@ Assembly：assemble_final_document —— 按大纲组装、补过渡语 → fin
 >
 > **机制层**：调用时，`SubAgentMiddleware` 拦截这个工具调用，把当前 `SummaryState` 传给子 Agent 的 `runnable`。子 Agent 在**独立 context** 里执行（有自己的 messages / system prompt / 工具列表），执行完把结果写回共享的 `SummaryState`（如 `final_summary`），主 Agent 拿到更新后的 state 继续。**关键是：共享 State，隔离 Context**——两边读写同一个 Pydantic State 对象，但各自的对话历史和中间产物互不污染。
 >
-> **收益层**：这个设计最大的价值是 **context 隔离**。Map-Reduce 会产生大量中间产物（10 个文件 × 5 个 section = 50 次工具调用），如果都堆在主 Agent 的 context 里会撑爆 window、干扰主 Agent 的后续决策。下沉到子 Agent 后，主 Agent 只看到一次委托和一个结论，context 始终干净。
+> **收益层**：这个设计最大的价值是 **context 隔离**。Map-Reduce 会产生大量中间产物（如 10 个文件 × 5 个 section = 50 份抽取片段）和多轮工具调用记录，如果都堆在主 Agent 的 context 里会撑爆 window、干扰主 Agent 的后续决策。下沉到子 Agent 后，子 Agent 内部的 `messages` 被隔离丢弃，主 Agent 只看到一次委托和一条简短 `ToolMessage` 回执，context 始终干净。
 >
 > **补充细节**（如果继续追问）：
 >
@@ -286,6 +292,11 @@ system prompt 是软引导，模型仍可能反复调同一个工具陷入死循
 
 > [!question] Map 和 Reduce 的"维度"区别再说清楚？
 > Map 阶段**按文件切**：每个文件并行抽出它的各个 section。Reduce 阶段**换成按 section 切**：把所有文件的"同一个 section"放一起并行合并。这个**维度转换**正是 map-reduce 去重合并的本质——先纵向拆、再横向并。
+
+> [!question] Map-Reduce 内部三步顺序已经写死了，为什么用 SubAgent 而不是一个普通 Tool / Python 函数？
+> **正面承认权衡**：如果内部 `Map → Reduce → Assembly` 完全确定、且中间数据都走 `SummaryState`，封成**单个复合 Tool（返回 `Command`）**或**无 LLM 路由的确定性 LangGraph 子图**，对外接口和主 Agent 上下文隔离效果完全一样，而且还能省掉子 Agent 内部 3～4 轮编排 LLM 调用、确定性更高。
+> **当时选 `CompiledSubAgent` 的原因**：一是复用 DeepAgents 的 `SubAgentMiddleware`，把重型合成链路和主规划链路的日志、中间件、观测边界彻底解耦；二是给后续演进留余地（比如在 Map 和 Reduce 之间引入质检、漏抽局部重试等动态决策）。
+> **v2 复盘优化**：上线后这三步一直保持确定性顺序，后续可以把 `map-reduce-synthesizer` 内部重构为确定性 LangGraph StateGraph 或单个 Tool，接口不变但能直接砍掉多余的编排 LLM 延迟。
 
 > [!question] 怎么保证 Agent 输出稳定 / 不跑飞？
 > 三层：静态路由减少模型决策点、工具配额防死循环、review 后锁写防覆盖；再加确定性后处理（引用还原）把能不交给 LLM 的都收回来。
