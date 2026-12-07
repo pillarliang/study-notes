@@ -10,6 +10,8 @@ study-notes/
 │   ├── agents/              AI Agent 相关（MCP、ADK、框架笔记）
 │   ├── ai-engineering/      AI Engineering 书籍笔记（ch01–ch10 + 补充）
 │   └── harness-engineering/ Harness Engineering 笔记（Claude Code 工程深度解读）
+├── reading/                 网络文章归档与易读优化（raw 原文 / digest 优化版 / INDEX 台账）
+├── html-notes/              离线 HTML 阅读版（架构手册与精排文章）
 ├── infra/                   基础设施（Docker、K8s、部署、可观测性）
 ├── tools/                   开发工具（Claude Code 等）
 ├── work/                    工作项目（OpenClaw、Model Hub、Ask）
@@ -205,6 +207,12 @@ study-notes/
 | 笔记 | 关键词 | 摘要 |
 | ------ | -------- | ------ |
 | [LLM 时代的语言标识指南](misc/language-codes-in-llm-era.md) | ISO 639、BCP 47、语言代码 | 从 ISO 639 到 BCP 47 的语言标识标准体系全景解析。结合 LLM 时代的实际场景——语种检测、ASR 语言提示、多语言 RAG、Prompt 切换——讲解如何选择和使用正确的语言代码。 |
+
+---
+
+## Reading — 网络文章归档与精读
+
+零散网络文章（英文长文、博客、行业观点）统一在 `reading/` 下完成「原文归档（`raw/`）→ 易读优化（`digest/`）→ 按需晋升到领域目录」的流转，总台账与 AI 优化约定见 [reading/INDEX.md](reading/INDEX.md)。
 
 ---
 
