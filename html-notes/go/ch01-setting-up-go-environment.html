@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ch.1 搭建 Go 开发环境 · Learning Go (2nd Ed.) · Study Notes</title>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="../assets/tutorial.js" defer></script>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" href="../index.html#overview">Study Notes<small>Learning Go (2nd Ed.) · 逐章精读</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找章节</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找本章小节" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav aria-label="第 1 章目录">
+          <a class="chapter-link" href="../index.html#overview">← 返回笔记总目录</a>
+          <div class="nav-group-title">Ch.1 Setting Up Your Go Environment</div>
+          <a class="chapter-link" href="#sec-install" data-chapter="sec-install">1. 安装 Go：为什么编译成单个文件很省事</a>
+          <a class="chapter-link" href="#sec-first-program" data-chapter="sec-first-program">2. 第一个 Go 程序：Module 与构建</a>
+          <a class="chapter-link" href="#sec-fmt-vet" data-chapter="sec-fmt-vet">3. go fmt、分号插入规则与 go vet</a>
+          <a class="chapter-link" href="#sec-tools" data-chapter="sec-tools">4. 开发工具与 The Go Playground</a>
+          <a class="chapter-link" href="#sec-makefile" data-chapter="sec-makefile">5. 用 Makefile 固定构建步骤</a>
+          <a class="chapter-link" href="#sec-compat" data-chapter="sec-compat">6. Go 1 兼容性承诺与版本升级</a>
+          <a class="chapter-link" href="#sec-exercises" data-chapter="sec-exercises">7. 课后练习（含解析）与本章总结</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+
+  <main class="content">
+    <div class="reading">
+      <p class="reading-rule"><a href="../index.html#overview">← 笔记总目录</a> · 参考书目：<em>Learning Go: An Idiomatic Approach to Real-World Go Programming, 2nd Edition</em>（Jon Bodner）· Chapter 1（pp. 1–15）</p>
+
+      <article class="chapter" id="ch01-env">
+        <header class="chapter-header">
+          <span class="kind">LEARNING GO (2ND ED.) · CHAPTER 1</span>
+          <h2>第 1 章：搭建 Go 开发环境与常用工具</h2>
+        </header>
+
+        <div class="am-md">
+          <p><strong>本章重点：</strong>表面上是「装环境 + 跑 Hello World」，其实讲清了 <strong>Go 相比 Python / TypeScript 最明显的四个特点</strong>：<strong>Go 程序编译出来就是单个独立可执行文件</strong>；<strong>Go 的常用开发工具全收在一个 <code>go</code> 命令里</strong>；<strong>Go 把代码格式和花括号写法直接写死了</strong>；<strong>在 Go 1.x 大版本内升级（例如从 Go 1.20 升到 Go 1.24）不容易把老代码搞坏</strong>。</p>
+          <div class="am-table-wrap"><table>
+            <thead>
+              <tr>
+                <th>对比项</th>
+                <th>Python / TypeScript 常见做法</th>
+                <th>Go 的做法</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>怎么部署运行</strong></td>
+                <td>需要解释器 / Node 运行时 + <code>venv</code> / <code>node_modules</code></td>
+                <td>直接编成<strong>单个可执行文件</strong>，扔进 <code>scratch</code> / <code>distroless</code> 空镜像就能跑</td>
+              </tr>
+              <tr>
+                <td><strong>开发工具</strong></td>
+                <td>自己拼装（pip/uv + ruff/black + mypy + pytest；npm/pnpm + prettier + eslint）</td>
+                <td>全收在一个 <code>go</code> 命令里（<code>build</code> / <code>fmt</code> / <code>vet</code> / <code>mod</code> / <code>test</code>）</td>
+              </tr>
+              <tr>
+                <td><strong>项目和依赖</strong></td>
+                <td><code>pyproject.toml</code> / <code>package.json</code></td>
+                <td>用 <code>go.mod</code> 管一个模块，代码随便放哪个目录（<code>GOPATH</code> 早过时了）</td>
+              </tr>
+              <tr>
+                <td><strong>代码风格</strong></td>
+                <td>团队自己配规则（空格、换行、分号）</td>
+                <td>官方定死唯一格式（Tab 缩进、左花括号必须同行）</td>
+              </tr>
+            </tbody>
+          </table></div>
+        </div>
+
+        <!-- ==================== 1. 安装 Go ==================== -->
+        <section class="lesson-section" id="sec-install">
+          <h3>1. 安装 Go：为什么编译成单个文件很省事</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>1.1 和脚本语言最核心的区别：不用带运行环境</h4>
+            <p>跑一个程序，本质上需要两样东西：<strong>你的代码 + 运行环境</strong>。写 Python 或 TypeScript 时，目标机器必须有 Python 解释器或 Node，部署时还得把 <code>venv</code> / <code>node_modules</code> 一起打包，镜像动辄几百 MB，换台机器也容易出环境问题。</p>
+            <p>Go 把你的代码、依赖和运行时（调度器、GC）<strong>一起编进同一个可执行文件</strong>，目标机器不用装任何额外软件就能直接跑。这直接带来两个好处：① 做 Docker 镜像时，可以直接塞进几乎全空的 <code>scratch</code> 或 <code>distroless</code> 镜像，体积很小、暴露面也少；② 本机升级 Go，不会影响同一台机器上已经编译好、正在跑的旧程序（见 6.2 节）。</p>
+
+            <h4>1.2 安装与验证步骤</h4>
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>平台</th>
+                  <th>推荐安装方式</th>
+                  <th>备注</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>macOS</strong></td>
+                  <td><code>brew install go</code> 或官网 <code>.pkg</code> 安装包</td>
+                  <td><code>.pkg</code> 会自动清理旧版本并配置默认可执行路径</td>
+                </tr>
+                <tr>
+                  <td><strong>Windows</strong></td>
+                  <td>官网 <code>.msi</code> 安装包或 <code>choco install golang</code></td>
+                  <td><code>.msi</code> 同样自动清理旧版本并写入 <code>PATH</code></td>
+                </tr>
+                <tr>
+                  <td><strong>Linux / BSD</strong></td>
+                  <td>解压官方 <code>.tar.gz</code> 到 <code>/usr/local</code> 并添加 <code>/usr/local/go/bin</code> 到 <code>$PATH</code></td>
+                  <td>写入 <code>/usr/local</code> 时通常需要 <code>sudo</code></td>
+                </tr>
+              </tbody>
+            </table></div>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">Linux 解压安装与各平台通用验证命令</span><span class="am-code-lang">bash</span></figcaption>
+              <pre class="am-code"><code data-lang="bash"># Linux 手动安装示例（版本号以 go.dev/dl 最新稳定版为准）
+sudo tar -C /usr/local -xzf go1.24.0.linux-amd64.tar.gz
+echo 'export PATH=$PATH:/usr/local/go/bin' >> $HOME/.zshrc   # bash 用户写 ~/.bash_profile
+source $HOME/.zshrc
+
+# 验证安装是否生效（所有平台通用）
+go version
+# macOS Apple Silicon 预期输出示例：go version go1.24.0 darwin/arm64
+# Linux x86_64 预期输出示例：       go version go1.24.0 linux/amd64</code></pre>
+            </figure>
+
+            <p><strong>排错速查：</strong>若 <code>go version</code> 报错或输出异常，按以下两条排查：</p>
+            <ul>
+              <li><strong>路径缺失或命令冲突</strong>：在 macOS / Unix 下执行 <code>which go</code>。无输出说明未加入 <code>$PATH</code>；若指向非预期路径，说明系统里存在同名程序抢占了 <code>go</code>。</li>
+              <li><strong>架构不匹配（Linux / BSD 常见）</strong>：确认没有在 32 位系统上安装了 64 位工具链，或把 <code>amd64</code> 与 <code>arm64</code> 安装包下反。</li>
+            </ul>
+
+            <div class="am-callout am-callout--warn">
+              <div class="am-callout-title">避坑：彻底忽略网上关于 GOROOT 和 GOPATH 的旧教程</div>
+              <p>自 2009 年发布以来，Go 的代码组织和依赖管理经历过重大演进，搜索引擎里大量文章已经过时。现代 Go 开发的规则极简：<strong>不需要关心 <code>GOROOT</code> / <code>GOPATH</code>，项目可以建在磁盘上的任意目录</strong>，全部由 <code>go.mod</code> 管理。</p>
+            </div>
+
+            <h4>1.3 常用的 <code>go</code> 命令</h4>
+            <p>Go 把编译、格式化、静态检查、依赖管理和测试全收在一个 <code>go</code> 命令下面：</p>
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>命令</th>
+                  <th>职责</th>
+                  <th>本书深入章节</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>go mod</code></td><td>模块初始化与依赖管理（<code>init</code> / <code>tidy</code>）</td><td>Ch.10</td></tr>
+                <tr><td><code>go build</code></td><td>编译源码为独立原生二进制</td><td>Ch.1 / Ch.11</td></tr>
+                <tr><td><code>go fmt</code></td><td>按官方唯一标准自动格式化代码</td><td>Ch.1</td></tr>
+                <tr><td><code>go vet</code></td><td>静态扫描“语法合法但逻辑可疑”的常见缺陷</td><td>Ch.1 / Ch.11</td></tr>
+                <tr><td><code>go test</code></td><td>运行单元测试、基准测试与竞态检测</td><td>Ch.15</td></tr>
+              </tbody>
+            </table></div>
+          </div></div>
+        </section>
+
+        <!-- ==================== 2. 第一个 Go 程序：Module 与构建 ==================== -->
+        <section class="lesson-section" id="sec-first-program">
+          <h3>2. 第一个 Go 程序：Module 与 <code>go build</code></h3>
+          <div class="lesson-body"><div class="am-md">
+            <p>装好 Go 之后，第一步不是直接建个零散的 <code>.go</code> 文件，而是先建一个 <strong>Go Module（模块）</strong>——编译出来的程序叫什么、依赖怎么管，都看它。</p>
+
+            <h4>2.1 创建模块（<code>go mod init</code>）</h4>
+            <p>在 Go 中，一个项目被称为一个 <strong>module</strong>。它不只是源码目录，还精确声明了该项目的依赖规格。每个模块根目录都有一个 <code>go.mod</code> 文件（可类比 Python 的 <code>requirements.txt</code> / <code>pyproject.toml</code> 或 Ruby 的 <code>Gemfile</code>）：</p>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">创建目录并初始化 Go Module</span><span class="am-code-lang">bash</span></figcaption>
+              <pre class="am-code"><code data-lang="bash">mkdir ch1
+cd ch1
+go mod init hello_world
+# 输出：go: creating new go.mod: module hello_world</code></pre>
+            </figure>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">生成的 go.mod 文件内容（Go 1.21+ 起包含完整小版本号）</span><span class="am-code-lang">text</span></figcaption>
+              <pre class="am-code"><code data-lang="text">module hello_world
+
+go 1.24.0</code></pre>
+            </figure>
+
+            <p><code>go.mod</code> 声明模块名、<strong>强制生效的最低 Go 版本</strong>（自 Go 1.21 起不再只是软提示，而是真实版本约束与语言特性开关）以及外部模块依赖。实践规范是<strong>不要手动编辑 <code>go.mod</code></strong>，而应通过 <code>go get</code> 和 <code>go mod tidy</code> 自动维护。</p>
+
+            <h4>2.2 最小可运行程序骨架与 <code>go build</code></h4>
+            <p>在 <code>ch1</code> 目录下新建 <code>hello.go</code>（注意书中故意留了不规范的缩进，用来在下一节演示 <code>go fmt</code>）：</p>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">ch1/hello.go（刻意未缩进的初始版本）</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func main() {
+fmt.Println("Hello, world!")
+}</code></pre>
+            </figure>
+
+            <p>四个核心语法要素，与 Python / TS 对照理解：</p>
+            <ul>
+              <li><strong><code>package main</code></strong>：一个模块内部由一个或多个 package 组成；只有 <code>main</code> 包包含启动可执行程序的入口代码。</li>
+              <li><strong><code>import "fmt"</code></strong>：引入标准库 <code>fmt</code> 包（常读作 “fumpt”）。<strong>注意：Go 只能整包导入</strong>，不能像 Python 写 <code>from fmt import Println</code> 或 TS 写 <code>import { Println } from 'fmt'</code>。表面上多打了几个字符，但读到任何函数都能一眼看出它来自哪个包，也不容易重名。</li>
+              <li><strong><code>func main() { ... }</code></strong>：所有 Go 可执行程序统一从 <code>main</code> 包中的 <code>main</code> 函数启动；与 C / Java / JS 一样使用花括号界定代码块。</li>
+              <li><strong><code>fmt.Println(...)</code></strong>：调用 <code>fmt</code> 包中的导出函数打印输出。</li>
+            </ul>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">编译与运行：默认输出名与 -o 自定义输出</span><span class="am-code-lang">bash</span></figcaption>
+              <pre class="am-code"><code data-lang="bash"># 1. 默认编译：二进制名称取自 go.mod 的 module 名（Windows 下为 hello_world.exe）
+go build
+./hello_world
+# 输出：Hello, world!
+
+# 2. 使用 -o 自定义二进制名称或输出路径
+go build -o hello
+./hello</code></pre>
+            </figure>
+          </div></div>
+        </section>
+
+        <!-- ==================== 3. go fmt、分号插入规则与 go vet ==================== -->
+        <section class="lesson-section" id="sec-fmt-vet">
+          <h3>3. <code>go fmt</code>、分号插入规则与 <code>go vet</code></h3>
+          <div class="lesson-body"><div class="am-md">
+            <p>上面 <code>hello.go</code> 虽然能通过 <code>go build</code>，但没缩进。从这里就能看出 Go 一个很一贯的取舍：<strong>故意少给开发者一点语法和风格自由</strong>（只能整包导入、只能用这一套格式、左花括号不能换行），换来的是编译器简单、编译快、各种代码工具也好写。</p>
+
+            <h4>3.1 <code>go fmt</code>：为什么 Go 不让你自己选代码风格</h4>
+            <p>大多数语言允许团队争论“Tab 还是 2/4 空格”、“花括号要不要换行”，Go 直接规定只有一种标准格式（<strong>用 Tab 缩进</strong>，<strong>左花括号 <code>{</code> 必须跟在声明同一行</strong>）。</p>
+
+            <div class="am-callout">
+              <div class="am-callout-title">为什么一定要统一格式？（Russ Cox 原话）</div>
+              <p>很多人以为 Go 规定统一格式主要是为了避免团队吵架，后来才发现对工具链有好处。其实 Go 负责人 <strong>Russ Cox</strong> 专门澄清过：<strong>当初最主要的目的就是让编译器和代码处理工具（重构、分析、代码生成）好写</strong>；省掉团队关于格式的争吵，只是顺带的好处。</p>
+            </div>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">递归格式化当前目录及所有子目录的 Go 文件</span><span class="am-code-lang">bash</span></figcaption>
+              <pre class="am-code"><code data-lang="bash">go fmt ./...
+# 输出被改写的文件名：hello.go</code></pre>
+            </figure>
+
+            <ul>
+              <li><strong><code>./...</code> 通配语义</strong>：在几乎所有 Go 工具命令中，<code>./...</code> 都代表“当前目录及所有子目录”。</li>
+              <li><strong>Git 协作纪律</strong>：务必在编译或 <code>git commit</code> 之前运行 <code>go fmt</code>。如果不慎漏跑，应<strong>单独提交一个只包含 <code>go fmt ./...</code> 的 commit</strong>，切忌把海量格式改动和业务逻辑变更混在同一个 diff 里。</li>
+            </ul>
+
+            <h4>3.2 为什么 <code>go fmt</code> 修不了换行放错的 <code>{</code>？——分号插入规则</h4>
+            <p><code>go fmt</code> 可以自动修复空白符与缩进，但<strong>无法修复放错行的左花括号</strong>，原因在于 Go 词法分析器（lexer）的<strong>分号插入规则（The Semicolon Insertion Rule）</strong>。</p>
+            <p>在语法上，Go 和 C / Java 一样需要分号 <code>;</code> 结束每条语句，但你永远不用手写。<strong>这和 JavaScript / TypeScript 的 ASI（自动分号插入）完全不是一回事</strong>：JS 是怕你漏写分号，事后猜着帮你补，规则复杂坑很多；Go 的规则非常死板简单——只要换行前最后一个 token 是下面四类之一，词法分析器就直接往后面塞一个分号：</p>
+            <ol>
+              <li><strong>标识符</strong>（包括 <code>int</code>、<code>float64</code> 这类预声明名字）</li>
+              <li><strong>基本字面量</strong>（如数字或字符串常量）</li>
+              <li><strong>特定关键字或运算符</strong>：<code>break</code>、<code>continue</code>、<code>fallthrough</code>、<code>return</code>、<code>++</code>、<code>--</code></li>
+              <li><strong>闭合括号</strong>：<code>)</code> 或 <code>}</code></li>
+            </ol>
+
+            <p>一旦理解了这条规则，就能瞬间看清为什么把 <code>{</code> 另起一行会直接导致语法错误：</p>
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">错误示范 vs 词法分析器自动补分号后的真实解析结果</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">// ❌ 你写的代码（试图把左花括号另起一行）
+func main()
+{
+    fmt.Println("Hello, world!")
+}
+
+// ⚙️ Lexer 看到行尾的 ")" 后自动插入分号，实际交给语法分析器的是：
+func main();
+{
+    fmt.Println("Hello, world!");
+};
+// 💥 语法错误：func main() 被提前截断，成了不合法的 Go 代码</code></pre>
+            </figure>
+            <p>这套规则一石二鸟：<strong>既让 Go 编译器更简单、编译速度极快，又在语法层锁死了统一的花括号风格</strong>。</p>
+
+            <h4>3.3 <code>go vet</code>：捕获“能编译通过，但大概率错了”的 Bug</h4>
+            <p>有些缺陷语法完全合法，编译器不会拦，但运行时行为必然错误。<code>go vet</code> 专门静态扫描这类高频隐患。</p>
+            <p>书中的典型实验：把 <code>hello.go</code> 中的打印改为 <code>fmt.Printf("Hello, %s!\n")</code>（模板里声明了 <code>%s</code> 占位符，却漏传对应参数）。这段代码可以正常通过 <code>go build</code>，但执行 <code>go vet</code> 会立刻暴露问题：</p>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">用 go vet 捕获 fmt.Printf 占位符与参数数量不匹配</span><span class="am-code-lang">bash</span></figcaption>
+              <pre class="am-code"><code data-lang="bash">$ go vet ./...
+# hello_world
+./hello.go:6:2: fmt.Printf format %s reads arg #1, but call has 0 args</code></pre>
+            </figure>
+
+            <p>将其修正为 <code>fmt.Printf("Hello, %s!\n", "world")</code> 即可通过检查。需要注意，<code>go vet</code> 只是质量保障的第一道防线；在现代 Go 工程中，通常还会叠加 <strong><code>golangci-lint</code></strong>（聚合 <code>staticcheck</code>、<code>errcheck</code> 等主流检查器），并配合编辑器中的 <code>gopls</code> / <code>goimports</code>（保存时自动格式化并增删 <code>import</code>）。自 <strong>Go 1.24</strong> 起，还可以用 <code>go get -tool</code> 将项目级 linter、代码生成器等工具版本直接锁进 <code>go.mod</code> 的 <code>tool</code> 指令并用 <code>go tool &lt;name&gt;</code> 统一调用，避免团队成员全局安装版本不一致。作者同时强烈建议搭配阅读官方 <em>Effective Go</em> 与 Go Wiki 的 <em>Code Review Comments</em>。</p>
+          </div></div>
+        </section>
+
+        <!-- ==================== 4. 开发工具与 The Go Playground ==================== -->
+        <section class="lesson-section" id="sec-tools">
+          <h3>4. 开发工具与 The Go Playground</h3>
+          <div class="lesson-body"><div class="am-md">
+            <p>写小型 Demo 用文本编辑器加命令行足够，但进入真实工程后，需要保存即格式化（format on save）、自动补全、类型检查、跳转引用与集成调试能力。书中重点对比了三类工具：</p>
+
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>工具</th>
+                  <th>定位与成本</th>
+                  <th>核心能力与依赖组件</th>
+                  <th>适用场景</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Visual Studio Code</strong></td>
+                  <td>免费轻量编辑器</td>
+                  <td>安装官方 <strong>Go 扩展</strong>后，会自动拉取 <code>gopls</code>（Go 官方 Language Server）和 <code>Delve</code>（调试器）；需自行先安装 Go 编译器</td>
+                  <td>熟悉 VS Code / Cursor 的 Python/TS 工程师首选</td>
+                </tr>
+                <tr>
+                  <td><strong>GoLand</strong></td>
+                  <td>JetBrains 商业 IDE（30 天试用；学生与核心开源贡献者可申请免费许可；IntelliJ Ultimate 可装 Go 插件）</td>
+                  <td>开箱即用无需配插件，提供强重构、代码导航、覆盖率可视化、内置调试器，并同时集成 JS/HTML/CSS 与 <strong>SQL 数据库工具</strong></td>
+                  <td>大型 Go 后端项目，或同时高频操作 SQL 的场景</td>
+                </tr>
+                <tr>
+                  <td><strong>The Go Playground</strong></td>
+                  <td>零安装浏览器在线环境（类似 <code>python</code> / <code>node</code> 交互环境）</td>
+                  <td>支持 <strong>Run</strong>、<strong>Format</strong>（同步整理 imports）、<strong>Share</strong>（生成持久化分享链接）</td>
+                  <td>快速验证语法/语言特性、分享最小复现（MRE）、运行书中在线示例</td>
+                </tr>
+              </tbody>
+            </table></div>
+
+            <p><strong>概念补注——什么是 Language Server（LSP）？</strong> Language Server Protocol 是一套标准 API 协议，让语言团队只需实现一次后端服务（如 Go 官方维护的 <code>gopls</code>），VS Code、Neovim、Cursor 等任意编辑器即可统一获得代码补全、质量检查、全局查找引用等智能能力。</p>
+
+            <h4>4.1 The Go Playground 进阶用法与沙箱边界</h4>
+            <p>Playground 不只能写单文件，还支持通过特殊分隔行在同一个文本框里模拟多文件和子目录：</p>
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">The Go Playground 多文件与子目录模拟语法</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">-- go.mod --
+module play.ground
+
+go 1.24.0
+
+-- main.go --
+package main
+
+import "play.ground/subdir"
+
+func main() {
+    subdir.Hello()
+}
+
+-- subdir/my_code.go --
+package subdir
+
+import "fmt"
+
+func Hello() {
+    fmt.Println("Hello from subdir!")
+}</code></pre>
+            </figure>
+
+            <p>由于 Playground 运行在 Google 托管的沙箱服务器上，使用时必须清楚四条硬限制：</p>
+            <ul>
+              <li><strong>版本有限</strong>：只提供有限几个 Go 版本（通常是当前稳定版、上一版和最新开发版）。</li>
+              <li><strong>网络隔离</strong>：只能连接 <code>localhost</code>，无法访问外部网络。</li>
+              <li><strong>资源限额</strong>：运行时间过长或内存占用过高的进程会被直接终止。</li>
+              <li><strong>时间冻结</strong>：系统时钟永远固定在 <strong><code>2009-11-10 23:00:00 UTC</code></strong>（Go 语言首次对外发布的日期），写涉及 <code>time.Now()</code> 的实验时务必留意。</li>
+            </ul>
+
+            <div class="am-callout am-callout--err">
+              <div class="am-callout-title">安全警告：严禁向 Go Playground 输入敏感信息</div>
+              <p>一旦点击 <strong>Share</strong>，代码会保存在 Google 服务器上，任何拿到链接的人都可直接访问。切勿在 Playground 中粘贴密码、私钥或个人身份信息（PII）；如不慎误传，需联系 <code>security@golang.org</code> 提供 URL 及原因申请删除。另外也不要把 Share URL 当作正式代码仓库使用。</p>
+            </div>
+          </div></div>
+        </section>
+
+        <!-- ==================== 5. 用 Makefile 固定构建步骤 ==================== -->
+        <section class="lesson-section" id="sec-makefile">
+          <h3>5. 用 Makefile 固定构建步骤</h3>
+          <div class="lesson-body"><div class="am-md">
+            <p>IDE 平时用着顺手，但没法交给 CI 或别人一键复现，很容易出现“在我电脑上明明能跑”。Go 项目通常直接用 <strong><code>make</code></strong>（1976 年诞生的 Unix 老牌工具）把构建步骤写进文件里。</p>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">ch1/Makefile（注意：命令行的缩进必须为真正的 Tab 字符）</span><span class="am-code-lang">makefile</span></figcaption>
+              <pre class="am-code"><code data-lang="makefile">.DEFAULT_GOAL := build
+
+.PHONY: fmt vet build
+
+fmt:
+	go fmt ./...
+
+vet: fmt
+	go vet ./...
+
+build: vet
+	go build</code></pre>
+            </figure>
+
+            <h4>5.1 逐行拆解核心机制</h4>
+            <ul>
+              <li><strong><code>.DEFAULT_GOAL := build</code></strong>：指定直接敲 <code>make</code>（不带参数）时默认执行的 target。</li>
+              <li><strong>Target 与依赖链（<code>build: vet</code> / <code>vet: fmt</code>）</strong>：冒号前是目标名，冒号后是必须先执行的前置目标。因此执行一次 <code>make</code>，会自动按 <code>go fmt ./...</code> → <code>go vet ./...</code> → <code>go build</code> 顺序串行跑完，保证每次构建前绝不漏掉格式化和静态检查；也可以按需单独跑 <code>make fmt</code> 或 <code>make vet</code>。</li>
+              <li><strong><code>.PHONY: fmt vet build</code></strong>：声明这些目标为“伪目标”，防止项目目录中恰好出现名为 <code>build</code> 或 <code>fmt</code> 的文件/目录时把 <code>make</code> 搞糊涂。</li>
+            </ul>
+
+            <div class="am-callout am-callout--warn">
+              <div class="am-callout-title">Makefile 的两个高频坑与现代替代</div>
+              <ol>
+                <li><strong>对缩进极其挑剔</strong>：每个 target 下方的执行命令<strong>必须用 Tab（<code>\t</code>）缩进</strong>，换成空格会直接报错。</li>
+                <li><strong>Windows 不自带 <code>make</code></strong>：在 Windows 上需先通过包管理器（如 Chocolatey 的 <code>choco install make</code>）安装。</li>
+              </ol>
+              <p><em>现代补充：</em><code>Makefile</code> 仍是 Go 开源社区最通用的事实标准（CI 环境几乎人人自带）；如果新项目厌倦了 Tab 缩进与跨平台差异，也可以选用 <code>just</code>（<code>justfile</code>）或 Go 编写的 <code>Task</code>（<code>Taskfile.yml</code>）。</p>
+            </div>
+          </div></div>
+        </section>
+
+        <!-- ==================== 6. Go 1 兼容性承诺与版本升级 ==================== -->
+        <section class="lesson-section" id="sec-compat">
+          <h3>6. Go 1 兼容性承诺与版本升级</h3>
+          <div class="lesson-body"><div class="am-md">
+            <p>长期维护一个项目，最头疼的往往不是写新代码，而是<strong>工具换代和版本升级把老代码搞挂</strong>（Python 2→3 迁移、前端构建工具折腾过的人都懂）。Go 的做法很直接：常用工具官方自己收在一起，同时立下规矩——只要版本号还是 <code>Go 1.x</code>（比如 1.18 → 1.24），就尽量不破坏老代码。</p>
+
+            <h4>6.1 发布节奏与 The Go Compatibility Promise</h4>
+            <p>从 Go 1.2 开始，Go 大约<strong>每 6 个月发一个新版本</strong>（有 bug 或安全问题就随时发小补丁）。因为发版勤快又要保兼容，每次更新都是小步微调，不会突然大改语法。</p>
+
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>范围</th>
+                  <th>受 Go 1 兼容性承诺保护吗？</th>
+                  <th>实际意味着什么</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Go 1.x 语言本身和标准库</strong></td>
+                  <td><span class="am-status am-status--ok">✓ 受保护</span>（修 bug 或安全漏洞除外）</td>
+                  <td>几年前写的 Go 1.x 代码，拿更新的 Go 1.x 编译器（如从 1.18 升到 1.24）照样能编译运行</td>
+                </tr>
+                <tr>
+                  <td><strong><code>go</code> 命令行工具（参数和行为）</strong></td>
+                  <td><span class="am-status am-status--no">✗ 不受保护</span></td>
+                  <td><code>go</code> 子命令的参数和默认行为以前改过，以后也可能改，写 CI 脚本时要留意</td>
+                </tr>
+              </tbody>
+            </table></div>
+
+            <blockquote>“I believe that prioritizing compatibility was the most important design decision that we made in Go 1.” —— Russ Cox（GopherCon 2022 主题演讲 <em>Compatibility: How Go Programs Keep Working</em>）</blockquote>
+
+            <div class="am-callout am-callout--ok">
+              <div class="am-callout-title">原书之后的新变化（Go 1.21+）：自动切版本，升编译器更稳</div>
+              <p>原书第 2 版写于 Go 1.20 时期。从 <strong>Go 1.21</strong> 开始，版本管理比书里讲的还要省心：</p>
+              <ul>
+                <li><strong>自动切换工具链（<code>GOTOOLCHAIN=auto</code>，默认开启）</strong>：拉到一个要求更高 Go 版本的项目时，<code>go</code> 命令会自动下载并用对应版本来编译，不会因为你本机版本旧一点就直接报错。</li>
+                <li><strong>按 <code>go.mod</code> 版本锁住旧行为（<code>GODEBUG</code>）</strong>：哪怕你把本机 Go 升到了最新版，只要老项目的 <code>go.mod</code> 没改版本号，一些细节行为（比如随机数、HTTP/TLS 默认设置）仍按旧版本来，升级编译器基本不用提心吊胆。</li>
+              </ul>
+            </div>
+
+            <h4>6.2 升级本机 Go</h4>
+            <p>因为 Go 编译出来的是<strong>单个独立可执行文件</strong>，升级本机 Go <strong>不会影响同一台机器上已经编译好、正在跑的旧程序</strong>——不同版本编出来的程序可以安心共存。</p>
+            <ul>
+              <li><strong>macOS / Windows</strong>：通过 <code>brew upgrade go</code> / <code>choco upgrade golang</code>，或直接下载官网新安装包（自动覆盖移除旧版）。</li>
+              <li><strong>Linux / BSD</strong>：遵循 “better safe than sorry” 原则，先将旧版移作备份、解压新版验证无误后再删旧目录：</li>
+            </ul>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">Linux / BSD 安全升级 Go 工具链三步法</span><span class="am-code-lang">bash</span></figcaption>
+              <pre class="am-code"><code data-lang="bash">sudo mv /usr/local/go /usr/local/old-go
+sudo tar -C /usr/local -xzf go1.24.1.linux-amd64.tar.gz
+# 验证 go version 正常后再清理备份
+sudo rm -rf /usr/local/old-go</code></pre>
+            </figure>
+          </div></div>
+        </section>
+
+        <!-- ==================== 7. 课后练习与本章总结 ==================== -->
+        <section class="lesson-section" id="sec-exercises">
+          <h3>7. 课后练习（含参考解答）与本章总结</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>7.1 原书课后练习（点击展开参考解答）</h4>
+
+            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
+              <summary style="cursor:pointer;font-weight:700">练习 1：在 The Go Playground 运行 Hello, world! 并生成分享链接</summary>
+              <div style="margin-top:10px">
+                <p><strong>题目要求：</strong>将 <code>Hello, world!</code> 程序复制到 The Go Playground 运行，并点击 Share 生成可分享给同事的链接。</p>
+                <p><strong>练习要点：</strong>顺手体验一下 <strong>Format</strong> 按钮——即使删掉 <code>import "fmt"</code> 再点 Format，Playground 也会自动帮你把缺失的标准库 import 补回来；同时注意确认代码中没有任何敏感信息再点 Share。</p>
+              </div>
+            </details>
+
+            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
+              <summary style="cursor:pointer;font-weight:700">练习 2：为 Makefile 增加 <code>clean</code> target，清理编译产物与临时文件</summary>
+              <div style="margin-top:10px">
+                <p><strong>题目要求：</strong>查阅 Go 命令文档，在 <code>Makefile</code> 中添加 <code>clean</code> 目标，移除 <code>hello_world</code> 二进制以及 <code>go build</code> 产生的其他临时文件。</p>
+                <p><strong>参考解答：</strong>Go 官方内置了 <code>go clean</code> 命令，会自动删除当前包编译生成的目标文件与可执行文件。记得同步把 <code>clean</code> 加入 <code>.PHONY</code>：</p>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">更新后的 ch1/Makefile（新增 clean target）</span><span class="am-code-lang">makefile</span></figcaption>
+                  <pre class="am-code"><code data-lang="makefile">.DEFAULT_GOAL := build
+
+.PHONY: fmt vet build clean
+
+fmt:
+	go fmt ./...
+
+vet: fmt
+	go vet ./...
+
+build: vet
+	go build
+
+clean:
+	go clean</code></pre>
+                </figure>
+                <p><em>注：如果编译时用了 <code>go build -o custom_name</code> 修改了输出文件名，<code>go clean</code> 不会自动删除非默认命名的自定义二进制，此时需要在 <code>clean</code> 里额外补一条 <code>rm -f custom_name</code>。</em></p>
+              </div>
+            </details>
+
+            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
+              <summary style="cursor:pointer;font-weight:700">练习 3：动手破坏 <code>hello.go</code> 格式，观察 <code>go fmt</code> 与 <code>go build</code> 的边界</summary>
+              <div style="margin-top:10px">
+                <p><strong>题目要求：</strong>尝试在 <code>hello.go</code> 里随意增删空行、空格、修改缩进、插入换行，并多加几行 <code>fmt.Println</code>，观察 <code>go fmt</code> 会还原什么、保留什么，以及 <code>go build</code> 什么时候会失败。</p>
+                <p><strong>实验结论：</strong></p>
+                <ul>
+                  <li><strong>缩进与多余空格</strong>：无论改成空格缩进还是乱加行内空格，<code>go fmt</code> 都会统一还原为标准 Tab 缩进和规范间距。</li>
+                  <li><strong>函数体内的空行</strong>：单个空行会被 <code>go fmt</code> <strong>保留</strong>（允许开发者用空行对逻辑块分组）；但连续多个空行会被折叠为最多 1 个空行，且函数体首尾（<code>{</code> 后和 <code>}</code> 前）的多余空行会被移除。</li>
+                  <li><strong>把 <code>{</code> 换到下一行</strong>：受<strong>分号插入规则</strong>影响，<code>go build</code> 直接报语法错误（<code>syntax error: unexpected semicolon or newline before {</code>），且 <code>go fmt</code> 也会因无法解析合法 AST 而报错拒绝修复。</li>
+                </ul>
+              </div>
+            </details>
+
+            <h4>7.2 写给 Python / TS 工程师：这一章真正新鲜的 4 件事</h4>
+            <p>去掉你原本就会的命令行、IDE 和 <code>Makefile</code> 基础操作，第 1 章真正值得记住的只有 4 点，后面整本书的设计几乎都顺着它们长出来：</p>
+            <ol>
+              <li><strong>部署只交一个文件</strong>：代码、依赖和运行时打进同一个可执行文件。镜像可以压到极小，本机升级 Go 也不会把同机跑着的旧程序搞坏。</li>
+              <li><strong>故意少给自由度，换编译快、工具好写</strong>：只能整包导入、<code>go fmt</code> 定死唯一格式、4 条简单规则自动补分号（不像 JS 事后猜着补）导致 <code>{</code> 不能换行——本质上都是为了省掉解析复杂度和人肉扯皮。</li>
+              <li><strong>官方把常用工具和兼容性兜住了</strong>：Go 把编译、格式化、检查、依赖管理、测试全收在一个 <code>go</code> 命令里；在 Go 1.x 大版本内升级（如 1.20 → 1.24），官方承诺语言和标准库向后兼容，Go 1.21+ 还能按 <code>go.mod</code> 自动下载对应版本并锁住旧行为。唯一要注意：<strong><code>go</code> 命令行参数不在承诺范围内</strong>，写 CI 脚本别大意。</li>
+              <li><strong>直接忘掉 <code>GOPATH</code> 和 <code>GOROOT</code></strong>：搜到的老教程一律跳过。现在项目放哪个目录都行，<code>go mod init</code> 初始化完之后，依赖交给 <code>go get</code> 和 <code>go mod tidy</code> 管，别手改 <code>go.mod</code>。</li>
+            </ol>
+          </div></div>
+        </section>
+
+        <nav class="chapter-nav" aria-label="页面导航">
+          <a href="../index.html#overview">← 返回笔记总目录</a>
+          <a href="#ch01-env">回到本页顶部 ↑</a>
+        </nav>
+      </article>
+
+      <footer class="footer">
+        <p>《Learning Go (2nd Ed.)》逐章精读笔记 · Chapter 1 · 下一章：<strong>Ch.2 Predeclared Types and Declarations（预声明类型与变量声明）</strong></p>
+      </footer>
+    </div>
+  </main>
+</div>
+
+<dialog id="diagram-view" aria-labelledby="diagram-title">
+  <div class="dialog-bar">
+    <span id="diagram-title">图示</span>
+    <div>
+      <button id="diagram-size" type="button">原始尺寸</button>
+      <button id="diagram-close" type="button">关闭</button>
+    </div>
+  </div>
+  <div id="diagram-canvas" class="diagram-canvas"></div>
+</dialog>
+</body>
+</html>
