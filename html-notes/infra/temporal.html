@@ -5,29 +5,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Temporal：持久化工作流编排与 Plaud 生产全景 · Study Notes</title>
 <link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
 <script src="../assets/tutorial.js" defer></script>
 </head>
 <body>
 <div class="layout">
   <aside class="sidebar">
-    <a class="brand" href="../index.html#overview">Study Notes<small>Infra · 分布式工作流编排</small></a>
+    <a class="brand" href="../index.html">Infra 基础设施<small>分布式编排 · 限流容错 · 生产架构</small></a>
     <details id="chapter-menu" open>
       <summary>展开 / 收起目录</summary>
       <div class="menu-body">
-        <label for="chapter-search" class="sr-only">查找章节</label>
-        <input class="nav-search" id="chapter-search" type="search" placeholder="查找本页章节" autocomplete="off">
+        <label for="chapter-search" class="sr-only">查找专题</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找 Infra 专题" autocomplete="off">
         <div class="search-count" id="search-count" aria-live="polite"></div>
-        <nav aria-label="Temporal 目录">
-          <a class="chapter-link" href="../index.html#overview">← 返回笔记总目录</a>
-          <div class="nav-group-title">Temporal 架构指南</div>
-          <a class="chapter-link" href="#sec-arch" data-chapter="sec-arch">1. 全局系统架构：Plaud 生产全景图</a>
-          <a class="chapter-link" href="#sec-concepts" data-chapter="sec-concepts">2. 核心原语：Workflow / Activity / Signal / Query</a>
-          <a class="chapter-link" href="#sec-heartbeat" data-chapter="sec-heartbeat">3. 长任务容错专题：Activity Heartbeat 与三模式对比</a>
-          <a class="chapter-link" href="#sec-replay" data-chapter="sec-replay">4. 运行原理：重建不是恢复 &amp; 长轮询</a>
-          <a class="chapter-link" href="#sec-ratelimit" data-chapter="sec-ratelimit">5. 调度削峰：五层限流闸门与 100 并发实战</a>
-          <a class="chapter-link" href="#sec-contract" data-chapter="sec-contract">6. 跨服务契约、错误处理与 K8s 容错</a>
-          <a class="chapter-link" href="#sec-deepagent" data-chapter="sec-deepagent">7. 自主 Agent（Deep Agents）× Temporal 实战</a>
-          <a class="chapter-link" href="#sec-checklist" data-chapter="sec-checklist">8. 一句话总结与面试高频自检</a>
+        <nav id="sidebar-nav" aria-label="Infra 目录">
+          <a class="chapter-link chapter-home" href="../index.html">← 返回笔记总书架</a>
         </nav>
       </div>
     </details>
@@ -35,7 +27,7 @@
 
   <main class="content">
     <div class="reading">
-      <p class="reading-rule"><a href="../index.html#overview">← 笔记总目录</a> · 源文件：<code>infra/temporal_notes.md</code>（架构升级版）</p>
+      <p class="reading-rule"><a href="../index.html">← 笔记总书架</a> · 源文件：<code>infra/temporal_notes.md</code>（架构升级版）</p>
 
       <article class="chapter" id="temporal-guide">
         <header class="chapter-header">
@@ -755,35 +747,45 @@ class DynamicAgentWorkflow:
             </ol>
 
             <h4>面试高频深挖自检（点击展开参考思路）</h4>
-            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
-              <summary style="cursor:pointer;font-weight:700">Q1：为什么你们用 HTTP 异步计算 + Signal 回传，而不用 Activity Heartbeat？</summary>
-              <p style="margin-top:10px">先给<strong>现实工程原因</strong>：Go 后端统一维护多业务共享的 Temporal Worker 集群，Python AI 总结服务是独立 HTTP 服务，采用 HTTP 202 + Signal 复用现有网关、灰度与 Python 生态，避免额外运维 Python Worker 集群。再主动点出<strong>权衡代价与演进方案</strong>：202 返回后 Temporal 看不到 Python Pod 实时生死，若中途 OOM 只能等 <code>wait_condition</code> 总超时（5~10 min）；若要补齐 30s 级 OOM 感知、进度断点续传和任务取消，可升级为<strong>原生 Python Worker + <code>activity.heartbeat(progress)</code></strong>，或在不改变独立 HTTP 架构前提下改用 <strong>Async Activity Completion（传 <code>task_token</code> + 下游外部打心跳）</strong>。</p>
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">Q1</span>为什么你们用 HTTP 异步计算 + Signal 回传，而不用 Activity Heartbeat？</summary>
+              <div class="am-fold-body">
+                <p>先给<strong>现实工程原因</strong>：Go 后端统一维护多业务共享的 Temporal Worker 集群，Python AI 总结服务是独立 HTTP 服务，采用 HTTP 202 + Signal 复用现有网关、灰度与 Python 生态，避免额外运维 Python Worker 集群。再主动点出<strong>权衡代价与演进方案</strong>：202 返回后 Temporal 看不到 Python Pod 实时生死，若中途 OOM 只能等 <code>wait_condition</code> 总超时（5~10 min）；若要补齐 30s 级 OOM 感知、进度断点续传和任务取消，可升级为<strong>原生 Python Worker + <code>activity.heartbeat(progress)</code></strong>，或在不改变独立 HTTP 架构前提下改用 <strong>Async Activity Completion（传 <code>task_token</code> + 下游外部打心跳）</strong>。</p>
+              </div>
             </details>
 
-            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
-              <summary style="cursor:pointer;font-weight:700">Q2：长任务跑 3 分钟，但 K8s Pod 关停宽限期只有 30 秒，或者 Pod 突然 OOM，怎么防止任务丢？</summary>
-              <p style="margin-top:10px">分两层答：<strong>① 优雅关停（SIGTERM）</strong>：Pod 收到信号先摘流停止领新任务，尽量在宽限期内把短收尾做完；若超过 30s 被 SIGKILL 强杀，任务记录仍安全持久化在 Temporal Server DB 中。<strong>② 强杀 / OOM 恢复</strong>：依赖 Temporal 的故障探测自动重投到健康 Pod——若跑在带 <code>heartbeat_timeout=30s</code> 的 Activity 内，30s 内即可自动漂移并读取 <code>heartbeat_details</code> 从已完成 section 断点续跑；同时下游写库/回调需基于 <code>task_id</code> 做幂等防重。</p>
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">Q2</span>长任务跑 3 分钟，但 K8s Pod 关停宽限期只有 30 秒，或者 Pod 突然 OOM，怎么防止任务丢？</summary>
+              <div class="am-fold-body">
+                <p>分两层答：<strong>① 优雅关停（SIGTERM）</strong>：Pod 收到信号先摘流停止领新任务，尽量在宽限期内把短收尾做完；若超过 30s 被 SIGKILL 强杀，任务记录仍安全持久化在 Temporal Server DB 中。<strong>② 强杀 / OOM 恢复</strong>：依赖 Temporal 的故障探测自动重投到健康 Pod——若跑在带 <code>heartbeat_timeout=30s</code> 的 Activity 内，30s 内即可自动漂移并读取 <code>heartbeat_details</code> 从已完成 section 断点续跑；同时下游写库/回调需基于 <code>task_id</code> 做幂等防重。</p>
+              </div>
             </details>
 
-            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
-              <summary style="cursor:pointer;font-weight:700">Q3：为什么 Workflow 代码里严禁直接调用 <code>datetime.now()</code> 或 <code>random.random()</code>？</summary>
-              <p style="margin-top:10px">因为 Temporal 采用<strong>事件重放重建</strong>机制：同一个 Workflow 会被不同 Worker 从头执行多次，每次把历史结果喂给 <code>await</code> 快进。如果代码里依赖实时时钟或随机数，重放时走出的分支会与原始事件历史对不上，直接触发 <code>NonDeterminismError</code>。因此必须使用框架提供的确定性 API（<code>workflow.now()</code>、<code>workflow.random()</code>），让首次执行的值记录在 Event History 中供后续重放复现。</p>
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">Q3</span>为什么 Workflow 代码里严禁直接调用 <code>datetime.now()</code> 或 <code>random.random()</code>？</summary>
+              <div class="am-fold-body">
+                <p>因为 Temporal 采用<strong>事件重放重建</strong>机制：同一个 Workflow 会被不同 Worker 从头执行多次，每次把历史结果喂给 <code>await</code> 快进。如果代码里依赖实时时钟或随机数，重放时走出的分支会与原始事件历史对不上，直接触发 <code>NonDeterminismError</code>。因此必须使用框架提供的确定性 API（<code>workflow.now()</code>、<code>workflow.random()</code>），让首次执行的值记录在 Event History 中供后续重放复现。</p>
+              </div>
             </details>
 
-            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
-              <summary style="cursor:pointer;font-weight:700">Q4：如果多文件总结用的是纯自主 Deep Agent（步骤动态不确定），怎么结合 Temporal 做到限流 10 分钟后或 OOM 后断点续跑？</summary>
-              <p style="margin-top:10px">采用<strong>双层持久化（路线 1）</strong>：外层用 1 个 Temporal Activity 包住 Deep Agent，在入口挂一个 10 行后台定时心跳协程（每 10s <code>activity.heartbeat()</code>，<code>heartbeat_timeout=30s</code>）；内层给 Deep Agent 挂载外部 <code>AsyncPostgresSaver</code> Checkpointer（固定 <code>thread_id = workflow_id</code>）并将读写文件落 S3/Postgres（不放 <code>/tmp</code>）。无论 Pod OOM 还是 LLM 限流退避 10 分钟后重试，Temporal 负责快速拉起新 Pod，新 Pod 凭同一 <code>thread_id</code> 直接从 Postgres 恢复上一步 State 续跑，既不丢状态也不重复烧 Token。</p>
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">Q4</span>如果多文件总结用的是纯自主 Deep Agent（步骤动态不确定），怎么结合 Temporal 做到限流 10 分钟后或 OOM 后断点续跑？</summary>
+              <div class="am-fold-body">
+                <p>采用<strong>双层持久化（路线 1）</strong>：外层用 1 个 Temporal Activity 包住 Deep Agent，在入口挂一个 10 行后台定时心跳协程（每 10s <code>activity.heartbeat()</code>，<code>heartbeat_timeout=30s</code>）；内层给 Deep Agent 挂载外部 <code>AsyncPostgresSaver</code> Checkpointer（固定 <code>thread_id = workflow_id</code>）并将读写文件落 S3/Postgres（不放 <code>/tmp</code>）。无论 Pod OOM 还是 LLM 限流退避 10 分钟后重试，Temporal 负责快速拉起新 Pod，新 Pod 凭同一 <code>thread_id</code> 直接从 Postgres 恢复上一步 State 续跑，既不丢状态也不重复烧 Token。</p>
+              </div>
             </details>
 
-            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
-              <summary style="cursor:pointer;font-weight:700">Q5：自己部署一套 Temporal Server，底层数据库怎么选？Event History 只存 Signal 吗？</summary>
-              <p style="margin-top:10px">绝大多数生产场景直接选 <strong>PostgreSQL</strong>（或 MySQL 8.0+）云 RDS 即可——Temporal v1.20+ 已支持 SQL 原生 Visibility，无需额外维护 Elasticsearch；仅超大规模写吞吐才上 Cassandra + ES。Event History 存的是整个 Workflow 实例从启动到结案的完整追加式流水账（入参、每次 Activity 结果、定时器、Signal、最终结果），Signal 只是其中一种事件。</p>
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">Q5</span>自己部署一套 Temporal Server，底层数据库怎么选？Event History 只存 Signal 吗？</summary>
+              <div class="am-fold-body">
+                <p>绝大多数生产场景直接选 <strong>PostgreSQL</strong>（或 MySQL 8.0+）云 RDS 即可——Temporal v1.20+ 已支持 SQL 原生 Visibility，无需额外维护 Elasticsearch；仅超大规模写吞吐才上 Cassandra + ES。Event History 存的是整个 Workflow 实例从启动到结案的完整追加式流水账（入参、每次 Activity 结果、定时器、Signal、最终结果），Signal 只是其中一种事件。</p>
+              </div>
             </details>
           </div></div>
         </section>
 
-        <nav class="chapter-nav" aria-label="页面导航">
-          <a href="../index.html#overview">← 返回笔记总目录</a>
+        <nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">
+          <a href="../index.html">← 返回笔记总书架</a>
           <a href="#temporal-guide">回到本页顶部 ↑</a>
         </nav>
       </article>

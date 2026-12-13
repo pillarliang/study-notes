@@ -1,0 +1,35 @@
+(() => {
+  const nav = {
+    id: 'go',
+    title: 'Learning Go (2nd Ed.)',
+    subtitle: '逐章精读 · Go 1.27 校准',
+    homeHref: '../index.html',
+    homeLabel: '← 返回笔记总书架',
+    searchPlaceholder: '查找本系列章节',
+    unitLabel: '章',
+    upcoming: 'Ch.4 代码块、变量遮蔽与控制结构',
+    groups: [
+      {
+        title: '《Learning Go (2nd Ed.)》',
+        items: [
+          {
+            file: 'ch01-setting-up-go-environment.html',
+            title: 'Ch.1 搭建 Go 开发环境与常用工具',
+          },
+          {
+            file: 'ch02-predeclared-types-and-declarations.html',
+            title: 'Ch.2 预声明类型与变量声明',
+          },
+          {
+            file: 'ch03-composite-types.html',
+            title: 'Ch.3 复合类型：数组、切片、字符串、Map 与结构体',
+          },
+        ],
+      },
+    ],
+  };
+
+  window.NOTE_COLLECTIONS = window.NOTE_COLLECTIONS || {};
+  window.NOTE_COLLECTIONS[nav.id] = nav;
+  window.NOTE_NAV = nav;
+})();

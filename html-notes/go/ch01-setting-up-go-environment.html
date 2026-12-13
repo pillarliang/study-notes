@@ -5,28 +5,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ch.1 搭建 Go 开发环境 · Learning Go (2nd Ed.) · Study Notes</title>
 <link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
 <script src="../assets/tutorial.js" defer></script>
 </head>
 <body>
 <div class="layout">
   <aside class="sidebar">
-    <a class="brand" href="../index.html#overview">Study Notes<small>Learning Go (2nd Ed.) · 逐章精读</small></a>
+    <a class="brand" href="../index.html">Learning Go (2nd Ed.)<small>逐章精读 · Go 1.27 校准</small></a>
     <details id="chapter-menu" open>
       <summary>展开 / 收起目录</summary>
       <div class="menu-body">
         <label for="chapter-search" class="sr-only">查找章节</label>
-        <input class="nav-search" id="chapter-search" type="search" placeholder="查找本章小节" autocomplete="off">
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找本系列章节" autocomplete="off">
         <div class="search-count" id="search-count" aria-live="polite"></div>
-        <nav aria-label="第 1 章目录">
-          <a class="chapter-link" href="../index.html#overview">← 返回笔记总目录</a>
-          <div class="nav-group-title">Ch.1 Setting Up Your Go Environment</div>
-          <a class="chapter-link" href="#sec-install" data-chapter="sec-install">1. 安装 Go：为什么编译成单个文件很省事</a>
-          <a class="chapter-link" href="#sec-first-program" data-chapter="sec-first-program">2. 第一个 Go 程序：Module 与构建</a>
-          <a class="chapter-link" href="#sec-fmt-vet" data-chapter="sec-fmt-vet">3. go fmt、分号插入规则与 go vet</a>
-          <a class="chapter-link" href="#sec-tools" data-chapter="sec-tools">4. 开发工具与 The Go Playground</a>
-          <a class="chapter-link" href="#sec-makefile" data-chapter="sec-makefile">5. 用 Makefile 固定构建步骤</a>
-          <a class="chapter-link" href="#sec-compat" data-chapter="sec-compat">6. Go 1 兼容性承诺与版本升级</a>
-          <a class="chapter-link" href="#sec-exercises" data-chapter="sec-exercises">7. 课后练习（含解析）与本章总结</a>
+        <nav id="sidebar-nav" aria-label="章节目录">
+          <a class="chapter-link chapter-home" href="../index.html">← 返回笔记总书架</a>
         </nav>
       </div>
     </details>
@@ -34,7 +27,7 @@
 
   <main class="content">
     <div class="reading">
-      <p class="reading-rule"><a href="../index.html#overview">← 笔记总目录</a> · 参考书目：<em>Learning Go: An Idiomatic Approach to Real-World Go Programming, 2nd Edition</em>（Jon Bodner）· Chapter 1（pp. 1–15）</p>
+      <p class="reading-rule"><a href="../index.html">← 笔记总书架</a> · 参考书目：<em>Learning Go: An Idiomatic Approach to Real-World Go Programming, 2nd Edition</em>（Jon Bodner）· Chapter 1（pp. 1–15）</p>
 
       <article class="chapter" id="ch01-env">
         <header class="chapter-header">
@@ -43,7 +36,7 @@
         </header>
 
         <div class="am-md">
-          <p><strong>本章重点：</strong>表面上是「装环境 + 跑 Hello World」，其实讲清了 <strong>Go 相比 Python / TypeScript 最明显的四个特点</strong>：<strong>Go 程序编译出来就是单个独立可执行文件</strong>；<strong>Go 的常用开发工具全收在一个 <code>go</code> 命令里</strong>；<strong>Go 把代码格式和花括号写法直接写死了</strong>；<strong>在 Go 1.x 大版本内升级（例如从 Go 1.20 升到 Go 1.24）不容易把老代码搞坏</strong>。</p>
+          <p><strong>本章重点：</strong>表面上是「装环境 + 跑 Hello World」，其实讲清了 <strong>Go 相比 Python / TypeScript 最明显的四个特点</strong>：<strong>Go 程序编译出来就是单个独立可执行文件</strong>；<strong>Go 的常用开发工具全收在一个 <code>go</code> 命令里</strong>；<strong>Go 把代码格式和花括号写法直接写死了</strong>；<strong>在 Go 1.x 大版本内升级（例如从 Go 1.20 升到 Go 1.27）不容易把老代码搞坏</strong>。</p>
           <div class="am-table-wrap"><table>
             <thead>
               <tr>
@@ -114,23 +107,33 @@
             </table></div>
 
             <figure class="am-codeblock">
-              <figcaption class="am-code-head"><span class="am-code-title">Linux 解压安装与各平台通用验证命令</span><span class="am-code-lang">bash</span></figcaption>
-              <pre class="am-code"><code data-lang="bash"># Linux 手动安装示例（版本号以 go.dev/dl 最新稳定版为准）
-sudo tar -C /usr/local -xzf go1.24.0.linux-amd64.tar.gz
-echo 'export PATH=$PATH:/usr/local/go/bin' >> $HOME/.zshrc   # bash 用户写 ~/.bash_profile
-source $HOME/.zshrc
-
-# 验证安装是否生效（所有平台通用）
-go version
-# macOS Apple Silicon 预期输出示例：go version go1.24.0 darwin/arm64
-# Linux x86_64 预期输出示例：       go version go1.24.0 linux/amd64</code></pre>
+              <figcaption class="am-code-head"><span class="am-code-title">验证安装是否生效（所有平台通用）</span><span class="am-code-lang">bash</span></figcaption>
+              <pre class="am-code"><code data-lang="bash">go version
+# macOS Apple Silicon 预期输出示例：go version go1.27.5 darwin/arm64
+# Linux x86_64 预期输出示例：       go version go1.27.5 linux/amd64</code></pre>
             </figure>
 
-            <p><strong>排错速查：</strong>若 <code>go version</code> 报错或输出异常，按以下两条排查：</p>
-            <ul>
-              <li><strong>路径缺失或命令冲突</strong>：在 macOS / Unix 下执行 <code>which go</code>。无输出说明未加入 <code>$PATH</code>；若指向非预期路径，说明系统里存在同名程序抢占了 <code>go</code>。</li>
-              <li><strong>架构不匹配（Linux / BSD 常见）</strong>：确认没有在 32 位系统上安装了 64 位工具链，或把 <code>amd64</code> 与 <code>arm64</code> 安装包下反。</li>
-            </ul>
+            <details class="am-fold am-fold--note">
+              <summary><span class="am-fold-tag">Linux 补充</span>Linux / BSD 手动解压安装与配置 <code>PATH</code> 命令</summary>
+              <div class="am-fold-body">
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">Linux 解压安装并写入 PATH（版本号以 go.dev/dl 最新稳定版为准）</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash">sudo tar -C /usr/local -xzf go1.27.5.linux-amd64.tar.gz
+echo 'export PATH=$PATH:/usr/local/go/bin' >> $HOME/.zshrc   # bash 用户写 ~/.bash_profile
+source $HOME/.zshrc</code></pre>
+                </figure>
+              </div>
+            </details>
+
+            <details class="am-fold am-fold--troubleshoot">
+              <summary><span class="am-fold-tag">排错速查</span><code>go version</code> 报错、找不到命令或输出异常时怎么排查？</summary>
+              <div class="am-fold-body">
+                <ul>
+                  <li><strong>路径缺失或命令冲突</strong>：在 macOS / Unix 下执行 <code>which go</code>。无输出说明未加入 <code>$PATH</code>；若指向非预期路径，说明系统里存在同名程序抢占了 <code>go</code>。</li>
+                  <li><strong>架构不匹配（Linux / BSD 常见）</strong>：确认没有在 32 位系统上安装了 64 位工具链，或把 <code>amd64</code> 与 <code>arm64</code> 安装包下反。</li>
+                </ul>
+              </div>
+            </details>
 
             <div class="am-callout am-callout--warn">
               <div class="am-callout-title">避坑：彻底忽略网上关于 GOROOT 和 GOPATH 的旧教程</div>
@@ -149,7 +152,8 @@ go version
               </thead>
               <tbody>
                 <tr><td><code>go mod</code></td><td>模块初始化与依赖管理（<code>init</code> / <code>tidy</code>）</td><td>Ch.10</td></tr>
-                <tr><td><code>go build</code></td><td>编译源码为独立原生二进制</td><td>Ch.1 / Ch.11</td></tr>
+                <tr><td><code>go build</code></td><td>编译源码为独立原生二进制（留存可执行文件，用于部署）</td><td>Ch.1 / Ch.11</td></tr>
+                <tr><td><code>go run</code></td><td>临时编译并直接运行源码（跑完自动删除临时产物，日常练手最顺手）</td><td>Ch.11（第 1 天就能用）</td></tr>
                 <tr><td><code>go fmt</code></td><td>按官方唯一标准自动格式化代码</td><td>Ch.1</td></tr>
                 <tr><td><code>go vet</code></td><td>静态扫描“语法合法但逻辑可疑”的常见缺陷</td><td>Ch.1 / Ch.11</td></tr>
                 <tr><td><code>go test</code></td><td>运行单元测试、基准测试与竞态检测</td><td>Ch.15</td></tr>
@@ -179,7 +183,7 @@ go mod init hello_world
               <figcaption class="am-code-head"><span class="am-code-title">生成的 go.mod 文件内容（Go 1.21+ 起包含完整小版本号）</span><span class="am-code-lang">text</span></figcaption>
               <pre class="am-code"><code data-lang="text">module hello_world
 
-go 1.24.0</code></pre>
+go 1.27.5</code></pre>
             </figure>
 
             <p><code>go.mod</code> 声明模块名、<strong>强制生效的最低 Go 版本</strong>（自 Go 1.21 起不再只是软提示，而是真实版本约束与语言特性开关）以及外部模块依赖。实践规范是<strong>不要手动编辑 <code>go.mod</code></strong>，而应通过 <code>go get</code> 和 <code>go mod tidy</code> 自动维护。</p>
@@ -207,7 +211,7 @@ fmt.Println("Hello, world!")
             </ul>
 
             <figure class="am-codeblock">
-              <figcaption class="am-code-head"><span class="am-code-title">编译与运行：默认输出名与 -o 自定义输出</span><span class="am-code-lang">bash</span></figcaption>
+              <figcaption class="am-code-head"><span class="am-code-title">编译与运行：go build（留存二进制）vs go run（直接运行）</span><span class="am-code-lang">bash</span></figcaption>
               <pre class="am-code"><code data-lang="bash"># 1. 默认编译：二进制名称取自 go.mod 的 module 名（Windows 下为 hello_world.exe）
 go build
 ./hello_world
@@ -215,8 +219,13 @@ go build
 
 # 2. 使用 -o 自定义二进制名称或输出路径
 go build -o hello
-./hello</code></pre>
+./hello
+
+# 3. 平时练手/本地调试：不想在目录里留下二进制文件，直接一步编译并运行
+go run hello.go   # 运行单个文件（类似 python hello.py）
+go run .          # 当前目录有多个 .go 文件时，直接运行整个包</code></pre>
             </figure>
+            <p><strong>怎么选 <code>go run</code> 还是 <code>go build</code>？</strong><code>go run</code> 底层同样会编译，只是把产物放进系统临时目录、跑完即删，<strong>平时写练习和本地调试最顺手</strong>（原书拖到 Ch.11 才正式介绍，但现在就可以直接用）；真正要打包部署、发给别人反复运行时，再用 <code>go build</code> 生成正式的可执行文件。</p>
           </div></div>
         </section>
 
@@ -247,7 +256,7 @@ go build -o hello
 
             <h4>3.2 为什么 <code>go fmt</code> 修不了换行放错的 <code>{</code>？——分号插入规则</h4>
             <p><code>go fmt</code> 可以自动修复空白符与缩进，但<strong>无法修复放错行的左花括号</strong>，原因在于 Go 词法分析器（lexer）的<strong>分号插入规则（The Semicolon Insertion Rule）</strong>。</p>
-            <p>在语法上，Go 和 C / Java 一样需要分号 <code>;</code> 结束每条语句，但你永远不用手写。<strong>这和 JavaScript / TypeScript 的 ASI（自动分号插入）完全不是一回事</strong>：JS 是怕你漏写分号，事后猜着帮你补，规则复杂坑很多；Go 的规则非常死板简单——只要换行前最后一个 token 是下面四类之一，词法分析器就直接往后面塞一个分号：</p>
+            <p>在语法上，Go 和 C / Java 一样需要分号 <code>;</code> 结束每条语句，<strong>但你永远不用手写</strong>。注意，这和 <strong>JavaScript / TypeScript 的 ASI（自动分号插入）完全不是一回事</strong>：JS 是怕你漏写分号，事后猜着帮你补，规则复杂坑很多；Go 的规则非常死板简单——只要换行前最后一个 token 是下面四类之一，词法分析器就直接往后面塞一个分号：</p>
             <ol>
               <li><strong>标识符</strong>（包括 <code>int</code>、<code>float64</code> 这类预声明名字）</li>
               <li><strong>基本字面量</strong>（如数字或字符串常量）</li>
@@ -284,7 +293,7 @@ func main();
 ./hello.go:6:2: fmt.Printf format %s reads arg #1, but call has 0 args</code></pre>
             </figure>
 
-            <p>将其修正为 <code>fmt.Printf("Hello, %s!\n", "world")</code> 即可通过检查。需要注意，<code>go vet</code> 只是质量保障的第一道防线；在现代 Go 工程中，通常还会叠加 <strong><code>golangci-lint</code></strong>（聚合 <code>staticcheck</code>、<code>errcheck</code> 等主流检查器），并配合编辑器中的 <code>gopls</code> / <code>goimports</code>（保存时自动格式化并增删 <code>import</code>）。自 <strong>Go 1.24</strong> 起，还可以用 <code>go get -tool</code> 将项目级 linter、代码生成器等工具版本直接锁进 <code>go.mod</code> 的 <code>tool</code> 指令并用 <code>go tool &lt;name&gt;</code> 统一调用，避免团队成员全局安装版本不一致。作者同时强烈建议搭配阅读官方 <em>Effective Go</em> 与 Go Wiki 的 <em>Code Review Comments</em>。</p>
+            <p>将其修正为 <code>fmt.Printf("Hello, %s!\n", "world")</code> 即可通过检查。需要注意，<code>go vet</code> 只是质量保障的第一道防线；在现代 Go 工程中，通常还会叠加 <strong><code>golangci-lint</code></strong>（聚合 <code>staticcheck</code>、<code>errcheck</code> 等主流检查器），并配合编辑器中的 <code>gopls</code> / <code>goimports</code>（保存时自动格式化并增删 <code>import</code>）。另外两个值得知道的新工具能力：自 <strong>Go 1.24</strong> 起，可以用 <code>go get -tool</code> 将项目级 linter、代码生成器等工具版本直接锁进 <code>go.mod</code> 的 <code>tool</code> 指令并用 <code>go tool &lt;name&gt;</code> 统一调用，避免团队成员全局安装版本不一致；自 <strong>Go 1.26</strong> 起，内置的 <code>go fix ./...</code> 基于与 <code>go vet</code> 相同的分析框架重写，可自动把旧写法升级为新版本 Go 的现代习惯用法（加 <code>-diff</code> 可先预览改动）。作者同时强烈建议搭配阅读官方 <em>Effective Go</em> 与 Go Wiki 的 <em>Code Review Comments</em>。</p>
           </div></div>
         </section>
 
@@ -325,16 +334,32 @@ func main();
               </tbody>
             </table></div>
 
-            <p><strong>概念补注——什么是 Language Server（LSP）？</strong> Language Server Protocol 是一套标准 API 协议，让语言团队只需实现一次后端服务（如 Go 官方维护的 <code>gopls</code>），VS Code、Neovim、Cursor 等任意编辑器即可统一获得代码补全、质量检查、全局查找引用等智能能力。</p>
+            <details class="am-fold am-fold--note">
+              <summary><span class="am-fold-tag">概念补注</span>什么是 Language Server（LSP）？</summary>
+              <div class="am-fold-body">
+                <p>Language Server Protocol 是一套标准 API 协议，让语言团队只需实现一次后端服务（如 Go 官方维护的 <code>gopls</code>），VS Code、Neovim、Cursor 等任意编辑器即可统一获得代码补全、质量检查、全局查找引用等智能能力。</p>
+              </div>
+            </details>
 
-            <h4>4.1 The Go Playground 进阶用法与沙箱边界</h4>
-            <p>Playground 不只能写单文件，还支持通过特殊分隔行在同一个文本框里模拟多文件和子目录：</p>
-            <figure class="am-codeblock">
-              <figcaption class="am-code-head"><span class="am-code-title">The Go Playground 多文件与子目录模拟语法</span><span class="am-code-lang">go</span></figcaption>
-              <pre class="am-code"><code data-lang="go">-- go.mod --
+            <h4>4.1 The Go Playground 沙箱边界与进阶用法</h4>
+            <p>由于 Playground 运行在 Google 托管的沙箱服务器上，使用时必须清楚四条硬限制：</p>
+            <ul>
+              <li><strong>版本有限</strong>：只提供有限几个 Go 版本（通常是当前稳定版、上一版和最新开发版）。</li>
+              <li><strong>网络隔离</strong>：只能连接 <code>localhost</code>，无法访问外部网络。</li>
+              <li><strong>资源限额</strong>：运行时间过长或内存占用过高的进程会被直接终止。</li>
+              <li><strong>时间冻结</strong>：系统时钟永远固定在 <strong><code>2009-11-10 23:00:00 UTC</code></strong>（Go 语言首次对外发布的日期），写涉及 <code>time.Now()</code> 的实验时务必留意。</li>
+            </ul>
+
+            <details class="am-fold am-fold--note">
+              <summary><span class="am-fold-tag">进阶用法</span>如何在 The Go Playground 里模拟多文件与子目录？</summary>
+              <div class="am-fold-body">
+                <p>Playground 不只能写单文件，还支持通过 <code>-- 文件名 --</code> 分隔行在同一个文本框里模拟多文件和子目录：</p>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">The Go Playground 多文件与子目录模拟语法</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">-- go.mod --
 module play.ground
 
-go 1.24.0
+go 1.27.0
 
 -- main.go --
 package main
@@ -353,15 +378,9 @@ import "fmt"
 func Hello() {
     fmt.Println("Hello from subdir!")
 }</code></pre>
-            </figure>
-
-            <p>由于 Playground 运行在 Google 托管的沙箱服务器上，使用时必须清楚四条硬限制：</p>
-            <ul>
-              <li><strong>版本有限</strong>：只提供有限几个 Go 版本（通常是当前稳定版、上一版和最新开发版）。</li>
-              <li><strong>网络隔离</strong>：只能连接 <code>localhost</code>，无法访问外部网络。</li>
-              <li><strong>资源限额</strong>：运行时间过长或内存占用过高的进程会被直接终止。</li>
-              <li><strong>时间冻结</strong>：系统时钟永远固定在 <strong><code>2009-11-10 23:00:00 UTC</code></strong>（Go 语言首次对外发布的日期），写涉及 <code>time.Now()</code> 的实验时务必留意。</li>
-            </ul>
+                </figure>
+              </div>
+            </details>
 
             <div class="am-callout am-callout--err">
               <div class="am-callout-title">安全警告：严禁向 Go Playground 输入敏感信息</div>
@@ -414,7 +433,7 @@ build: vet
         <section class="lesson-section" id="sec-compat">
           <h3>6. Go 1 兼容性承诺与版本升级</h3>
           <div class="lesson-body"><div class="am-md">
-            <p>长期维护一个项目，最头疼的往往不是写新代码，而是<strong>工具换代和版本升级把老代码搞挂</strong>（Python 2→3 迁移、前端构建工具折腾过的人都懂）。Go 的做法很直接：常用工具官方自己收在一起，同时立下规矩——只要版本号还是 <code>Go 1.x</code>（比如 1.18 → 1.24），就尽量不破坏老代码。</p>
+            <p>长期维护一个项目，最头疼的往往不是写新代码，而是<strong>工具换代和版本升级把老代码搞挂</strong>（Python 2→3 迁移、前端构建工具折腾过的人都懂）。Go 的做法很直接：常用工具官方自己收在一起，同时立下规矩——只要版本号还是 <code>Go 1.x</code>（比如 1.18 → 1.27），就尽量不破坏老代码。</p>
 
             <h4>6.1 发布节奏与 The Go Compatibility Promise</h4>
             <p>从 Go 1.2 开始，Go 大约<strong>每 6 个月发一个新版本</strong>（有 bug 或安全问题就随时发小补丁）。因为发版勤快又要保兼容，每次更新都是小步微调，不会突然大改语法。</p>
@@ -431,7 +450,7 @@ build: vet
                 <tr>
                   <td><strong>Go 1.x 语言本身和标准库</strong></td>
                   <td><span class="am-status am-status--ok">✓ 受保护</span>（修 bug 或安全漏洞除外）</td>
-                  <td>几年前写的 Go 1.x 代码，拿更新的 Go 1.x 编译器（如从 1.18 升到 1.24）照样能编译运行</td>
+                  <td>几年前写的 Go 1.x 代码，拿更新的 Go 1.x 编译器（如从 1.18 升到 1.27）照样能编译运行</td>
                 </tr>
                 <tr>
                   <td><strong><code>go</code> 命令行工具（参数和行为）</strong></td>
@@ -453,19 +472,21 @@ build: vet
             </div>
 
             <h4>6.2 升级本机 Go</h4>
-            <p>因为 Go 编译出来的是<strong>单个独立可执行文件</strong>，升级本机 Go <strong>不会影响同一台机器上已经编译好、正在跑的旧程序</strong>——不同版本编出来的程序可以安心共存。</p>
-            <ul>
-              <li><strong>macOS / Windows</strong>：通过 <code>brew upgrade go</code> / <code>choco upgrade golang</code>，或直接下载官网新安装包（自动覆盖移除旧版）。</li>
-              <li><strong>Linux / BSD</strong>：遵循 “better safe than sorry” 原则，先将旧版移作备份、解压新版验证无误后再删旧目录：</li>
-            </ul>
+            <p>因为 Go 编译出来的是<strong>单个独立可执行文件</strong>，升级本机 Go <strong>不会影响同一台机器上已经编译好、正在跑的旧程序</strong>——不同版本编出来的程序可以安心共存。macOS / Windows 直接通过 <code>brew upgrade go</code>、<code>choco upgrade golang</code> 或官网新安装包覆盖即可。</p>
 
-            <figure class="am-codeblock">
-              <figcaption class="am-code-head"><span class="am-code-title">Linux / BSD 安全升级 Go 工具链三步法</span><span class="am-code-lang">bash</span></figcaption>
-              <pre class="am-code"><code data-lang="bash">sudo mv /usr/local/go /usr/local/old-go
-sudo tar -C /usr/local -xzf go1.24.1.linux-amd64.tar.gz
+            <details class="am-fold am-fold--note">
+              <summary><span class="am-fold-tag">Linux 补充</span>Linux / BSD 安全升级 Go 工具链三步法</summary>
+              <div class="am-fold-body">
+                <p>遵循 “better safe than sorry” 原则，先将旧版移作备份、解压新版验证无误后再删旧目录：</p>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">Linux / BSD 安全升级 Go 工具链三步法</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash">sudo mv /usr/local/go /usr/local/old-go
+sudo tar -C /usr/local -xzf go1.27.5.linux-amd64.tar.gz
 # 验证 go version 正常后再清理备份
 sudo rm -rf /usr/local/old-go</code></pre>
-            </figure>
+                </figure>
+              </div>
+            </details>
           </div></div>
         </section>
 
@@ -475,17 +496,17 @@ sudo rm -rf /usr/local/old-go</code></pre>
           <div class="lesson-body"><div class="am-md">
             <h4>7.1 原书课后练习（点击展开参考解答）</h4>
 
-            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
-              <summary style="cursor:pointer;font-weight:700">练习 1：在 The Go Playground 运行 Hello, world! 并生成分享链接</summary>
-              <div style="margin-top:10px">
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">练习 1</span>在 The Go Playground 运行 Hello, world! 并生成分享链接</summary>
+              <div class="am-fold-body">
                 <p><strong>题目要求：</strong>将 <code>Hello, world!</code> 程序复制到 The Go Playground 运行，并点击 Share 生成可分享给同事的链接。</p>
                 <p><strong>练习要点：</strong>顺手体验一下 <strong>Format</strong> 按钮——即使删掉 <code>import "fmt"</code> 再点 Format，Playground 也会自动帮你把缺失的标准库 import 补回来；同时注意确认代码中没有任何敏感信息再点 Share。</p>
               </div>
             </details>
 
-            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
-              <summary style="cursor:pointer;font-weight:700">练习 2：为 Makefile 增加 <code>clean</code> target，清理编译产物与临时文件</summary>
-              <div style="margin-top:10px">
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">练习 2</span>为 Makefile 增加 <code>clean</code> target，清理编译产物与临时文件</summary>
+              <div class="am-fold-body">
                 <p><strong>题目要求：</strong>查阅 Go 命令文档，在 <code>Makefile</code> 中添加 <code>clean</code> 目标，移除 <code>hello_world</code> 二进制以及 <code>go build</code> 产生的其他临时文件。</p>
                 <p><strong>参考解答：</strong>Go 官方内置了 <code>go clean</code> 命令，会自动删除当前包编译生成的目标文件与可执行文件。记得同步把 <code>clean</code> 加入 <code>.PHONY</code>：</p>
                 <figure class="am-codeblock">
@@ -510,9 +531,9 @@ clean:
               </div>
             </details>
 
-            <details style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc">
-              <summary style="cursor:pointer;font-weight:700">练习 3：动手破坏 <code>hello.go</code> 格式，观察 <code>go fmt</code> 与 <code>go build</code> 的边界</summary>
-              <div style="margin-top:10px">
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">练习 3</span>动手破坏 <code>hello.go</code> 格式，观察 <code>go fmt</code> 与 <code>go build</code> 的边界</summary>
+              <div class="am-fold-body">
                 <p><strong>题目要求：</strong>尝试在 <code>hello.go</code> 里随意增删空行、空格、修改缩进、插入换行，并多加几行 <code>fmt.Println</code>，观察 <code>go fmt</code> 会还原什么、保留什么，以及 <code>go build</code> 什么时候会失败。</p>
                 <p><strong>实验结论：</strong></p>
                 <ul>
@@ -528,20 +549,21 @@ clean:
             <ol>
               <li><strong>部署只交一个文件</strong>：代码、依赖和运行时打进同一个可执行文件。镜像可以压到极小，本机升级 Go 也不会把同机跑着的旧程序搞坏。</li>
               <li><strong>故意少给自由度，换编译快、工具好写</strong>：只能整包导入、<code>go fmt</code> 定死唯一格式、4 条简单规则自动补分号（不像 JS 事后猜着补）导致 <code>{</code> 不能换行——本质上都是为了省掉解析复杂度和人肉扯皮。</li>
-              <li><strong>官方把常用工具和兼容性兜住了</strong>：Go 把编译、格式化、检查、依赖管理、测试全收在一个 <code>go</code> 命令里；在 Go 1.x 大版本内升级（如 1.20 → 1.24），官方承诺语言和标准库向后兼容，Go 1.21+ 还能按 <code>go.mod</code> 自动下载对应版本并锁住旧行为。唯一要注意：<strong><code>go</code> 命令行参数不在承诺范围内</strong>，写 CI 脚本别大意。</li>
+              <li><strong>官方把常用工具和兼容性兜住了</strong>：Go 把编译、格式化、检查、依赖管理、测试全收在一个 <code>go</code> 命令里；在 Go 1.x 大版本内升级（如 1.20 → 1.27），官方承诺语言和标准库向后兼容，Go 1.21+ 还能按 <code>go.mod</code> 自动下载对应版本并锁住旧行为。唯一要注意：<strong><code>go</code> 命令行参数不在承诺范围内</strong>，写 CI 脚本别大意。</li>
               <li><strong>直接忘掉 <code>GOPATH</code> 和 <code>GOROOT</code></strong>：搜到的老教程一律跳过。现在项目放哪个目录都行，<code>go mod init</code> 初始化完之后，依赖交给 <code>go get</code> 和 <code>go mod tidy</code> 管，别手改 <code>go.mod</code>。</li>
             </ol>
           </div></div>
         </section>
 
-        <nav class="chapter-nav" aria-label="页面导航">
-          <a href="../index.html#overview">← 返回笔记总目录</a>
+        <nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">
+          <a href="../index.html">← 返回笔记总书架</a>
           <a href="#ch01-env">回到本页顶部 ↑</a>
+          <a href="ch02-predeclared-types-and-declarations.html">下一章：Ch.2 预声明类型与变量声明 →</a>
         </nav>
       </article>
 
       <footer class="footer">
-        <p>《Learning Go (2nd Ed.)》逐章精读笔记 · Chapter 1 · 下一章：<strong>Ch.2 Predeclared Types and Declarations（预声明类型与变量声明）</strong></p>
+        <p>《Learning Go (2nd Ed.)》逐章精读笔记 · Chapter 1（Setting Up Your Go Environment）</p>
       </footer>
     </div>
   </main>

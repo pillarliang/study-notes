@@ -21,39 +21,58 @@ description: >-
 
 1. **说人话，讲本质，不留歧义（最高优先级）**
    * 用朴实、直接、准确的大白话把原理、因果和结论讲透。
-   * **禁用冠冕堂皇的大词、套话和 AI 黑话**（例如动不动写“哲学”“面向十年级演进”“结构性成本”“静态折叠”“工程红利”“收口”“底层公理”“排雷减法”等）。能直接说“Go 程序编译出来就是一个独立文件，升级 Go 不会搞坏老程序”，就绝不包一层抽象壳。
-   * **避免主语省略和模糊缩写**：做跨语言对比时，每一条都要把主语交代清楚（说清是 Go 还是 Python/TS）；涉及版本号、范围、边界时写明具体含义（例如写“在 Go 1.x 大版本内升级，如从 1.20 升到 1.24”，不写含糊的“升 Go 1 版本”），杜绝模棱两可引起理解偏差。
+   * **禁用大词套话、AI 黑话与导语/过渡废话**：
+     * 禁大词黑话（如“哲学”“面向十年级演进”“结构性成本”“静态折叠”“工程红利”“收口”“底层公理”“排雷减法”等）；能直接说“Go 程序编译出来就是一个独立文件，升级 Go 不会搞坏老程序”，就绝不包一层抽象壳。
+     * 禁暖场反问（“很多开发者刚翻开会纳闷……”）、机械过渡（“看清 A 后，接下来看 B……”）、目录复述和自我预告（“记住这个机制，后面会串起……”）；能直接给结论、表格或代码就不先铺垫。
+   * **跨章前置概念盘点，避免主语省略、半截术语和不对等对比**：
+     * **写新章前必须扫描前几章**：盘点本章即将出现的核心 Go 概念、关键字与专业术语（如 `nil`、`panic`、`运算符重载`、`切片头部`、`指针`、`接口`、`通道` 等）在已写章节中是否**真正解释过**（只顺口提过名字不算解释过）。凡是前面未讲透、而在本章首次正式登场的概念，**必须在首次出现处（或章节开篇基础小节）立刻用大白话 + Python / TS 对照讲清**，绝不先甩概念、隔几节再解释。
+     * 跨语言对比时交代清楚主语（是 Go 还是 Python/TS）；对比表左右两列的要点必须**一一对称**，不要左边提了两点、右边漏回一点让人犯嘀咕。
+     * 凡是出现抽象规则、冷门符号或尚未学到的跨章概念（如前导 `0` 八进制、向零截断、`comma ok`），顺手用**一个极短例子或半句大白话**点透（例如用 `010` 其实是八进制 `8` 说明坑在哪，用 `-7 / 2 == -3` 说明向零截断），**不要为了省字数只甩干规则，也绝不要展开长篇大论**。
+     * 超过 3 条的并列核心要点直接拆成 `<ul>` / `<ol>` 列表，不要塞进一段用分号硬连。
 2. **以最新技术为准，淘汰过时内容**
-   * 以原书章节为骨架，但遇到书里已经过时的写法或旧版本限制，直接按当前最新稳定版实践来写，并用简短提示框标出“原书之后的新变化”。
-   * 例如《Learning Go》第 2 版基于 Go 1.20，写各章时需主动同步 Go 1.21–1.24+ 的真实变化（如 `GOTOOLCHAIN=auto`、`GODEBUG`、Go 1.22 `for` 循环变量修复与 `range int`、`slices`/`maps` 标准库、`net/http` 新路由语法、Go 1.23 `iter` 迭代器、Go 1.24 `go get -tool` / `go tool` 等）。
-3. **讲清因果，不要碎片化罗列**
+   * 以原书章节知识点为基准，遇到书里已经过时的写法或旧版本限制，直接按当前最新稳定版实践来写（写作前先确认当前最新稳定版，并与本机已装版本对齐），并用简短提示框标出“原书之后的新变化”。
+   * 例如《Learning Go》第 2 版基于 Go 1.20，写各章时需主动同步 Go 1.21–1.27 的真实变化（如 `GOTOOLCHAIN=auto`、`GODEBUG`、Go 1.22 `for` 循环变量修复与 `range int`、`slices`/`maps` 标准库、`net/http` 新路由语法、Go 1.23 `iter` 迭代器、Go 1.24 `go get -tool` / `go tool`、Go 1.26 重写的 `go fix` 现代重构器等）。
+3. **讲清因果，标明工程优先级，不要碎片化罗列**
    * 先讲清楚“为什么要这样设计 → 会带来什么结果或坑”，再给代码和细节。
+   * **主动标注真实开发中的使用频率与取舍**：每当一节并列介绍多个类型、语法变体或 API 时，不要平铺成同等重要的字典条目——直接标出谁是天天用的主力、谁按需用、谁几乎用不到（例如 `int` / `byte` / `rune` vs `uint` / `uintptr`），并用一句话点出“现阶段重点记哪几个”，帮读者省掉无效记忆负担。
    * 关键机制主动和 Python / TS 对照（例如 Go 分号插入规则 vs JS 的 ASI、Go 整包导入 vs Python/TS 按符号导入）。
    * 章节末尾用一小节“写给 Python / TS 工程师：这一章真正新鲜的几件事”收尾，只提炼真正的新认知，不复述流水账。
-4. **忠于原书骨架与练习**
-   * 保留原书核心知识点、示例、注意事项和课后练习；每道课后练习配可展开的 `<details>` 参考解答与解释。
+4. **原书只是素材底稿，按知识内在逻辑组织**
+   * 原书、PDF 和原始教程只是基准素材，不机械照搬原书的跳转编排——保留全部核心知识点、示例、注意事项和课后练习（每道练习配 `<details class="am-fold am-fold--exercise">` 参考解答），但**小节顺序与归属必须按知识依赖与因果重排**：
+     * **同一概念的本质与机制就近收拢**：例如 Go 的“无类型（untyped）”机制属于字面量本身的核心属性，直接写进字面量小节，不随原书拆散到类型转换或变量声明里。
+     * **新体系开篇先给全景**：首次进入整套语言体系（如变量类型）时，开篇直接给出全貌分类表并标注本章定位，避免读者只见局部不见全貌。
+     * **日常高频用法不随原书延迟**：某个动手立刻用得上的用法被原书排到后面（如 `go run` 拖到 Ch.11），就地顺手带出一句用法和差异。
+5. **主线与旁支分层（就近折叠、视觉降噪）**
+   * 正文主线只保留核心原理、因果对比和最小可运行示例，避免把“出问题才看”或“懂的人直接跳过”的内容平铺进主线打断阅读节奏。
+   * **必须看到的关键提醒**（避坑警告、安全警告、原书之后的重大版本变化）使用默认展开的 `.am-callout`（`--ok` / `--warn` / `--err`）。
+   * **按需查看的旁支内容**（排错速查、概念补注、特定平台手动步骤、进阶/边缘语法、练习参考解答）一律就近放入默认折叠的 `<details class="am-fold ...">` 组件，内层用 `<summary><span class="am-fold-tag">标签</span>标题</summary>` + `<div class="am-fold-body">...</div>`：
+     * 排错排查：`am-fold am-fold--troubleshoot`（标签如 `排错速查`）
+     * 概念补注 / 平台补充 / 进阶用法：`am-fold am-fold--note`（标签如 `概念补注`、`Linux 补充`、`进阶用法`）
+     * 课后练习 / 自检问答：`am-fold am-fold--exercise`（标签如 `练习 1`、`Q1`）
 
 ## 3. 已登记书目与源 PDF
 
 | 书名 | 源 PDF 路径 | 输出目录与命名 | 现代版本校准基线 |
 | --- | --- | --- | --- |
-| *Learning Go: An Idiomatic Approach to Real-World Go Programming, 2nd Edition* (Jon Bodner) | `/Users/drew/Documents/study/dev-resources/Learning Go An Idiomatic Approach to Real-world Go Programming, 2nd Edition (Jon Bodner) (z-library.sk, 1lib.sk, z-lib.sk).pdf` | `html-notes/go/chXX-<slug>.html` | Go 1.24+（原书基于 Go 1.20） |
+| *Learning Go: An Idiomatic Approach to Real-World Go Programming, 2nd Edition* (Jon Bodner) | `/Users/drew/Documents/study/dev-resources/Learning Go An Idiomatic Approach to Real-world Go Programming, 2nd Edition (Jon Bodner) (z-library.sk, 1lib.sk, z-lib.sk).pdf` | `html-notes/go/chXX-<slug>.html` | Go 1.27（当前最新稳定版 Go 1.27.5；原书基于 Go 1.20） |
 
 *(后续精读关系型数据库或其他书籍时，在此表追加一行即可。)*
 
 ## 4. 标准执行流程
 
-1. **提取原书目标章节全文**
+1. **提取原书目标章节全文 + 盘点前章已讲概念**
    * 本机默认未安装 `pypdf` / `pdftotext`，使用 macOS 原生 `swift` + `PDFKit` 读取 PDF 目录页码并导出整章文本后再动笔，禁止凭印象编造原书细节。
+   * 动笔前快速检索同书目已写的前置章节，列出本章会用到但前章尚未定义过的概念（如 `nil`、`panic`、`指针`、`方法` 等），规划好在首次出现处就地讲透。
 2. **复用现有 HTML 模板与组件**
-   * 参照 `html-notes/go/ch01-setting-up-go-environment.html`，引入 `../assets/tutorial.css` 与 `../assets/tutorial.js`。
-   * 侧边栏 `<a class="chapter-link" href="#sec-..." data-chapter="sec-...">` 与正文 `<section class="lesson-section" id="sec-...">` 一一对应，保证滚动高亮正常。
+   * 参照 `html-notes/go/ch01-setting-up-go-environment.html`，引入 `../assets/tutorial.css`、`nav.js` 与 `../assets/tutorial.js`（`nav.js` 必须在 `tutorial.js` 之前）。
+   * 左侧 `<aside class="sidebar">` 只放 `<nav id="sidebar-nav">` 占位壳，由 `nav.js` + `tutorial.js` 自动渲染本专题跨章目录并高亮当前章；**不要在左侧栏手写本页小节链接**。
+   * 正文每个主小节必须使用 `<section class="lesson-section" id="sec-...">` 且直接子元素为 `<h3>`，`tutorial.js` 会自动提取生成右侧 hover 悬浮页内大纲与滚动进度高亮。
    * 代码块统一使用 `<figure class="am-codeblock">` + `<figcaption class="am-code-head">` + `<pre class="am-code"><code data-lang="...">`（自动获得离线高亮与复制按钮）。
-   * 重点提示/警告使用 `.am-callout`（`--ok` / `--warn` / `--err`）；练习参考解答使用 `<details>` 折叠块。
-   * 底部 `.chapter-nav` 放“上一章 / 返回总目录 / 下一章”导航。
-3. **同步索引与前后章链接**
-   * 更新 `html-notes/index.html` 的侧边栏导航、知识库地图和对应书目的章节卡片。
-   * 如有上一章，同步更新上一章底部 `.chapter-nav` 和 `<footer>` 的下一章跳转链接。
+   * 重点提示/警告使用 `.am-callout`（`--ok` / `--warn` / `--err`）；排错速查、概念补注、平台补充与练习参考解答统一使用 `<details class="am-fold am-fold--troubleshoot|--note|--exercise">` 折叠块（禁止手写行内 `style`）。
+   * 底部放 `<nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">`，由 `tutorial.js` 根据 `nav.js` 自动生成“上一章 / 回到顶部 / 下一章”。
+3. **同步专题清单 `nav.js`**
+   * 在对应书目目录的 `nav.js`（如 `html-notes/go/nav.js`）的 `items` 末尾追加本章 `{ file, title }`，并按需更新 `upcoming`。
+   * `index.html` 左侧专题导航及书架卡片的章数/最新章链接、全书各章左侧目录以及上一章底部的「下一章」跳转均会自动同步，**无需修改旧章节 HTML 或 `index.html`**（仅新增全新书目/专题目录时，才在 `html-notes/index.html` 的左侧导航与主区新增对应书架入口并引入该目录的 `nav.js`）。
 4. **交付前两项必检**
    * **结构校验**：用 Python `html.parser.HTMLParser` 校验新写和改动的 HTML 文件标签全部正确闭合；如果含 `Makefile` 代码块，确认命令行使用真实 Tab（`\t`）。
-   * **去 AI 腔与歧义自检**：从头快速扫一遍标题、导读、表格和总结，删掉堆砌的大词与空泛黑话，同时检查有没有省略主语或缩写导致歧义的地方，确保读起来准确、自然、无歧义。
+   * **去废话、去 AI 腔与“自问会不会看懵”自检**：从头以初次接触该概念的读者视角快速扫一遍正文、表格和折叠块——删掉导语式反问铺垫、小节间过渡套话、自我预告、大词与空话；**逐一核对本章出现的 Go 专有词与计算机术语是否在前章或本章首次出现处已经讲清**；检查有没有“只甩干规则没给短例子”“对比表左右不对称”“顺口丢出未解释术语”的地方并就地补半句大白话（同时删掉不必要的冷门冗余），并确认关键结论用 `<strong>` 克制标出。

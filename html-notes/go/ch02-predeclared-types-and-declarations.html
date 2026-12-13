@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ch.2 预声明类型与变量声明 · Learning Go (2nd Ed.) · Study Notes</title>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
+<script src="../assets/tutorial.js" defer></script>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" href="../index.html">Learning Go (2nd Ed.)<small>逐章精读 · Go 1.27 校准</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找章节</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找本系列章节" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="章节目录">
+          <a class="chapter-link chapter-home" href="../index.html">← 返回笔记总书架</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+
+  <main class="content">
+    <div class="reading">
+      <p class="reading-rule"><a href="../index.html">← 笔记总书架</a> · 参考书目：<em>Learning Go: An Idiomatic Approach to Real-World Go Programming, 2nd Edition</em>（Jon Bodner）· Chapter 2（pp. 17–36）· 校准版本：Go 1.27.5</p>
+
+      <article class="chapter" id="ch02-types">
+        <header class="chapter-header">
+          <span class="kind">LEARNING GO (2ND ED.) · CHAPTER 2</span>
+          <h2>第 2 章：预声明类型与变量声明</h2>
+        </header>
+
+        <div class="am-md">
+          <p><strong>本章重点：</strong>先明确 Go 全部类型的分类，再聚焦本章核心——预声明基础类型、无类型字面量与变量/常量声明（贯穿全章的原则是<strong>让代码意图一眼看懂</strong>）。和 Python / TypeScript 相比，核心差异如下：</p>
+          <div class="am-table-wrap"><table>
+            <thead>
+              <tr>
+                <th>对比项</th>
+                <th>Python / TypeScript 常见做法</th>
+                <th>Go 的做法</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>声明不赋值</strong></td>
+                <td>Python 未赋值引用直接报 <code>NameError</code>；TS / JS 默认为 <code>undefined</code></td>
+                <td>自动赋予确定的<strong>零值</strong>（数值 <code>0</code>、布尔 <code>false</code>、字符串 <code>""</code>），没有 <code>undefined</code></td>
+              </tr>
+              <tr>
+                <td><strong>引号用法</strong></td>
+                <td>Python / TS 里 <code>'a'</code> 和 <code>"a"</code> 都是字符串可互换；TS 反引号 <code>`...`</code> 支持 <code>${x}</code> 插值</td>
+                <td>单引号 <code>'a'</code> 只能写单个字符（<code>rune</code>），双引号 <code>"a"</code> 才是字符串；反引号 <code>`...`</code> 是纯原始字符串，不做变量插值</td>
+              </tr>
+              <tr>
+                <td><strong>混算与条件判断</strong></td>
+                <td>Python <code>10 + 30.2</code> 自动转浮点；Python / JS 都允许 <code>if s:</code> / <code>if (x)</code> 做 truthy 判断</td>
+                <td><strong>变量之间零隐式转换</strong>（连 <code>int</code> 和 <code>int64</code> 都不能直接算），也<strong>彻底没有 truthy</strong>（必须写 <code>x != 0</code> / <code>s != ""</code>）</td>
+              </tr>
+              <tr>
+                <td><strong><code>const</code> 关键字</strong></td>
+                <td>Python 无语言级 <code>const</code>（仅靠全大写约定）；TS / JS 的 <code>const</code> 锁变量绑定，可接运行时结果，也能 <code>const</code> 对象（内部属性仍可改）</td>
+                <td>Go 的 <code>const</code> <strong>只能存编译期算得出的基础值</strong>（数字、布尔、字符串、字符）；<strong>运行时结果和 struct / slice / map 压根不让用 <code>const</code></strong></td>
+              </tr>
+              <tr>
+                <td><strong>命名风格</strong></td>
+                <td>Python 变量用 <code>snake_case</code>、常量用 <code>ALL_CAPS</code>；TS 变量用驼峰、常量常用 <code>ALL_CAPS</code></td>
+                <td>变量和常量统一用驼峰（<code>camelCase</code> / <code>PascalCase</code>），<strong>常量也不用全大写</strong>（首字母大小写控制包外可见性）</td>
+              </tr>
+            </tbody>
+          </table></div>
+        </div>
+
+        <!-- ==================== 1. Go 语言类型全景 ==================== -->
+        <section class="lesson-section" id="sec-type-landscape">
+          <h3>1. Go 语言类型全景</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>1.1 全部类型分类</h4>
+
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>类型大类</th>
+                  <th>Go 具体类型与写法</th>
+                  <th>对标 Python / TypeScript</th>
+                  <th>哪一章深入</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>1. 预声明基础类型</strong><br>（★ 本章主角）</td>
+                  <td>布尔 <code>bool</code>；整数（<code>int</code>、<code>int8</code>–<code>int64</code>、<code>uint8</code>–<code>uint64</code>、<code>uint</code>、<code>uintptr</code>、别名 <code>byte</code> / <code>rune</code>）；浮点（<code>float32</code> / <code>float64</code>）；复数（<code>complex64</code> / <code>complex128</code>）；字符串 <code>string</code></td>
+                  <td>Python 的 <code>bool</code> / <code>int</code> / <code>float</code> / <code>str</code>；TS 的 <code>boolean</code> / <code>number</code> / <code>string</code>（Go 把数字按位宽拆得更细，单字符 <code>rune</code> 本质是 <code>int32</code> 别名）</td>
+                  <td><strong>本章（Ch.2）</strong></td>
+                </tr>
+                <tr>
+                  <td><strong>2. 复合数据容器</strong></td>
+                  <td>数组 <code>[3]int</code>、切片 <code>[]int</code>、映射 <code>map[string]int</code>、结构体 <code>struct { ... }</code></td>
+                  <td>切片 ≈ Python <code>list</code> / TS <code>Array</code>；Map ≈ <code>dict</code> / <code>Record</code>；Struct ≈ <code>dataclass</code> / TS 对象结构（Go 用 struct + 方法取代 <code>class</code>）</td>
+                  <td><strong>Ch.3</strong></td>
+                </tr>
+                <tr>
+                  <td><strong>3. 函数与指针</strong></td>
+                  <td>函数类型 <code>func(int) error</code>、指针 <code>*T</code></td>
+                  <td>函数 ≈ Python <code>Callable</code> / TS 函数类型；指针显式保存内存地址（Python / TS 隐藏了指针，Go 显式决定传值拷贝还是传地址修改原值）</td>
+                  <td><strong>Ch.5（函数）<br>Ch.6（指针）</strong></td>
+                </tr>
+                <tr>
+                  <td><strong>4. 接口与并发通道</strong></td>
+                  <td>接口 <code>interface { ... }</code>（含内置 <code>error</code>、<code>any</code>）、通道 <code>chan T</code></td>
+                  <td>接口 ≈ TS <code>interface</code>（按方法集隐式满足，不写 <code>implements</code>）；通道是 goroutine 之间安全传递数据的管道（Python / TS 无直接等价物）</td>
+                  <td><strong>Ch.7（接口）<br>Ch.9（<code>error</code>）<br>Ch.12（通道）</strong></td>
+                </tr>
+                <tr>
+                  <td><strong>5. 自定义类型与泛型</strong></td>
+                  <td>命名类型 <code>type UserID int64</code>、类型别名 <code>type Alias = T</code>、泛型类型参数 <code>[T any]</code></td>
+                  <td>对标 TS <code>type</code> / 泛型 <code>&lt;T&gt;</code>、Python <code>NewType</code> / <code>Generic[T]</code>（注意 Go 的命名类型是<strong>真正独立的新类型</strong>，不能和底层类型直接混算）</td>
+                  <td><strong>Ch.7（类型与方法）<br>Ch.8（泛型）</strong></td>
+                </tr>
+              </tbody>
+            </table></div>
+
+            <h4>1.2 什么是“预声明类型”，以及 Go 没有哪些类型</h4>
+            <ul>
+              <li><strong>预声明类型（Predeclared Types）</strong>：指编译器内置、无需 <code>import</code> 即可直接使用的类型名。除本章的布尔、数值和字符串这几类基础值类型外，Go 还预声明了 <code>error</code>（Ch.9）和 <code>any</code>（<code>interface{}</code> 的别名，Ch.7/8）等接口类型，留到接口章节展开。</li>
+              <li><strong>Python / TS 里常见、但 Go 刻意没有的类型：</strong>
+                <ul>
+                  <li><strong>没有 <code>class</code> 和类继承</strong>：Go 用 <code>struct</code> 存字段 + 给类型绑定方法 + <code>interface</code> 实现多态；</li>
+                  <li><strong>没有独立的 <code>null</code> / <code>undefined</code> 类型</strong>：基础值类型（数字、布尔、字符串）以及数组、结构体都永远不可能为 <code>nil</code>（<code>nil</code> 是 Go 表示“空 / 无值”的标识符，类似 Python 的 <code>None</code> / TS 的 <code>null</code>，第 3 章正式展开），只有切片、map、指针、函数、接口、通道这 6 种类型的零值才是 <code>nil</code>；</li>
+                  <li><strong>没有 TS 的联合类型（<code>string | number</code>）或可选类型（<code>string?</code>）</strong>：遇到多种可能形态或“可能缺省的值”，通常用结构体字段、指针或接口表达。</li>
+                </ul>
+              </li>
+            </ul>
+          </div></div>
+        </section>
+
+        <!-- ==================== 2. 预声明基础类型：布尔、数值与字符串 ==================== -->
+        <section class="lesson-section" id="sec-predeclared-types">
+          <h3>2. 预声明基础类型：布尔、数值、字符与字符串</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>2.1 布尔类型（<code>bool</code>）与整数家族选型</h4>
+            <p><code>bool</code> 只有 <code>true</code> 和 <code>false</code> 两个值，零值是 <code>false</code>。</p>
+            <p>Go 的整数零值全是 <code>0</code>，分成两组：<strong>8 个按二进制位数命名的定长整数</strong>——有符号（可正可负）的 <code>int8</code> / <code>int16</code> / <code>int32</code> / <code>int64</code>，和无符号（只存 0 和正数，<code>u</code> 代表 unsigned）的 <code>uint8</code> / <code>uint16</code> / <code>uint32</code> / <code>uint64</code>；以及 5 个常用特殊名字（<code>int</code>、<code>byte</code>、<code>rune</code>、<code>uint</code>、<code>uintptr</code>）。日常选型只记<strong>三条规则</strong>：</p>
+            <ol>
+              <li><strong>绝大多数情况直接用 <code>int</code></strong>（它也是整数字面量的默认类型，详见第 3.2 节）。</li>
+              <li><strong>只有对接明确规定字节大小或正负范围的场景</strong>（二进制文件、网络协议、数据库字段），才选用定长的 <code>int8</code>–<code>int64</code> 或 <code>uint8</code>–<code>uint64</code>。</li>
+              <li><strong>写通用库函数、想兼容任意整数类型时</strong>，用 Go 1.18+ 的<strong>泛型</strong>（第 8 章详讲）。以后如果在标准库或老代码里看到同一个功能被拆成收 <code>int64</code> 和收 <code>uint64</code> 的两个版本（例如把整数转字符串的函数），不用奇怪——那是 Go 还没有泛型之前的历史写法。</li>
+            </ol>
+
+            <p>5 个特殊整数名里，部分是定长类型的<strong>别名（可直接混算）</strong>，部分是<strong>独立类型（位宽相同也不能混算）</strong>，工程出场频率也相差很大：</p>
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>特殊名字</th>
+                  <th>对应关系与混用规则</th>
+                  <th>实际开发用得多吗？</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>int</code></td>
+                  <td>随 CPU 定宽（64 位机占 64 位）；<span class="am-status am-status--no">✗ 独立类型</span>，<code>int + int64</code> 编译报错，必须手动强转</td>
+                  <td><strong>天天用（主力）</strong>：95% 以上的数字、计数、循环下标、长度全用它</td>
+                </tr>
+                <tr>
+                  <td><code>byte</code></td>
+                  <td><code>uint8</code> 的<strong>别名</strong>（0–255）；<span class="am-status am-status--ok">✓ 可与 uint8 互换</span>，习惯统一写 <code>byte</code></td>
+                  <td><strong>天天用（高频）</strong>：读文件、HTTP 请求体、JSON 序列化返回的全是 <code>[]byte</code></td>
+                </tr>
+                <tr>
+                  <td><code>rune</code></td>
+                  <td><code>int32</code> 的<strong>别名</strong>（单个字符的 Unicode 码点）；<span class="am-status am-status--ok">✓ 可与 int32 互换</span>，存字符一律写 <code>rune</code></td>
+                  <td><strong>按需用（中频）</strong>：处理中文或 emoji 截断、按字遍历字符串时必用（1 个常见汉字 = 3 个 <code>byte</code> = 1 个 <code>rune</code>）</td>
+                </tr>
+                <tr>
+                  <td><code>uint</code></td>
+                  <td>无符号版 <code>int</code>（仅非负）；<span class="am-status am-status--no">✗ 独立类型</span>，不能与 <code>uint64</code> 直接混算</td>
+                  <td><strong>很少用（低频）</strong>：哪怕非负数也常用 <code>int</code>——既省得和 <code>len()</code> 返回的 <code>int</code> 互相强转，也防减到 0 以下回绕成天文数字</td>
+                </tr>
+                <tr>
+                  <td><code>uintptr</code></td>
+                  <td>专门用来存内存地址的无符号整数</td>
+                  <td><strong>几乎不用（极低频）</strong>：只有底层 <code>unsafe</code> 或调 C 代码（第 16 章）才碰，日常开发可忽略</td>
+                </tr>
+              </tbody>
+            </table></div>
+            <p><strong>重点记忆：</strong>日常先抓牢 <code>int</code>（普通数字）、<code>byte</code>（文件 / HTTP / JSON 字节数据）、<code>rune</code>（单个字符 / 汉字）这三个。</p>
+
+            <details class="am-fold am-fold--note">
+              <summary><span class="am-fold-tag">数值速查</span>定长整数取值范围表与整数运算符要点</summary>
+              <div class="am-fold-body">
+                <div class="am-table-wrap"><table>
+                  <thead>
+                    <tr><th>类型</th><th>取值范围</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td><code>int8</code></td><td><code>-128</code> 到 <code>127</code></td></tr>
+                    <tr><td><code>int16</code></td><td><code>-32768</code> 到 <code>32767</code></td></tr>
+                    <tr><td><code>int32</code>（<code>rune</code>）</td><td><code>-2147483648</code> 到 <code>2147483647</code></td></tr>
+                    <tr><td><code>int64</code></td><td><code>-9223372036854775808</code> 到 <code>9223372036854775807</code></td></tr>
+                    <tr><td><code>uint8</code>（<code>byte</code>）</td><td><code>0</code> 到 <code>255</code></td></tr>
+                    <tr><td><code>uint16</code></td><td><code>0</code> 到 <code>65535</code></td></tr>
+                    <tr><td><code>uint32</code></td><td><code>0</code> 到 <code>4294967295</code></td></tr>
+                    <tr><td><code>uint64</code></td><td><code>0</code> 到 <code>18446744073709551615</code></td></tr>
+                  </tbody>
+                </table></div>
+                <ul>
+                  <li><strong>整数除法与除零</strong>：两个整数相除结果仍是整数，且<strong>向零截断</strong>（例如 <code>-7 / 2</code> 得 <code>-3</code>；对比 Python 的 <code>/</code> 变浮点 <code>-3.5</code>，<code>//</code> 向下取整得 <code>-4</code>）；整数除以 <code>0</code> 会直接触发运行时 <strong><code>panic</code></strong>（程序崩溃）。</li>
+                  <li><strong>赋值与位运算</strong>：支持 <code>+=</code>、<code>-=</code>、<code>*=</code>、<code>/=</code>、<code>%=</code> 以及位运算 <code>&lt;&lt;</code>、<code>&gt;&gt;</code>、<code>&amp;</code>、<code>|</code>、<code>^</code>（异或）和 Go 特有的 <strong><code>&amp;^</code>（按位清零</strong>：右边二进制哪位是 1，就把左边对应位清成 0），均支持带 <code>=</code> 的复合写法。</li>
+                </ul>
+              </div>
+            </details>
+
+            <h4>2.2 浮点数（<code>float32</code> / <code>float64</code>）：默认用 <code>float64</code>，但别拿它存钱</h4>
+            <p>Go 的浮点数遵循标准 IEEE 754，零值都是 <code>0</code>。<strong>除非必须对接只认 32 位的既有格式，或者性能剖析（profiler）证实内存吃紧，否则一律用 <code>float64</code></strong>（<code>float32</code> 只有 6–7 位有效数字，连 <code>12345678</code> 都会丢精度）。</p>
+            <ul>
+              <li><strong>不能用 <code>%</code> 取模</strong>，其余算术和比较运算符都支持。</li>
+              <li><strong>浮点除零不会 panic</strong>：非零浮点数除以 <code>0</code> 得到 <code>+Inf</code>（正无穷）或 <code>-Inf</code>（负无穷）；<code>0.0</code> 除以 <code>0</code> 得到 <code>NaN</code>（非数字，Not a Number）——与 JS 类似，但和 Go 整数除零直接 panic 相反。</li>
+              <li><strong>不要用 <code>==</code> / <code>!=</code> 直接比较浮点数</strong>：二进制浮点本身是近似值（如 <code>0.1 + 0.2</code> 在二进制里会变成 <code>0.30000000000000004</code>），应比较差值是否小于可接受的误差阈值（epsilon，如 <code>math.Abs(a-b) &lt; 1e-9</code>）。</li>
+            </ul>
+
+            <div class="am-callout am-callout--err">
+              <div class="am-callout-title">工程硬约束：小数怎么选型？绝对不要用浮点数存钱</div>
+              <p>二进制浮点数无法精确表示 <code>0.1</code> 这类十进制小数，实际开发按场景三选一：</p>
+              <ul>
+                <li><strong>普通非金额小数</strong>（耗时、温度、相似度、LLM <code>temperature</code>）：直接用 <code>float64</code>，极微小的尾差不影响业务。</li>
+                <li><strong>固定小数位的金额</strong>（商品价格、支付结算）：把金额放大成最小单位“分”用 <code>int64</code> 存——比如 <code>0.1</code> 元存成 <code>10</code>、<code>19.99</code> 元存成 <code>1999</code>，加减全按整数精确算，展示时再格式化回元（微信支付、支付宝、Stripe 都是这套做法）。</li>
+                <li><strong>小数位不固定的精确计算</strong>（汇率、税率、Token 单价 <code>0.00015</code>）：引入精确十进制库 <code>shopspring/decimal</code>（对标 Python 的 <code>decimal.Decimal</code>，第 10 章会演示）。</li>
+              </ul>
+            </div>
+
+            <h4>2.3 字符串（<code>string</code>）与字符（<code>rune</code>）</h4>
+            <p>Go 的 <code>string</code> 零值是空字符串 <code>""</code>，支持任意 Unicode 字符、用 <code>+</code> 拼接、用 <code>==</code> / <code>!=</code> / <code>&lt;</code> / <code>&gt;</code> 按字典序比较。和 Python / JS 一样，<strong>Go 字符串是不可变的（immutable）</strong>：你可以让变量重新指向一个新字符串，但不能原地修改已有字符串里的字符。（关于 <code>string</code> 底层的 UTF-8 字节结构、为什么 <code>len("中文")</code> 是 <code>6</code> 而不是 <code>2</code>，会在第 3 章专门拆解。）</p>
+            <p>表达单个字符时用 <code>rune</code> 而不用 <code>int32</code>——尽管在编译器眼里它俩完全等价，但类型名承担了说明代码意图的职责：</p>
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">用 rune 而不是 int32 表达字符意图</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">var myFirstInitial rune = 'J'  // ✓ 推荐：一眼看出存的是字符
+var myLastInitial int32 = 'B'  // ✗ 合法但别这样写：看不出为什么拿 int32 装字符</code></pre>
+            </figure>
+
+            <details class="am-fold am-fold--note">
+              <summary><span class="am-fold-tag">边缘类型</span>复数类型（<code>complex64</code> / <code>complex128</code>）：为什么 Go 有它，但你可能永远用不到</summary>
+              <div class="am-fold-body">
+                <p>Go 原生内置了 <code>complex64</code>（由两个 <code>float32</code> 组成）和 <code>complex128</code>（由两个 <code>float64</code> 组成，默认类型），零值实部虚部均为 <code>0</code>。用内置函数 <code>complex(re, im)</code> 构造，<code>real(x)</code> / <code>imag(x)</code> 取实部虚部，<code>math/cmplx</code> 提供绝对值等运算。</p>
+                <p>原因其实挺随性：Go 的创始人之一 Ken Thompson 当年觉得加上复数挺有意思。但由于 Go 缺少矩阵等原生科学计算生态，做数值计算依然优先选 Python 等语言，日常后端与 Agent 开发直接略过即可。</p>
+              </div>
+            </details>
+          </div></div>
+        </section>
+
+        <!-- ==================== 3. 字面量与“无类型（Untyped）”机制 ==================== -->
+        <section class="lesson-section" id="sec-literals">
+          <h3>3. 字面量与“无类型（Untyped）”机制</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>3.1 四类常用字面量写法与 Python / TS 引号避坑</h4>
+            <p>字面量（literal）是直接写在源码里的数字、字符或字符串值：</p>
+            <ul>
+              <li><strong>整数字面量</strong>：默认十进制，进制前缀支持二进制 <code>0b</code>、八进制 <code>0o</code>、十六进制 <code>0x</code>（大小写字母皆可）。允许在数字中间插下划线 <code>_</code> 方便人眼数位（编译器直接忽略），如 <code>1_000_000</code>、十六进制每字节（2 位）分段 <code>0x_FF_00</code>（下划线不能放首尾，也不能连续两个 <code>__</code>）。<strong>避坑：不要用前导 <code>0</code> 表示八进制</strong>——Go 里 <code>010</code> 会被当成八进制的 <code>8</code> 而不是 <code>10</code>，写文件权限位一律用带前缀的 <code>0o755</code> / <code>0o777</code>。</li>
+              <li><strong>浮点字面量</strong>：带小数点，或用科学计数法 <code>e</code> 表示“× 10 的几次方”（如 <code>1e-9</code> 即 <code>0.000000001</code>、<code>6.03e23</code> 即 6.03 × 10²³），同样支持下划线分隔。</li>
+              <li><strong>字符（<code>rune</code>）字面量</strong>：用<strong>单引号</strong>括起来，表示单个字符（一个 Unicode 码点，如 <code>'a'</code>、<code>'中'</code>、<code>'\n'</code>、<code>'\''</code>、<code>'\\'</code>）。</li>
+              <li><strong>字符串字面量</strong>：分两种——
+                <ul>
+                  <li><strong>双引号解释型字符串（<code>"..."</code>）</strong>：会解析转义符，所以换行要写 <code>\n</code>、双引号写 <code>\"</code>、反斜杠本身写 <code>\\</code>（直接按回车换行或写裸 <code>"</code> 都会报错）；<strong>单引号直接写 <code>"it's"</code> 即可，写成 <code>"it\'s"</code> 反而编译报错</strong>（<code>\'</code> 只允许用在单引号字符 <code>'\''</code> 里）。</li>
+                  <li><strong>反引号原始字符串（<code>`...`</code>）</strong>：所见即所得，<strong>完全不解析任何转义符</strong>，可以直接跨多行、放双引号和反斜杠，唯一不能包含的是反引号本身。</li>
+                </ul>
+              </li>
+            </ul>
+
+            <div class="am-callout am-callout--warn">
+              <div class="am-callout-title">Python / TypeScript 工程师最容易手滑的两个引号坑</div>
+              <ol>
+                <li><strong>单引号不是字符串</strong>：写惯了 Python / TS，顺手写 <code>'hello'</code> 在 Go 里直接编译报错——单引号只能装一个字符（<code>rune</code>），字符串必须用双引号 <code>"hello"</code> 或反引号。</li>
+                <li><strong>反引号不做变量插值</strong>：Go 的反引号 <code>`...`</code> 对应的是 Python 的原始多行字符串 <code>r"""..."""</code>，<strong>不是 JS 的模板字符串</strong>，里面写 <code>${name}</code> 只会被当成普通字符原样输出（Go 格式化靠 <code>fmt.Sprintf</code>）。</li>
+              </ol>
+            </div>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">解释型字符串 vs 原始字符串（多行 + 双引号）</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">// 解释型字符串：换行和双引号都必须转义
+s1 := "Greetings and\n\"Salutations\""
+
+// 原始字符串：原样保留换行、双引号和反斜杠（写正则、SQL、JSON 模板很顺手）
+s2 := `Greetings and
+"Salutations"`</code></pre>
+            </figure>
+
+            <details class="am-fold am-fold--note">
+              <summary><span class="am-fold-tag">字面量补注</span>冷门字面量：<code>rune</code> 数字转义、十六进制浮点与虚数</summary>
+              <div class="am-fold-body">
+                <ul>
+                  <li><strong><code>rune</code> 的数值转义写法</strong>：同一个字符 <code>'a'</code> 还可以写成 8 位八进制 <code>'\141'</code>、8 位十六进制 <code>'\x61'</code>、16 位 Unicode <code>'\u0061'</code> 或 32 位 Unicode <code>'\U00000061'</code>。日常直接写字符本身即可。</li>
+                  <li><strong>十六进制浮点</strong>：用 <code>0x</code> 开头加 <code>p</code> 表示 2 的幂次（如 <code>0x12.34p5</code> 等于十进制 <code>582.5</code>），仅在极少数底层数值场景出现。</li>
+                  <li><strong>虚数字面量</strong>：在数字后加后缀 <code>i</code>（如 <code>3.1i</code>），对应复数 <code>a + bi</code> 里的虚部 <code>bi</code>（<code>i² = -1</code>），除信号处理、科学计算外日常开发几乎用不到。</li>
+                </ul>
+              </div>
+            </details>
+
+            <h4>3.2 核心本质：Go 的字面量是“无类型（Untyped）”的</h4>
+            <p><strong>Go 的字面量本身没有绑定具体类型（untyped）</strong>——比如源码里的 <code>10</code> 既不是 <code>int</code> 也不是 <code>float64</code>，它只表示一个纯数学值，直到被赋给一个有明确类型的变量、或放进需要推断类型的表达式里，编译器才决定它的具体类型：</p>
+            <ul>
+              <li><strong>上下文指定了兼容类型 → 自动适配</strong>：比如赋给 <code>float64</code>、<code>int64</code> 或 <code>byte</code> 时，字面量直接按目标类型处理，不需要写强转。</li>
+              <li><strong>上下文没指定类型 → 落回默认类型</strong>：比如用短声明 <code>x := 10</code>（不写类型名）时，字面量才落回自己的<strong>默认类型</strong>（见下表）。</li>
+              <li><strong>无类型不等于无约束 → 跨类或越界在编译期直接报错</strong>：不能把字符串字面量赋给数字，不能把带小数部分的 <code>10.5</code> 赋给 <code>int</code>（编译器报 <code>truncated</code>），也不能把超出目标容量范围的值赋给小类型——比如 <code>var b byte = 1000</code>（<code>byte</code> 最大只能存 <code>255</code>）会在<strong>编译期直接报溢出错误</strong>。</li>
+            </ul>
+
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>字面量种类</th>
+                  <th>示例</th>
+                  <th>未指定类型时的默认类型</th>
+                  <th>可直接适配的目标类型</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>整数字面量</strong></td>
+                  <td><code>10</code>、<code>0xFF</code></td>
+                  <td><code>int</code></td>
+                  <td>任意整数类型（<code>int8</code>–<code>uint64</code>、<code>byte</code>、<code>rune</code> 等）、浮点与复数（前提是不溢出）</td>
+                </tr>
+                <tr>
+                  <td><strong>浮点字面量</strong></td>
+                  <td><code>3.14</code>、<code>10.0</code></td>
+                  <td><code>float64</code></td>
+                  <td><code>float32</code> / <code>float64</code> / 复数（若小数部分恰好为 0，如 <code>10.0</code>，也可赋给整数类型）</td>
+                </tr>
+                <tr>
+                  <td><strong>字符字面量</strong></td>
+                  <td><code>'a'</code>、<code>'中'</code></td>
+                  <td><code>rune</code>（<code>int32</code>）</td>
+                  <td>任意能装下该 Unicode 码点的数值类型（<code>byte</code> 装 <code>'a'</code>=97 合法，装 <code>'中'</code>=20013 编译期溢出）</td>
+                </tr>
+                <tr>
+                  <td><strong>字符串字面量</strong></td>
+                  <td><code>"hi"</code>、<code>`raw`</code></td>
+                  <td><code>string</code></td>
+                  <td><code>string</code>（及基于 <code>string</code> 定义的自定义类型，Ch.7）</td>
+                </tr>
+                <tr>
+                  <td><strong>布尔字面量</strong></td>
+                  <td><code>true</code>、<code>false</code></td>
+                  <td><code>bool</code></td>
+                  <td><code>bool</code>（及基于 <code>bool</code> 定义的自定义类型，Ch.7）</td>
+                </tr>
+              </tbody>
+            </table></div>
+
+            <p>以下示例演示上述三条规则（<code>var</code> 与 <code>:=</code> 的详细语法见第 4 节）：</p>
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">无类型字面量：自动适配、默认类型与编译期边界拦截</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">// 1. 上下文指定了兼容类型：直接适配，无需强转
+var x float64 = 10        // ✓ 10 适配为 float64
+var y float64 = 200.3 * 5 // ✓ 5 适配为 float64，不用写成 5.0
+var b byte = 100          // ✓ 100 在 0–255 内，适配为 byte
+var c byte = 'a'          // ✓ 'a' 码点是 97，byte 装得下
+
+// 2. 上下文未指定类型：落回默认类型
+n := 10                   // n 的类型落回默认 int
+pi := 3.14                // pi 的类型落回默认 float64
+
+// 3. 跨大类、丢小数或超容量：编译期直接拦住
+// var bad1 int = 10.5    // ❌ 编译报错：10.5 (untyped float constant) truncated
+// var bad2 byte = 1000   // ❌ 编译报错：1000 (untyped int constant) overflows byte
+// var bad3 byte = '中'    // ❌ 编译报错：'中' (码点 20013) overflows byte</code></pre>
+            </figure>
+          </div></div>
+        </section>
+
+        <!-- ==================== 4. 变量声明与零值：var 还是 :=？ ==================== -->
+        <section class="lesson-section" id="sec-var-declaration">
+          <h3>4. 变量声明与零值：<code>var</code> 还是 <code>:=</code>？</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>4.1 零值机制（Zero Value）：声明不赋值为什么没有 <code>undefined</code></h4>
+            <p>在 Go 里，<strong>任何声明了但没赋值的变量，都会自动获得该类型的确定零值</strong>：整数和浮点数是 <code>0</code>（<code>byte</code> 和 <code>rune</code> 也是 <code>0</code>），<code>bool</code> 是 <code>false</code>，<code>string</code> 是空字符串 <code>""</code>（切片、map 等引用类型的零值则是 <code>nil</code>）。</p>
+            <p>这样既避免 C / C++ 读到未初始化内存垃圾值，也没有 JS 的 <code>undefined</code>。在 Go 里写 <code>var x int</code> 本身就是一种惯用信号，向读代码的人明确表达“刻意从零值开始”。</p>
+
+            <h4>4.2 所有声明写法速览</h4>
+            <p>Go 提供多种变量声明写法，目的是用不同写法传达不同意图（要零值、走类型推断，还是显式指定非默认类型）：</p>
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">var 的各种形式与函数内短变量声明 :=</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">// 1. 完整 var 写法：显式指定类型并赋值
+var x int = 10
+
+// 2. 省略类型：右侧字面量落回默认类型（这里是 int）
+var x = 10
+
+// 3. 省略赋值：明确初始化为零值（这里是 0）
+var x int
+
+// 4. 同行声明多个变量（同类型 / 全零值 / 不同类型）
+var a, b int = 10, 20
+var c, d int
+var e, f = 10, "hello"
+
+// 5. 声明组（Declaration List）：把多个相关变量归在一组
+var (
+	x    int
+	y        = 20
+	z    int = 30
+	d, e     = 40, "hello"
+	f, g string
+)
+
+// 6. 短变量声明 :=（仅限函数内部使用，等价于带类型推断的 var）
+x := 10
+x, y := 10, "hello"</code></pre>
+            </figure>
+            <p><strong>注意：</strong><code>var x = 10</code> 和 <code>x := 10</code> 只是省略了类型名，并非“无类型”——声明时右侧字面量 <code>10</code> 会立刻落回默认类型 <code>int</code>，<strong>变量 <code>x</code> 的类型随即锁死为 <code>int</code></strong>。</p>
+
+            <h4>4.3 <code>:=</code> 的一个独门特性与一条硬限制</h4>
+            <ul>
+              <li><strong>允许混着给已有变量重新赋值</strong>：只要 <code>:=</code> 左边<strong>至少有一个新变量</strong>，其余名字可以是当前作用域里已经存在的变量（<code>var</code> 做不到这一点）。这个特性在 Go 里几乎每天都会用到，尤其是连续调用多个返回 <code>(val, err)</code> 的函数时反复复用 <code>err</code>。</li>
+              <li><strong>硬限制：<code>:=</code> 只能在函数内部用</strong>。到了包级别（函数外面），写 <code>:=</code> 直接编译报错，必须用 <code>var</code>。</li>
+            </ul>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">:= 只要左边有至少一个新变量，就能同时更新已有变量</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">x := 10
+x, y := 30, "hello" // ✓ 合法：y 是新变量，x 被重新赋值为 30</code></pre>
+            </figure>
+
+            <h4>4.4 实战选型指南：什么时候该用 <code>:=</code>，什么时候偏要写 <code>var</code>？</h4>
+            <p><strong>默认原则：在函数内部，大多数情况直接用 <code>:=</code></strong>。遇到以下四种情况时，改用 <code>var</code> 更清晰或更安全：</p>
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>场景</th>
+                  <th>推荐写法</th>
+                  <th>为什么不要用 <code>:=</code></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>明确要零值</strong></td>
+                  <td><code>var x int</code></td>
+                  <td>一眼传达“我故意要零值”，比 <code>x := 0</code> 更符合 Go 习惯</td>
+                </tr>
+                <tr>
+                  <td><strong>要的类型不是字面量默认类型</strong></td>
+                  <td><code>var x byte = 20</code></td>
+                  <td>虽然 <code>x := byte(20)</code> 也合法，但写成 <code>var x byte = 20</code> 更直白自然</td>
+                </tr>
+                <tr>
+                  <td><strong>混合新旧变量且涉及嵌套作用域</strong></td>
+                  <td>先 <code>var</code> 声明新变量，再用 <code>=</code> 赋值</td>
+                  <td><code>:=</code> 在内层代码块里很容易无意创建同名新变量把外层盖住（变量遮蔽，导致改了内层却没改到外层，第 4 章详讲）</td>
+                </tr>
+                <tr>
+                  <td><strong>包级别声明</strong></td>
+                  <td><code>var (...)</code> 声明组</td>
+                  <td>包级别语法上禁止使用 <code>:=</code></td>
+                </tr>
+              </tbody>
+            </table></div>
+
+            <p>另外两点工程纪律：① <strong>不要滥用同行多变量声明</strong>，只在接收函数多返回值（如 <code>val, err := fn()</code>）或 <code>comma ok</code> 模式（如查 map 时同时拿值和是否存在的 <code>v, ok := m[k]</code>，第 3、5 章详讲）时用；② <strong>尽量不要在函数外面声明可变的包级变量</strong>——全局可变状态会让数据流难以追踪，而且编译器不会检查未使用的包级变量，极易埋下并发与维护隐患。包级变量只应放那些实际上只读的值。</p>
+          </div></div>
+        </section>
+
+        <!-- ==================== 5. 变量间规则：显式转换与无 truthy ==================== -->
+        <section class="lesson-section" id="sec-type-conversion">
+          <h3>5. 变量间规则：零隐式转换与没有 truthy</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>5.1 零隐式类型提升：为什么字面量能混算，变量却必须手动转？</h4>
+            <p>字面量 <code>200.3 * 5</code> 能直接算，是因为字面量本身无类型；但<strong>变量一旦声明，具体类型就彻底锁死</strong>。在 Python / C / Java 里，整数与浮点数变量相加会自动做隐式提升，规则复杂后容易埋下截断或精度 bug。<strong>Go 彻底禁掉了变量之间的自动类型转换</strong>——哪怕是 <code>int</code> 和 <code>float64</code>、<code>int</code> 和 <code>byte</code>，甚至同为 64 位整数的 <code>int</code> 和 <code>int64</code>，混算前都必须显式写 <code>目标类型(变量)</code>：</p>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">不同类型变量运算前必须显式转换（Type Conversion）</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">var x int = 10
+var y float64 = 30.2
+// var bad = x + y                 // ❌ 编译报错：mismatched types int and float64（对比：字面量 10 + 30.2 却合法）
+var sum1 float64 = float64(x) + y  // ✓ 40.2
+var sum2 int = x + int(y)          // ✓ 40（注意：浮点转整数直接砍掉小数，不四舍五入，30.9 也会变 30）
+
+var b byte = 100
+var sum3 int = x + int(b)          // ✓ 110
+var sum4 byte = byte(x) + b        // ✓ 110</code></pre>
+            </figure>
+
+            <h4>5.2 彻底没有 truthy / falsy：任何类型都不能转成 <code>bool</code></h4>
+            <div class="am-callout am-callout--warn">
+              <div class="am-callout-title">别写 <code>if items</code> 或 <code>if count</code>：Go 连 <code>bool(x)</code> 都是非法的</div>
+              <p>写 Python 时习惯写 <code>if items:</code> 或 <code>if s:</code>，写 JS / TS 时习惯写 <code>if (count)</code>。在 Go 里这些全部是<strong>编译错误</strong>——不仅不能隐式把数字、字符串当布尔值用，<strong>连显式写 <code>bool(x)</code> 都不允许</strong>。想判断非零或非空，必须明确写出比较表达式：<code>x != 0</code>、<code>s != ""</code>。</p>
+            </div>
+          </div></div>
+        </section>
+
+        <!-- ==================== 6. 常量 const：编译期字面量的别名 ==================== -->
+        <section class="lesson-section" id="sec-const">
+          <h3>6. 常量 <code>const</code>：编译期字面量的别名</h3>
+          <div class="lesson-body"><div class="am-md">
+            <div class="am-callout am-callout--warn">
+              <div class="am-callout-title">别把 Go 的 <code>const</code> 当成 TypeScript / JavaScript 的 <code>const</code></div>
+              <p>在 JS / TS 里，<code>const</code> 锁的是“变量名不再重新绑定”，既能接运行时算出来的值（<code>const res = compute()</code>），也能 <code>const</code> 一个对象再去改它的属性。但在 Go 里，<strong><code>const</code> 只是给编译期基础字面量起名字</strong>——不仅不能接运行时变量结果，<strong>对 struct（对象）、数组、slice、map 压根不允许使用 <code>const</code>（直接编译报错）</strong>；而能写进 Go <code>const</code> 的都是本身不可变的基础值，所以也不存在“<code>const</code> 之后还能改内部属性”的情况。</p>
+            </div>
+
+            <h4>6.1 什么能放进 <code>const</code>，什么不能？</h4>
+            <p><code>const</code> 既可以写在包级别，也可以写在函数里（相关常量推荐用 <code>const (...)</code> 分组）。能赋给 <code>const</code> 的只有这几类编译期可确定的值：</p>
+            <ul>
+              <li>数值字面量、<code>true</code> / <code>false</code>、字符串字面量、<code>rune</code> 字面量</li>
+              <li>内置函数 <code>complex</code>、<code>real</code>、<code>imag</code>、<code>len</code>（取字符串或数组长度）、<code>cap</code>（取数组容量）在编译期可算出的结果，以及后续第 7 章的 <code>iota</code>（常量自增生成器）</li>
+              <li>由以上内容和运算符组成的表达式（如 <code>const z = 20 * 10</code>）</li>
+            </ul>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">const 不能修改、不能用运行时变量计算，也不能声明 struct / slice / map</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">const x int64 = 10
+const (
+	idKey   = "id"
+	nameKey = "name"
+)
+const z = 20 * 10 // ✓ 编译期直接算出 200
+
+func main() {
+	a := 5
+	b := 10
+	// const c = a + b                 // ❌ 编译报错：a + b (value of type int) is not constant
+	// const s = []int{1, 2, 3}        // ❌ 编译报错：slice / map / struct 根本不能用 const
+	// x = x + 1                       // ❌ 编译报错：cannot assign to x
+	fmt.Println(a + b)
+}</code></pre>
+            </figure>
+
+            <p>Go 不靠 <code>const</code> 或 <code>readonly</code> 防止对象被乱改：函数内部作用域短，变量是否修改一目了然；跨包防篡改靠的是<strong>小写字段名隐藏</strong>（第 10 章）和<strong>传参默认按值拷贝</strong>（第 5 章）——普通结构体传给函数时会自动拷贝一份，函数里改不到调用方的原件。</p>
+
+            <h4>6.2 无类型常量（Untyped）vs 有类型常量（Typed）</h4>
+            <p><code>const</code> 分<strong>无类型</strong>和<strong>有类型</strong>两种，核心区别在于是否锁死类型：</p>
+            <ul>
+              <li><strong>无类型常量（<code>const x = 10</code>）</strong>：等价于给无类型字面量 <code>10</code> 起名字（见第 3.2 节），不占运行时内存，使用时自动适配兼容类型；</li>
+              <li><strong>有类型常量（<code>const typedX int = 10</code>）</strong>和<strong>普通变量（<code>var v = 10</code>）</strong>：声明时即锁死为 <code>int</code>，不能直接赋给 <code>float64</code>。</li>
+            </ul>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">无类型常量 vs var 变量 vs 有类型常量</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">// 1. 无类型常量：继承无类型字面量的灵活性，可赋给任何兼容类型
+const x = 10
+var y int = x      // ✓ 相当于 var y int = 10
+var z float64 = x  // ✓ 相当于 var z float64 = 10
+var d byte = x     // ✓ 相当于 var d byte = 10
+
+// 对比：var 变量声明时立刻锁死成默认类型 int，不能再直接赋给 float64
+var v = 10
+// var badV float64 = v // ❌ 编译报错：cannot use v (variable of type int) as float64
+
+// 2. 有类型常量（中间显式写了 int）：只能直接赋给声明的那个类型
+const typedX int = 10
+var ok int = typedX       // ✓
+// var bad float64 = typedX // ❌ 编译报错：cannot use typedX (constant 10 of type int) as float64</code></pre>
+            </figure>
+            <p><strong>怎么选？</strong>绝大多数时候<strong>优先用无类型常量</strong>（尤其是数学常量、通用阈值），这样调用方拿去跟 <code>int</code>、<code>int64</code>、<code>float64</code> 运算都不用到处强转；只有在需要<strong>刻意限制只能传特定类型</strong>时（例如第 7 章用 <code>iota</code> 定义自定义枚举类型）才用有类型常量。</p>
+          </div></div>
+        </section>
+
+        <!-- ==================== 7. 未使用变量检查与命名习惯 ==================== -->
+        <section class="lesson-section" id="sec-unused-naming">
+          <h3>7. 未使用变量检查与命名习惯</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>7.1 局部变量“声明了不读”直接编译失败</h4>
+            <p>在 Python / TS 里，定义了一个没用到的变量顶多是 linter 给个黄线警告；但在 Go 里，<strong>函数内任何声明了却从未被读取的局部变量，都是直接导致编译失败的硬错误</strong>。这样做能强制保持代码干净，防止团队多人迭代后留下一堆死变量。</p>
+            <p>编译器检查的<strong>三条边界</strong>：</p>
+            <ol>
+              <li><strong>不检查“写了没读”的多余赋值（Dead Store）</strong>：只要这个变量被读过至少一次，编译器和 <code>go vet</code> 就放行，哪怕之前或之后的赋值压根没被读过（需要 <code>golangci-lint</code> / <code>ineffassign</code> 等第三方工具才能抓出来）。</li>
+              <li><strong>包级变量不受限制</strong>：函数外面声明了没读过的变量不会编译报错（这也是少写包级变量的又一理由）。</li>
+              <li><strong>未使用的 <code>const</code> 完全允许</strong>：因为常量在编译期计算且不可能有任何副作用，没用到就直接不打进最终二进制文件，零成本。</li>
+            </ol>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">能通过编译，但有两处赋值实际没被读过</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">func main() {
+	x := 10        // 这次赋值从未被读，但因为后面读了 x，编译器不报错
+	x = 20
+	fmt.Println(x) // 唯一一次读取
+	x = 30         // 这次赋值也从未被读，编译器同样放行
+}</code></pre>
+            </figure>
+
+            <h4>7.2 命名规则与 Go 社区习惯</h4>
+            <p>语法上，Go 标识符可以由字母、数字和下划线组成，不能以数字开头，而且“字母和数字”涵盖所有 Unicode 字母与数字（甚至 <code>π := 3</code> 或中文输入法打出的全角字母 <code>ａ := "hello"</code> 都能编译，但千万别这么写——全角 <code>ａ</code> 和普通英文字母 <code>a</code> 长得几乎一样，却会被当成两个完全不同的变量，极其坑人）。</p>
+            <p>Go 社区命名习惯与 Python / TS 的主要差异：</p>
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>命名维度</th>
+                  <th>Go 惯用做法</th>
+                  <th>为什么这样规定</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>多词分隔</strong></td>
+                  <td>驼峰命名（<code>indexCounter</code>、<code>numberTries</code>），<strong>不用 <code>snake_case</code></strong></td>
+                  <td>下划线在 Go 里很少用于普通变量名（单个 <code>_</code> 用来显式丢弃不需要的值，类似 Python 的 <code>_</code>，如 <code>_, err := fn()</code>，第 5 章详讲）</td>
+                </tr>
+                <tr>
+                  <td><strong>常量命名</strong></td>
+                  <td>同样用驼峰（<code>maxRetries</code> / <code>MaxRetries</code>），<strong>不用全大写 <code>MAX_RETRIES</code></strong></td>
+                  <td><strong>核心原因</strong>：Go 用包级标识符的<strong>首字母大小写控制包外可见性</strong>（大写导出、小写私有），全大写会强行把所有常量暴露到包外</td>
+                </tr>
+                <tr>
+                  <td><strong>名字长短</strong></td>
+                  <td><strong>作用域越小，名字越短</strong>（循环用 <code>i</code>/<code>j</code>、<code>k</code>/<code>v</code>；包级才用完整描述名）</td>
+                  <td>短作用域一眼就能看全定义和使用；作者提到一个实用自检——如果你记不住短变量名代表啥，说明这个函数写得太长太复杂了</td>
+                </tr>
+                <tr>
+                  <td><strong>要不要带类型名</strong></td>
+                  <td><strong>不要把类型写进变量名</strong>（如 <code>nameStr</code>）</td>
+                  <td>Go 是强静态类型语言，编译器和 IDE 随时知道变量类型；极短作用域（如几行循环或工具函数）里偶尔会直接用类型首字母（如 <code>i</code> 表示整数、<code>f</code> 表示浮点数）</td>
+                </tr>
+              </tbody>
+            </table></div>
+
+            <div class="am-callout am-callout--ok">
+              <div class="am-callout-title">原书之后的新变化（Go 1.21–1.27）：新增预声明函数 <code>min</code> / <code>max</code> / <code>clear</code></div>
+              <p>原书第 2 版基于 Go 1.20，本章的基础类型与声明规则在 <strong>Go 1.27.5</strong> 中保持不变。但从 <strong>Go 1.21</strong> 起，语言新增了三个预声明内置函数 <code>min</code>、<code>max</code>（支持整数、浮点数、字符串及无类型常量，如 <code>min(10, 20)</code>）和 <code>clear</code>（清空 slice / map）。它们不是关键字（语法上仍允许声明同名变量），所以<strong>避免拿 <code>min</code>、<code>max</code>、<code>clear</code> 当局部变量名</strong>——一旦写了 <code>min := 0</code>，本函数里就不能再调内置 <code>min(...)</code>。</p>
+            </div>
+          </div></div>
+        </section>
+
+        <!-- ==================== 8. 课后练习与本章总结 ==================== -->
+        <section class="lesson-section" id="sec-exercises">
+          <h3>8. 课后练习（含参考解答）与本章总结</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>8.1 原书课后练习（点击展开参考解答）</h4>
+
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">练习 1</span>整数变量转浮点变量（体验显式类型转换）</summary>
+              <div class="am-fold-body">
+                <p><strong>题目要求：</strong>声明一个值为 <code>20</code> 的整数变量 <code>i</code>，把它赋给一个名为 <code>f</code> 的浮点变量，并打印 <code>i</code> 和 <code>f</code>。</p>
+                <p><strong>参考解答：</strong>因为 Go 不做隐式类型提升，直接写 <code>var f float64 = i</code> 会编译报错，必须用 <code>float64(i)</code> 显式转换：</p>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">练习 1 参考代码</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func main() {
+	i := 20
+	f := float64(i)
+	fmt.Println(i, f) // 输出：20 20
+}</code></pre>
+                </figure>
+              </div>
+            </details>
+
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">练习 2</span>声明一个能同时赋给整数和浮点变量的常量（体验无类型常量）</summary>
+              <div class="am-fold-body">
+                <p><strong>题目要求：</strong>声明一个名为 <code>value</code> 的常量，让它能同时赋给整数变量 <code>i</code> 和浮点变量 <code>f</code>，并打印 <code>i</code> 和 <code>f</code>。</p>
+                <p><strong>参考解答：</strong>关键在于把 <code>value</code> 声明成<strong>无类型整数常量</strong>（不写类型），这样它既能按 <code>int</code> 赋值，也能按 <code>float64</code> 赋值：</p>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">练习 2 参考代码</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func main() {
+	const value = 20
+	var i int = value     // 也可以直接写 i := value（默认推导为 int）
+	var f float64 = value
+	fmt.Println(i, f) // 输出：20 20
+}</code></pre>
+                </figure>
+                <p><em>思考一下：</em>如果把 <code>const value = 20</code> 改成 <code>const value = 20.5</code> 行不行？不行，因为带小数部分的浮点常量不能赋给 <code>int</code>；改成 <code>const value int = 20</code> 也不行，因为有类型常量不能直接赋给 <code>float64</code>。</p>
+              </div>
+            </details>
+
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">练习 3</span>将 <code>byte</code>、<code>int32</code>、<code>uint64</code> 设为最大值再加 1（观察整数溢出回绕）</summary>
+              <div class="am-fold-body">
+                <p><strong>题目要求：</strong>声明三个变量：<code>b</code>（<code>byte</code>）、<code>smallI</code>（<code>int32</code>）、<code>bigI</code>（<code>uint64</code>），把它们分别赋为各自类型的最大合法值，再各自加 1 后打印输出。</p>
+                <p><strong>参考解答：</strong>标准库 <code>math</code> 包已经内置了各整数类型的最大值常量，比手抄一长串数字更安全清晰：</p>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">练习 3 参考代码（已在 Go 1.27.5 实测）</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"math"
+)
+
+func main() {
+	var b byte = math.MaxUint8      // 255
+	var smallI int32 = math.MaxInt32 // 2147483647
+	var bigI uint64 = math.MaxUint64 // 18446744073709551615
+
+	b += 1
+	smallI += 1
+	bigI += 1
+
+	fmt.Println(b, smallI, bigI)
+	// 输出：0 -2147483648 0
+}</code></pre>
+                </figure>
+                <p><strong>原理解析（对比 Python 的核心差异）：</strong>Python 的 <code>int</code> 支持任意精度，永远不会溢出；但 Go 的整数是固定位宽的，<strong>运行时加减溢出不会 panic 也不会报错，而是静默回绕（wrap around）</strong>——就像汽车里程表跑到 <code>999999</code> 再加 1 直接翻回 <code>000000</code>：无符号数 <code>byte</code> / <code>uint64</code> 超过上限直接回到 <code>0</code>，有符号数 <code>int32</code> 超过正数上限按二进制补码直接翻成最小负数 <code>-2147483648</code>。注意区分：如果是<strong>编译期字面量</strong>直接超范围（如 <code>var b byte = 256</code>），编译器会直接拦住报错；但运行时的变量加法溢出不会拦，涉及计数器或资金计算时要自己留心。</p>
+              </div>
+            </details>
+
+            <h4>8.2 写给 Python / TS 工程师：这一章真正新鲜的 5 件事</h4>
+            <p>第 2 章真正需要扭转 Python / TS 肌肉记忆的 5 件事：</p>
+            <ol>
+              <li><strong>基础值类型没有 <code>null</code> / <code>undefined</code></strong>：本章的预声明基础类型（<code>bool</code>、数字、<code>rune</code>、<code>string</code>）永远有确定零值（<code>false</code> / <code>0</code> / <code>""</code>）；切片、map、struct 等复合类型在 Ch.3 展开。</li>
+              <li><strong>单引号不是字符串，反引号不做插值</strong>：单引号 <code>'a'</code> 只能写单个字符（<code>rune</code>），字符串必须用双引号 <code>"..."</code> 或不转义、不插值的反引号 <code>`...`</code>。</li>
+              <li><strong>字面量无类型极灵活，变量定型后零隐式转换</strong>：无类型字面量（如 <code>10</code>）和无类型常量（<code>const x = 10</code>）能自动适配兼容类型；但一旦装进变量就锁死类型，<code>int</code> 和 <code>int64</code>、<code>int</code> 和 <code>float64</code> 都必须手动强转，且彻底没有 truthy 判断。</li>
+              <li><strong>Go 的 <code>const</code> 只管编译期字面量，不是 JS 的不可变绑定</strong>：运行时算出来的值不能给 <code>const</code>，切片、map、struct 也没有 <code>const</code> 不可变版本。函数内声明变量默认用 <code>:=</code>，但表达“我要零值”或“指定非默认类型”时刻意写 <code>var</code>。</li>
+              <li><strong>局部变量不读直接编不过，常量别写全大写</strong>：未读局部变量是编译错误（但多余赋值、未读包级变量和未读常量不报错）；命名一律驼峰、作用域越小越短，且因为首字母大小写决定包外可见性，Go 常量不写 <code>ALL_CAPS</code>。</li>
+            </ol>
+          </div></div>
+        </section>
+
+        <nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">
+          <a href="ch01-setting-up-go-environment.html">← 上一章：Ch.1 搭建 Go 开发环境与常用工具</a>
+          <a href="#ch02-types">回到本页顶部 ↑</a>
+          <a href="ch03-composite-types.html">下一章：Ch.3 复合类型：数组、切片、字符串、Map 与结构体 →</a>
+        </nav>
+      </article>
+
+      <footer class="footer">
+        <p>《Learning Go (2nd Ed.)》逐章精读笔记 · Chapter 2（Predeclared Types and Declarations）</p>
+      </footer>
+    </div>
+  </main>
+</div>
+
+<dialog id="diagram-view" aria-labelledby="diagram-title">
+  <div class="dialog-bar">
+    <span id="diagram-title">图示</span>
+    <div>
+      <button id="diagram-size" type="button">原始尺寸</button>
+      <button id="diagram-close" type="button">关闭</button>
+    </div>
+  </div>
+  <div class="diagram-canvas" id="diagram-canvas"></div>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,973 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ch.3 复合类型：数组、切片、字符串、Map 与结构体 · Learning Go (2nd Ed.) · Study Notes</title>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
+<script src="../assets/tutorial.js" defer></script>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" href="../index.html">Learning Go (2nd Ed.)<small>逐章精读 · Go 1.27 校准</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找章节</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找本系列章节" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="章节目录">
+          <a class="chapter-link chapter-home" href="../index.html">← 返回笔记总书架</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+
+  <main class="content">
+    <div class="reading">
+      <p class="reading-rule"><a href="../index.html">← 笔记总书架</a> · 参考书目：<em>Learning Go: An Idiomatic Approach to Real-World Go Programming, 2nd Edition</em>（Jon Bodner）· Chapter 3（pp. 37–66）· 校准版本：Go 1.27.5</p>
+
+      <article class="chapter" id="ch03-composite">
+        <header class="chapter-header">
+          <span class="kind">LEARNING GO (2ND ED.) · CHAPTER 3</span>
+          <h2>第 3 章：复合类型（数组、切片、字符串、Map 与结构体）</h2>
+        </header>
+
+        <div class="am-md">
+          <p><strong>本章重点：</strong>拆解 Go 四种核心复合类型（<code>[N]T</code> 数组、<code>[]T</code> 切片、<code>map[K]V</code> 映射、<code>struct</code> 结构体）以及 <code>string</code> 的底层 UTF-8 字节模型。和 Python / TypeScript 相比，最容易踩坑的 5 处差异：</p>
+          <div class="am-table-wrap"><table>
+            <thead>
+              <tr>
+                <th>对比项</th>
+                <th>Python / TypeScript 常见做法</th>
+                <th>Go 的做法</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>动态列表与切片</strong></td>
+                <td>Python <code>list[1:3]</code>、JS <code>arr.slice(1, 3)</code> 返回新拷贝，改子列表不影响原列表</td>
+                <td>Go 切片 <code>x[1:3]</code> <strong>不拷贝数据，直接共享底层数组</strong>；对子切片 <code>append</code> 甚至可能覆盖父切片后续元素</td>
+              </tr>
+              <tr>
+                <td><strong>数组（Array）</strong></td>
+                <td>Python 用 <code>list</code>、TS 用 <code>Array</code> 统一承载变长序列</td>
+                <td>Go 的<strong>数组长度属于类型本身</strong>（<code>[3]int</code> 和 <code>[4]int</code> 是不同类型），极少直接使用，日常序列一律用<strong>切片（<code>[]T</code>）</strong></td>
+              </tr>
+              <tr>
+                <td><strong>字符串长度与下标</strong></td>
+                <td>Python <code>len("中文") == 2</code>，<code>s[0]</code> 是字符；TS <code>.length</code> 按 UTF-16 码元计（如 <code>"🌞".length == 2</code>）</td>
+                <td>Go 的 <code>string</code> 底层是 <strong>UTF-8 字节序列</strong>：<code>len("Hello 🌞") == 10</code>（字节数），<code>s[i]</code> 是 <code>byte</code>，按字节切片会劈坏中文或 emoji</td>
+              </tr>
+              <tr>
+                <td><strong>Map 查缺省键与 Set</strong></td>
+                <td>Python <code>dict[k]</code> 缺键抛 <code>KeyError</code>，JS 对象返回 <code>undefined</code>；两者都内置 <code>set</code> / <code>Set</code></td>
+                <td>Go Map 缺键返回 <strong>Value 的零值</strong>（不报错），靠 <code>v, ok := m[k]</code> 的第二个布尔值判存在；往 <code>nil</code>（空）Map 写直接 <code>panic</code>（运行时崩溃）；<strong>没有内置 Set</strong>，用 <code>map[T]bool</code> 模拟</td>
+              </tr>
+              <tr>
+                <td><strong>业务对象建模</strong></td>
+                <td>Python 用 <code>class</code> / <code>dataclass</code>，TS 用 <code>class</code> / <code>interface</code>，支持继承与 <code>__eq__</code> 重载</td>
+                <td>Go <strong>没有 <code>class</code> 和继承</strong>，用 <code>struct</code> 定义固定字段结构；纯可比较字段的 <code>struct</code> 直接支持 <code>==</code>，但不支持自定义 <code>==</code> / <code>+</code> 行为（无运算符重载）</td>
+              </tr>
+            </tbody>
+          </table></div>
+        </div>
+
+        <!-- ==================== 1. 复合类型全景与选型速查 ==================== -->
+        <section class="lesson-section" id="sec-overview">
+          <h3>1. 复合类型全景与选型速查</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>1.1 先认清本章首次正式登场的 <code>nil</code></h4>
+            <p>第 2 章的基础类型（数字、布尔、字符串）永远有确定的零值，用不到“空值”。从本章的切片和 Map 开始，<strong><code>nil</code></strong> 会高频出现——它就是 Go 表示<strong>“空 / 没有值”</strong>的预声明标识符，概念上最接近 Python 的 <code>None</code> 和 TypeScript 的 <code>null</code>，但有三条和 Python / TS 不同的硬规则：</p>
+            <ul>
+              <li><strong>只有 6 种类型能是 <code>nil</code></strong>：<strong>切片（<code>[]T</code>）、Map（<code>map[K]V</code>）、指针（<code>*T</code>）、函数（<code>func</code>）、接口（<code>interface</code>）、通道（<code>chan</code>）</strong>；数字、布尔、字符串、数组、<code>struct</code> 永远不能为 <code>nil</code>（写 <code>var n int = nil</code> 直接编译报错）。</li>
+              <li><strong><code>nil</code> 本身没有固定类型</strong>：不像 Python 可以单独写 <code>x = None</code>，Go 里写 <code>x := nil</code> 会编译报错（编译器不知道它是哪种类型的空值），必须放在有明确类型的地方使用（如 <code>var s []int</code> 默认就是 <code>nil</code>，或写 <code>s == nil</code>）。</li>
+              <li><strong>不同类型的 <code>nil</code> 脾气不同</strong>：例如 <code>nil</code> 切片可以安全 <code>append</code>，但往 <code>nil</code> Map 写数据会立刻 <code>panic</code>（运行时崩溃，类似未捕获异常）。</li>
+            </ul>
+
+            <h4>1.2 本章 5 种数据结构全景对比</h4>
+            <p>把本章涉及的 5 种数据结构放进同一张表，明确<strong>零值是不是 <code>nil</code></strong>、<strong>能不能用 <code>==</code> 比较</strong>以及<strong>日常出场频率</strong>：</p>
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>类型与写法</th>
+                  <th>零值</th>
+                  <th>能直接用 <code>==</code> 比较？</th>
+                  <th>日常使用频率</th>
+                  <th>何时选用</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>切片</strong> <code>[]T</code></td>
+                  <td><code>nil</code>（可直接 <code>len</code> / <code>append</code>）</td>
+                  <td><span class="am-status am-status--no">✗ 仅能跟 <code>nil</code> 比</span><br>比内容用 <code>slices.Equal</code></td>
+                  <td><strong>天天用（主力）</strong></td>
+                  <td>绝大多数有序列表、集合、缓冲区（<code>[]byte</code>）</td>
+                </tr>
+                <tr>
+                  <td><strong>映射</strong> <code>map[K]V</code></td>
+                  <td><code>nil</code>（可读，<strong>写入会 <code>panic</code></strong>）</td>
+                  <td><span class="am-status am-status--no">✗ 仅能跟 <code>nil</code> 比</span><br>比内容用 <code>maps.Equal</code></td>
+                  <td><strong>天天用（主力）</strong></td>
+                  <td>按键快速查值、计数器、用 <code>map[T]bool</code> 模拟 Set</td>
+                </tr>
+                <tr>
+                  <td><strong>结构体</strong> <code>struct { ... }</code></td>
+                  <td>所有字段取各自零值（<strong>绝不为 <code>nil</code></strong>）</td>
+                  <td><strong>看字段</strong>：全为可比较字段则 <span class="am-status am-status--ok">✓</span>，含 slice / map 则 <span class="am-status am-status--no">✗</span></td>
+                  <td><strong>天天用（主力）</strong></td>
+                  <td>跨函数传递结构化业务数据、JSON / DB 模型</td>
+                </tr>
+                <tr>
+                  <td><strong>字符串</strong> <code>string</code></td>
+                  <td><code>""</code>（空字符串）</td>
+                  <td><span class="am-status am-status--ok">✓ 按字节字典序</span></td>
+                  <td><strong>天天用（主力）</strong></td>
+                  <td>不可变文本（底层为 UTF-8 字节序列）</td>
+                </tr>
+                <tr>
+                  <td><strong>数组</strong> <code>[N]T</code></td>
+                  <td>长度固定为 <code>N</code>，元素全为零值</td>
+                  <td><strong>看元素</strong>：元素可比较且长度类型相同则 <span class="am-status am-status--ok">✓</span></td>
+                  <td><strong>极少直接用</strong></td>
+                  <td>仅在编译期确知固定长度时用（如 SHA-256 <code>[32]byte</code>）</td>
+                </tr>
+              </tbody>
+            </table></div>
+            <p><strong>重点记忆：</strong>日常写业务 99% 在用<strong>切片 + Map + Struct</strong>。提前记住两条底线：<code>slice</code> 和 <code>map</code> 的零值都是 <code>nil</code> 且不能用 <code>==</code> 互相比较（所以它们也<strong>不能当 Map 的 Key</strong>）；<code>struct</code> 和数组是值类型，零值永远不是 <code>nil</code>。</p>
+          </div></div>
+        </section>
+
+        <!-- ==================== 2. 数组（Array） ==================== -->
+        <section class="lesson-section" id="sec-arrays">
+          <h3>2. 数组（Array）：为什么很少直接用</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>2.1 核心原因：长度是数组类型的一部分</h4>
+            <p>在 Go 里，<strong>数组长度直接焊死在类型名里</strong>——<code>[3]int</code> 和 <code>[4]int</code> 在编译器眼里是两种毫不相干的类型。这直接带来三条硬限制：</p>
+            <ul>
+              <li><strong>不能用运行时变量决定长度</strong>：因为类型必须在编译期确定，写 <code>var a [n]int</code>（<code>n</code> 是变量）直接编译报错。</li>
+              <li><strong>不同长度的数组不能互相赋值，也不能类型转换</strong>：无法把 <code>[3]int</code> 转成 <code>[4]int</code>，也不能把它们赋给同一个变量。</li>
+              <li><strong>没法写接收任意长度数组的函数</strong>：参数写成 <code>func sum(a [3]int)</code> 就只能传长度刚好为 3 的数组。</li>
+            </ul>
+            <p>因此<strong>日常不要直接用数组</strong>，除非编译期就明确固定死长度（例如标准库加密算法返回固定 32 字节的校验和 <code>[32]byte</code>）。Go 保留数组最主要的理由，是<strong>作为切片（Slice）底层的连续内存容器</strong>。</p>
+
+            <h4>2.2 数组语法速览</h4>
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">数组声明、稀疏初始化、比较与越界规则</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">// 1. 声明零值数组：3 个元素全部初始化为 0
+var a [3]int
+
+// 2. 数组字面量 &amp; 用 [...] 让编译器自动数长度
+var b = [3]int{10, 20, 30}
+var c = [...]int{10, 20, 30} // 类型等价于 [3]int
+fmt.Println(b == c)          // true（同类型数组可直接用 == / != 按元素比较）
+
+// 3. 稀疏数组：只写非零下标，其余自动补 0
+var sparse = [12]int{1, 5: 4, 6, 10: 100, 15}
+// 值：[1 0 0 0 0 4 6 0 0 0 100 15]（6 自动紧跟下标 5 落在下标 6，15 落在下标 11）
+
+// 4. 模拟二维数组（Go 只有一维数组，不像 Fortran/Julia 有原生矩阵）
+var matrix [2][3]int // 长度为 2 的数组，每个元素都是 [3]int
+
+// 5. 下标读写与长度
+a[0] = 10
+fmt.Println(a[2], len(a)) // 0 3
+
+// 6. 越界或负下标：不允许像 Python 用 a[-1] 取倒数第一个
+// _ = a[3]  // ❌ 常量越界：编译期直接报错
+// i := 3
+// _ = a[i]  // ❌ 变量越界：编译通过，运行时直接 panic 崩溃</code></pre>
+            </figure>
+          </div></div>
+        </section>
+
+        <!-- ==================== 3. 切片（Slice） ==================== -->
+        <section class="lesson-section" id="sec-slices">
+          <h3>3. 切片（Slice）：扩容、共享内存与拷贝</h3>
+          <div class="lesson-body"><div class="am-md">
+            <p>切片是 Go 真正日常使用的动态序列。它把<strong>长度从类型里剥离了出去</strong>（<code>[]int</code> 可以装 0 个、3 个或 10 万个元素），因此可以按需增长，也能写一个函数处理任意长度的 <code>[]int</code>。</p>
+
+            <h4>3.1 声明方式、零值 <code>nil</code>、比较与选型</h4>
+            <p>写法上和数组只差括号里有没有数字或 <code>...</code>：<strong>写 <code>[...]int</code> 是数组，空括号 <code>[]int</code> 才是切片</strong>。切片同样支持稀疏初始化（<code>[]int{1, 5: 4, 6}</code>）和嵌套二维切片（<code>[][]int</code>），下标从 0 开始且禁止越界和负下标。</p>
+            <ul>
+              <li><strong>零值是 <code>nil</code></strong>：写 <code>var x []int</code> 时，<code>x</code> 的值是 <code>nil</code>（和无类型字面量一样，<code>nil</code> 本身没有固定类型，可赋给切片、map、指针、函数、接口、通道）。对 <code>nil</code> 切片调用 <code>len(x)</code> 返回 <code>0</code>，且可以安全 <code>append</code>。</li>
+              <li><strong>不能用 <code>==</code> 比较两个切片</strong>：<code>x == y</code> 直接编译报错，切片唯一能用 <code>==</code> / <code>!=</code> 比较的对象是 <code>nil</code>（如 <code>x == nil</code>）。</li>
+              <li><strong>比较切片内容用标准库 <code>slices.Equal</code></strong>（Go 1.21+）：要求元素类型可比较；若元素不可比较，改用 <code>slices.EqualFunc</code> 传入自定义比较函数。<strong>不要再在新代码里用老旧的 <code>reflect.DeepEqual</code></strong>（它靠运行时反射逐字段检查，性能慢且缺少编译期类型校验，反射详见 Ch.16）。</li>
+            </ul>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">切片比较：slices.Equal（Go 1.21+）</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">import "slices"
+
+x := []int{1, 2, 3, 4, 5}
+y := []int{1, 2, 3, 4, 5}
+z := []int{1, 2, 3, 4, 5, 6}
+s := []string{"a", "b", "c"}
+
+fmt.Println(slices.Equal(x, y)) // true
+fmt.Println(slices.Equal(x, z)) // false
+// fmt.Println(slices.Equal(x, s)) // ❌ 编译报错：元素类型不同，编译期直接拦截</code></pre>
+            </figure>
+
+            <p>除了字面量和 <code>var</code>，还可以用内置函数 <strong><code>make([]T, len)</code></strong> 或 <strong><code>make([]T, len, cap)</code></strong> 预分配长度和容量。注意两个硬坑：</p>
+            <ol>
+              <li><strong>容量绝不能小于长度</strong>：常量写法（如 <code>make([]int, 5, 2)</code>）编译报错，变量写法运行时 <code>panic</code>。</li>
+              <li><strong><code>make([]int, 5)</code> 创建的是“已有 5 个 <code>0</code>”的切片</strong>：直接往后 <code>append(x, 10)</code> 会把 <code>10</code> 追加到第 6 个位置，结果是 <code>[0 0 0 0 0 10]</code>（<code>len=6, cap=10</code>），而不是 <code>[10]</code>！想预留空间再用 <code>append</code>，必须写 <strong><code>make([]int, 0, 5)</code></strong>（长度为 0、容量为 5，不能直接下标访问，但可以无扩容 <code>append</code> 5 次）。</li>
+            </ol>
+
+            <p><strong>实战选型：5 种切片声明写法什么时候用哪种？</strong></p>
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>写法</th>
+                  <th><code>len</code> / <code>cap</code> / <code>== nil</code></th>
+                  <th>适用场景与工程建议</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>var data []int</code></td>
+                  <td><code>0</code> / <code>0</code> / <code>true</code></td>
+                  <td><strong>默认首选（空起点）</strong>：不确定会不会放数据时用，零分配、最简洁</td>
+                </tr>
+                <tr>
+                  <td><code>data := []int{}</code></td>
+                  <td><code>0</code> / <code>0</code> / <code>false</code></td>
+                  <td><strong>仅在需要区分 JSON <code>[]</code> 与 <code>null</code> 时用</strong>（见下方 Go 1.27 说明），日常别当默认写法</td>
+                </tr>
+                <tr>
+                  <td><code>data := []int{2, 4, 6}</code></td>
+                  <td><code>3</code> / <code>3</code> / <code>false</code></td>
+                  <td>写代码时已知固定初始值</td>
+                </tr>
+                <tr>
+                  <td><code>make([]int, 0, n)</code></td>
+                  <td><code>0</code> / <code>n</code> / <code>false</code></td>
+                  <td><strong>已知大致数量 + 用 <code>append</code> 填充（推荐）</strong>：少扩容，就算实际数量比 <code>n</code> 少也不会多出尾巴 <code>0</code>，比 <code>n</code> 多也不会 <code>panic</code></td>
+                </tr>
+                <tr>
+                  <td><code>make([]int, n)</code></td>
+                  <td><code>n</code> / <code>n</code> / <code>false</code></td>
+                  <td>① 当 I/O 读写缓冲区（Ch.13）；② <strong>百分之百确定精确长度</strong>且全程用 <code>dst[i] = ...</code> 下标赋值（长度算错会多出零值或越界 <code>panic</code>）</td>
+                </tr>
+              </tbody>
+            </table></div>
+
+            <div class="am-callout am-callout--ok">
+              <div class="am-callout-title">原书之后的新变化（Go 1.27）：<code>nil</code> 切片转 JSON 不再非写 <code>[]int{}</code> 不可</div>
+              <p>原书指出 <code>[]int{}</code> 唯一有用的场景是 JSON 序列化——因为在经典 <code>encoding/json</code> 里，<code>var s []int</code>（<code>nil</code> 切片）会编成 JSON <code>null</code>，只有 <code>[]int{}</code> 才会编成 <code>[]</code>。而在 Go 1.27 正式进入标准库的 <strong><code>encoding/json/v2</code></strong> 中，<strong><code>nil</code> 切片默认直接编成 <code>[]</code>，<code>nil</code> Map 默认直接编成 <code>{}</code></strong>（需要输出 <code>null</code> 时反而要显式开选项）。维护老项目用 v1 时仍需留意区别，新项目切到 <code>encoding/json/v2</code> 后几乎不用再刻意写 <code>[]int{}</code>。</p>
+            </div>
+
+            <h4>3.2 <code>len</code>、<code>cap</code>、<code>append</code> 扩容与 <code>clear</code></h4>
+            <p>切片的每个元素存放在<strong>连续内存</strong>里：<code>len(s)</code> 是当前已装入的元素个数，<code>cap(s)</code> 是底层数组预留的总格数（<code>cap &gt;= len</code>）。</p>
+            <ul>
+              <li><strong>为什么 <code>len</code> 是内置函数</strong>：它同时支持数组、切片、字符串、map 和 channel，而 Go 不允许用户自定义一个只接受这 5 种类型的函数签名。</li>
+              <li><strong><code>append</code> 为什么必须接返回值</strong>：Go 函数调用全是<strong>按值拷贝</strong>（Ch.5 详讲）。把 <code>x</code> 传给 <code>append(x, 10)</code> 传进去的是“切片头部”（包含底层数组地址、长度、容量三个字段的小结构）的副本，不写 <code>x = append(x, 10)</code> 会直接编译报错。一次可追加多个元素，也可用 <code>...</code> 把另一个切片打散追加（<code>x = append(x, y...)</code>）。</li>
+              <li><strong>扩容规则（Go 1.18+）</strong>：当 <code>len == cap</code> 再 <code>append</code> 时，Go Runtime 会分配一块更大的新底层数组、拷贝旧数据、追加新元素并返回新切片。旧数组交由垃圾回收器回收。容量小于 <code>256</code> 时每次<strong>翻倍</strong>；大于等于 <code>256</code> 时按 <code>(cap + 768) / 4</code> 递增，最终平滑收敛到约 <strong>+25%</strong>（避免大数组翻倍造成巨大内存浪费）。</li>
+              <li><strong><code>clear(s)</code> 清空元素但不改长度（Go 1.21+）</strong>：把切片所有元素重置为零值（例如 <code>[]string{"first", "second", "third"}</code> 变成 <code>["" "" ""]</code>），但 <strong><code>len(s)</code> 保持为 3 不变</strong>——这和 <code>clear(map)</code> 把长度归零截然不同。</li>
+            </ul>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">观察 append 过程中的 len 与 cap 变化（Go 1.27.5 实测）</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">var x []int
+fmt.Println(x, len(x), cap(x)) // [] 0 0
+x = append(x, 10)
+fmt.Println(x, len(x), cap(x)) // [10] 1 1
+x = append(x, 20)
+fmt.Println(x, len(x), cap(x)) // [10 20] 2 2
+x = append(x, 30)
+fmt.Println(x, len(x), cap(x)) // [10 20 30] 3 4  ← 翻倍到 4
+x = append(x, 40)
+fmt.Println(x, len(x), cap(x)) // [10 20 30 40] 4 4
+x = append(x, 50)
+fmt.Println(x, len(x), cap(x)) // [10 20 30 40 50] 5 8  ← 翻倍到 8
+
+// 追加多个元素 &amp; 展开另一个切片
+y := []int{60, 70}
+x = append(x, 55, 58)
+x = append(x, y...)</code></pre>
+            </figure>
+
+            <details class="am-fold am-fold--note">
+              <summary><span class="am-fold-tag">概念补注</span>Go Runtime 编译进二进制的取舍 &amp; <code>cap(array)</code> 冷知识</summary>
+              <div class="am-fold-body">
+                <ul>
+                  <li><strong>Go Runtime 是什么</strong>：负责内存分配、垃圾回收（GC）、并发调度、网络与内置类型（切片、map 等）实现的核心库。和 Python/Java 需要外部解释器或 JVM 不同，Go 会把整个 Runtime 直接编译进每个可执行文件——换来“拷贝单文件即可部署、无版本冲突”，代价是最简单的 Hello World 二进制也有约 2 MB。</li>
+                  <li><strong><code>cap(array)</code></strong>：数组也能传给 <code>cap()</code>，但永远返回和 <code>len(array)</code> 一样的值，实际工程中没必要对数组调 <code>cap</code>。</li>
+                </ul>
+              </div>
+            </details>
+
+            <h4>3.3 子切片共享底层数组（本章最大暗坑）与独立拷贝</h4>
+            <p>切片表达式 <code>x[low:high]</code> 语法上和 Python 一样（左闭右开，省 <code>low</code> 默认 <code>0</code>，省 <code>high</code> 默认 <code>len(x)</code>，<code>x[:]</code> 取全段），但底层行为和 Python <strong>完全相反</strong>：</p>
+            <ul>
+              <li><strong>只改视图，不拷贝数据</strong>：子切片和原切片指向同一块底层数组，改 <code>y[0]</code> 会立刻反映在 <code>x[0]</code> 上。</li>
+              <li><strong>子切片继承原切片的剩余容量</strong>：规则是 <code>cap(subslice) = cap(parent) - low</code>。只要子切片 <code>len &lt; cap</code>，对它 <code>append</code> 就<strong>不会扩容，而是直接往父切片后面的位置覆盖写</strong>！</li>
+            </ul>
+
+            <figure class="am-diagram am-flow">
+              <svg class="lesson-svg" viewBox="0 0 920 396" width="920" height="396" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif" role="img" aria-label="Go 切片共享底层数组与完整切片表达式防覆盖示意图" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/>
+                  </marker>
+                  <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+                  </marker>
+                  <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#16a34a"/>
+                  </marker>
+                </defs>
+
+                <!-- Panel 1: Pitfall -->
+                <rect x="16" y="14" width="888" height="176" rx="10" fill="#fef2f2" stroke="#fecaca" stroke-width="1.5"/>
+                <text x="34" y="40" font-size="14" font-weight="700" fill="#991b1b">① 普通切片 y := x[:2] — 共享尾部容量（cap = 4），append 直接覆盖 x[2]</text>
+
+                <!-- Headers -->
+                <rect x="34" y="56" width="196" height="46" rx="6" fill="#ffffff" stroke="#93c5fd" stroke-width="1.5"/>
+                <text x="46" y="75" font-size="13" font-weight="700" fill="#1e3a8a">x</text>
+                <text x="64" y="75" font-size="12" fill="#475569">len=4, cap=4</text>
+                <text x="46" y="93" font-size="11.5" fill="#64748b">ptr → 底层数组 [0]</text>
+
+                <rect x="34" y="114" width="196" height="62" rx="6" fill="#ffffff" stroke="#f87171" stroke-width="1.5"/>
+                <text x="46" y="133" font-size="13" font-weight="700" fill="#b91c1c">y := x[:2]</text>
+                <text x="46" y="150" font-size="12" fill="#dc2626">len=2, cap=4</text>
+                <text x="46" y="167" font-size="11.5" fill="#b91c1c">继承父切片尾部剩余容量！</text>
+
+                <!-- Arrows to backing array -->
+                <line x1="230" y1="79" x2="274" y2="94" stroke="#2563eb" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+                <line x1="230" y1="143" x2="274" y2="112" stroke="#dc2626" stroke-width="1.8" marker-end="url(#arr-red)"/>
+
+                <!-- Backing array 1 -->
+                <text x="284" y="68" font-size="12" font-weight="600" fill="#475569">共享底层数组（4 格）</text>
+                <rect x="284" y="78" width="66" height="46" rx="4" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+                <text x="317" y="96" text-anchor="middle" font-size="11" fill="#64748b">[0]</text>
+                <text x="317" y="114" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">"a"</text>
+
+                <rect x="350" y="78" width="66" height="46" rx="4" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+                <text x="383" y="96" text-anchor="middle" font-size="11" fill="#64748b">[1]</text>
+                <text x="383" y="114" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">"b"</text>
+
+                <rect x="416" y="78" width="84" height="46" rx="4" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+                <text x="458" y="96" text-anchor="middle" font-size="11" fill="#b91c1c">[2] 被覆盖!</text>
+                <text x="458" y="114" text-anchor="middle" font-size="13" font-weight="700" fill="#dc2626">"c" → "z"</text>
+
+                <rect x="500" y="78" width="66" height="46" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+                <text x="533" y="96" text-anchor="middle" font-size="11" fill="#64748b">[3]</text>
+                <text x="533" y="114" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">"d"</text>
+
+                <!-- Action callout -->
+                <rect x="594" y="64" width="292" height="100" rx="8" fill="#ffffff" stroke="#fca5a5" stroke-width="1.5"/>
+                <text x="610" y="86" font-size="12.5" font-weight="700" fill="#991b1b">执行 y = append(y, "z") 后：</text>
+                <text x="610" y="108" font-size="12" fill="#334155">因为 cap(y)=4 还有空位，不扩容，</text>
+                <text x="610" y="126" font-size="12" fill="#334155">直接写入底层数组 [2]：</text>
+                <text x="610" y="149" font-size="12" font-weight="700" fill="#dc2626">x 变为 [a b z d]，y 变为 [a b z]</text>
+
+                <!-- Panel 2: Safe Full Slice Expression -->
+                <rect x="16" y="206" width="888" height="176" rx="10" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1.5"/>
+                <text x="34" y="232" font-size="14" font-weight="700" fill="#166534">② 完整切片表达式 y := x[:2:2]（或 slices.Clip）— 锁死 cap = 2，append 自动分配新数组</text>
+
+                <!-- Original backing array -->
+                <text x="34" y="256" font-size="12" font-weight="600" fill="#475569">原底层数组（x 完好无损）</text>
+                <rect x="34" y="270" width="68" height="44" rx="4" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+                <text x="68" y="288" text-anchor="middle" font-size="11" fill="#64748b">[0]</text>
+                <text x="68" y="305" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">"a"</text>
+
+                <rect x="102" y="270" width="68" height="44" rx="4" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+                <text x="136" y="288" text-anchor="middle" font-size="11" fill="#64748b">[1]</text>
+                <text x="136" y="305" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">"b"</text>
+
+                <!-- Cap wall -->
+                <line x1="173" y1="264" x2="173" y2="324" stroke="#16a34a" stroke-width="2.5" stroke-dasharray="5,3"/>
+                <text x="173" y="341" text-anchor="middle" font-size="11" font-weight="700" fill="#166534">y 的 cap 上限</text>
+
+                <rect x="176" y="270" width="68" height="44" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+                <text x="210" y="288" text-anchor="middle" font-size="11" fill="#64748b">[2]</text>
+                <text x="210" y="305" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">"c"</text>
+
+                <rect x="244" y="270" width="68" height="44" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+                <text x="278" y="288" text-anchor="middle" font-size="11" fill="#64748b">[3]</text>
+                <text x="278" y="305" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">"d"</text>
+
+                <text x="34" y="366" font-size="12" font-weight="700" fill="#1e3a8a">x 始终保持 [a b c d]</text>
+
+                <!-- Arrow for append copy -->
+                <line x1="334" y1="292" x2="484" y2="292" stroke="#16a34a" stroke-width="2" marker-end="url(#arr-green)"/>
+                <text x="409" y="278" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">y = append(y, "z")</text>
+                <text x="409" y="312" text-anchor="middle" font-size="11.5" fill="#15803d">len == cap，触发扩容拷贝</text>
+
+                <!-- New backing array -->
+                <text x="504" y="256" font-size="12" font-weight="600" fill="#166534">新分配的独立底层数组（y 指向这里）</text>
+                <rect x="504" y="270" width="84" height="44" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+                <text x="546" y="288" text-anchor="middle" font-size="11" fill="#166534">[0]</text>
+                <text x="546" y="305" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">"a"</text>
+
+                <rect x="588" y="270" width="84" height="44" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+                <text x="630" y="288" text-anchor="middle" font-size="11" fill="#166534">[1]</text>
+                <text x="630" y="305" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">"b"</text>
+
+                <rect x="672" y="270" width="84" height="44" rx="4" fill="#bbf7d0" stroke="#16a34a" stroke-width="2"/>
+                <text x="714" y="288" text-anchor="middle" font-size="11" fill="#166534">[2] 新增</text>
+                <text x="714" y="305" text-anchor="middle" font-size="13" font-weight="700" fill="#14532d">"z"</text>
+
+                <rect x="756" y="270" width="84" height="44" rx="4" fill="#ffffff" stroke="#86efac" stroke-width="1.5" stroke-dasharray="4,3"/>
+                <text x="798" y="288" text-anchor="middle" font-size="11" fill="#64748b">[3] 预留</text>
+                <text x="798" y="305" text-anchor="middle" font-size="12" fill="#94a3b8">""</text>
+
+                <text x="504" y="366" font-size="12" font-weight="700" fill="#166534">y 变为 [a b z]（len=3, cap=4），与 x 彻底解耦</text>
+              </svg>
+              <figcaption>子切片共享底层数组：普通 2 段切片会顺带继承尾部容量，导致 <code>append</code> 覆盖父切片；用 3 段完整切片表达式把 <code>cap</code> 锁死为 <code>len</code>，一旦 <code>append</code> 就立刻触发独立扩容。</figcaption>
+            </figure>
+
+            <p>下面这段原书经典反直觉代码，多个子切片交替 <code>append</code> 后互相踩数据：</p>
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">多子切片共享容量互相覆盖 vs 完整切片表达式彻底隔离</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">// ❌ 坑：普通切片表达式（x、y、z 全共享同一个长度为 5 的底层数组）
+x := make([]string, 0, 5)
+x = append(x, "a", "b", "c", "d")
+y := x[:2]            // len=2, cap=5
+z := x[2:]            // len=2, cap=3（5 - 2）
+y = append(y, "i", "j", "k") // 写到下标 2,3,4，直接覆盖 x 和 z 的 "c","d"
+x = append(x, "x")           // 写到下标 4，覆盖刚写的 "k"
+z = append(z, "y")           // 写到 z 的下标 2（即底层数组下标 4），覆盖 "x"
+fmt.Println("x:", x)  // x: [a b i j y]
+fmt.Println("y:", y)  // y: [a b i j y]
+fmt.Println("z:", z)  // z: [i j y]
+
+// ✓ 正解：完整切片表达式 x[low:high:max]（cap = max - low）
+x2 := make([]string, 0, 5)
+x2 = append(x2, "a", "b", "c", "d")
+y2 := x2[:2:2]        // len=2, cap=2（Go 1.21+ 也可写 slices.Clip(x2[:2])）
+z2 := x2[2:4:4]       // len=2, cap=2
+y2 = append(y2, "i", "j", "k") // cap 已满，自动分配新数组
+x2 = append(x2, "x")           // 只改原数组
+z2 = append(z2, "y")           // cap 已满，自动分配新数组
+fmt.Println("x2:", x2) // x2: [a b c d x]
+fmt.Println("y2:", y2) // y2: [a b i j k]
+fmt.Println("z2:", z2) // z2: [c d y]</code></pre>
+            </figure>
+
+            <div class="am-callout am-callout--warn">
+              <div class="am-callout-title">两条切片安全守则</div>
+              <ol>
+                <li><strong>避免对已经切出子切片的原切片、或切出来的子切片做修改和 <code>append</code></strong>；如果必须给子切片 <code>append</code>，一律用完整切片表达式 <code>x[low:high:max]</code> 或 <code>slices.Clip(sub)</code> 锁死容量。</li>
+                <li><strong>需要彻底独立的副本时，直接拷贝</strong>：用内置 <code>copy(dst, src)</code> 或 Go 1.21+ 的 <code>slices.Clone(x)</code>。</li>
+              </ol>
+            </div>
+
+            <p>内置函数 <strong><code>copy(dst, src)</code></strong> 把 <code>src</code> 的元素拷贝到 <code>dst</code>，并返回实际拷贝的元素个数（不需要返回值时可直接忽略）。记住三条规则：</p>
+            <ul>
+              <li><strong>拷贝数量只看 <code>min(len(dst), len(src))</code>，不看 <code>cap</code></strong>：如果 <code>dst</code> 是用 <code>make([]int, 0, 4)</code> 创建的，因为 <code>len(dst) == 0</code>，<code>copy</code> 一个元素都拷不进去！必须给 <code>dst</code> 分配非零长度（如 <code>make([]int, 4)</code>）。</li>
+              <li><strong>支持同一切片的重叠区域拷贝</strong>：例如 <code>copy(x[:3], x[1:])</code> 可以安全把后三个元素整体左移覆盖前三个。</li>
+              <li><strong>也能和数组配合</strong>：把数组用 <code>[:]</code> 转成切片，即可作为 <code>copy</code> 的源或目标。</li>
+            </ul>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">copy 独立拷贝、重叠拷贝与现代 slices.Clone</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">// 1. 完整拷贝与截断拷贝（由较短的 len 决定）
+x := []int{1, 2, 3, 4}
+y := make([]int, 4)
+num := copy(y, x)      // y = [1 2 3 4], num = 4
+
+small := make([]int, 2)
+copy(small, x[2:])     // 只拷后两个元素：small = [3 4]（不接返回值也合法）
+
+// 2. 同一底层数组重叠拷贝（安全）
+c := []int{1, 2, 3, 4}
+copy(c[:3], c[1:])     // c = [2 3 4 4]
+
+// 3. 配合数组使用
+d := [4]int{5, 6, 7, 8}
+copy(small, d[:])      // small = [5 6]
+copy(d[:], x)          // d = [1 2 3 4]
+
+// 4. Go 1.21+ 一步浅拷贝 / Go 1.22+ 拼接新切片
+cloned := slices.Clone(x)             // 等价于手动 make + copy（保留 nil 性）
+merged := slices.Concat(x, []int{5})  // 分配全新切片 [1 2 3 4 5]，不改原切片</code></pre>
+            </figure>
+
+            <div class="am-callout am-callout--ok">
+              <div class="am-callout-title">原书之后的新变化（Go 1.21–1.26）：<code>slices</code> 标准库与自动防内存泄漏</div>
+              <ul>
+                <li><strong>常用工具直接调 <code>slices</code> 包</strong>：不必再手写循环，日常高频有 <code>slices.Equal</code>、<code>slices.Clone</code>、<code>slices.Clip</code>（等价 <code>s[:len(s):len(s)]</code>）、<code>slices.Contains</code>、<code>slices.Sort</code>、<code>slices.Delete</code> 以及 Go 1.22 新增的 <code>slices.Concat</code>。</li>
+                <li><strong>Go 1.22 缩容函数自动清零尾部</strong>：<code>slices.Delete</code> / <code>Compact</code> / <code>Replace</code> 缩短切片后，会自动把底层数组尾部废弃槽位清零，防止残留指针导致对象无法被 GC 回收。</li>
+                <li><strong>Go 1.25–1.26 编译器优化</strong>：更多切片底层数组可以直接分配在函数结束即自动释放的<strong>栈</strong>内存上，而不是需要垃圾回收（GC）清理的<strong>堆</strong>内存上，减轻 GC 压力（写法完全不变）。</li>
+              </ul>
+            </div>
+
+            <h4>3.4 数组与切片互相转换</h4>
+            <ul>
+              <li><strong>数组 → 切片（<code>arr[:]</code> / <code>arr[:2]</code>）</strong>：<strong>共享同一份内存</strong>，改切片会直接改动原数组。常用于把数组传给只收切片的函数。</li>
+              <li><strong>切片 → 数组（<code>[4]int(xSlice)</code>）</strong>：<strong>拷贝到新内存，互不影响</strong>。目标长度必须小于等于切片的 <strong><code>len</code></strong>（不是 <code>cap</code>），且必须在编译期写死具体数字（不能写 <code>[...]int(xSlice)</code>）。如果目标长度大于切片 <code>len</code>，<strong>编译期查不出来，运行时直接 <code>panic</code></strong>。</li>
+            </ul>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">数组转切片（共享）vs 切片转数组（拷贝）</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">// 数组 → 切片：共享内存
+arr := [4]int{5, 6, 7, 8}
+s := arr[:2]
+arr[0] = 10
+fmt.Println(arr, s) // [10 6 7 8] [10 6]
+
+// 切片 → 数组：拷贝到新内存（独立）
+xSlice := []int{1, 2, 3, 4}
+xArray := [4]int(xSlice)     // 完整拷贝：[1 2 3 4]
+smallArray := [2]int(xSlice) // 只拷前 2 个：[1 2]
+xSlice[0] = 10
+fmt.Println(xSlice, xArray, smallArray) // [10 2 3 4] [1 2 3 4] [1 2]
+
+// panicArray := [5]int(xSlice) // ❌ 编译通过，运行时 panic：slice length 4 &lt; 5</code></pre>
+            </figure>
+
+            <details class="am-fold am-fold--note">
+              <summary><span class="am-fold-tag">进阶用法</span>切片转数组指针 <code>(*[4]int)(xSlice)</code>（共享内存）</summary>
+              <div class="am-fold-body">
+                <p>用指针类型转换 <code>xPtr := (*[4]int)(xSlice)</code> 可以零拷贝把切片转成数组指针（指针详见 Ch.6），此时<strong>两者共享同一块内存</strong>，改 <code>xSlice[0] = 10</code> 或 <code>xPtr[1] = 20</code> 会互相反映。如果发现自己频繁在数组和切片之间来回折腾以绕开函数参数定长限制，直接把函数签名改成接收切片才是正道。</p>
+              </div>
+            </details>
+          </div></div>
+        </section>
+
+        <!-- ==================== 4. 字符串、Rune 与 Byte ==================== -->
+        <section class="lesson-section" id="sec-strings">
+          <h3>4. 字符串、Rune 与 Byte：UTF-8 避坑</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>4.1 本质：Go 字符串底层是字节序列，不是字符数组</h4>
+            <p>Python 的 <code>str</code> 按 Unicode 字符（码点）索引，所以 <code>len("Hello 🌞") == 7</code>；但 <strong>Go 的 <code>string</code> 底层是一段不可变的 <code>byte</code> 序列</strong>。Go 源码强制采用 <strong>UTF-8</strong> 编码，而 UTF-8 是变长编码——英文/ASCII 占 <strong>1 字节</strong>，常见中文汉字占 <strong>3 字节</strong>，emoji（如 <code>🌞</code>）占 <strong>4 字节</strong>。</p>
+            <p>这个底层设计直接导致三个新手高频坑：</p>
+            <ol>
+              <li><strong><code>len(s)</code> 返回的是字节数，不是字符数</strong>：<code>len("Hello 🌞")</code> 是 <code>10</code>（6 个 ASCII 字节 + 4 字节太阳 emoji），查真正字符数要用 <code>utf8.RuneCountInString(s)</code>（返回 <code>7</code>）。</li>
+              <li><strong><code>s[i]</code> 取出来的是 <code>byte</code>（数字）</strong>：例如 <code>"Hello there"[6]</code> 得到的是 <code>byte</code> 值 <code>116</code>（小写 <code>'t'</code> 的 ASCII/UTF-8 编码），不是字符串 <code>"t"</code>。</li>
+              <li><strong>对含中文或 emoji 的字符串做切片会劈出乱码</strong>：因为 <code>s[4:7]</code> 按字节切，刚好只切走了太阳 emoji 4 个字节里的第 1 个字节，结果变成非法 UTF-8 替换符 <code>&#xFFFD;</code>。</li>
+            </ol>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">按字节切片英文正常，遇到多字节 emoji 直接切碎</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">import "unicode/utf8"
+
+var s string = "Hello 🌞"
+fmt.Println(len(s))                    // 10（字节数：6 + 4）
+fmt.Println(utf8.RuneCountInString(s)) // 7（Unicode 字符数）
+
+s2 := s[4:7] // ❌ 切到第 7 字节，把 4 字节的 🌞 劈成半截 → "o &#xFFFD;"
+s3 := s[:5]  // "Hello"（全是 1 字节 ASCII，侥幸正常）
+s4 := s[6:]  // "🌞"（恰好落在多字节边界）
+fmt.Println(s2, "|", s3, "|", s4)</code></pre>
+            </figure>
+
+            <p><strong>硬规则：只在你百分之百确认字符串全是单字节 ASCII 字符时，才用 <code>s[i]</code> 和 <code>s[a:b]</code>。</strong>处理中文或任意用户输入，一律使用标准库 <code>strings</code> / <code>unicode/utf8</code>，或用第 4 章的 <code>for-range</code> 循环（会自动按 UTF-8 解码成逐个 <code>rune</code>）。</p>
+
+            <h4>4.2 <code>string</code> / <code>byte</code> / <code>rune</code> 转换与 <code>string(65)</code> 大坑</h4>
+            <div class="am-callout am-callout--err">
+              <div class="am-callout-title">别写 <code>string(65)</code> 想把数字转成 <code>"65"</code></div>
+              <p>单个 <code>rune</code> 或 <code>byte</code> 转 <code>string</code> 是按 <strong>Unicode 码点</strong> 解释的：<code>string(rune('x'))</code> 得到 <code>"x"</code>，而 <strong><code>string(65)</code> 得到的是 <code>"A"</code>（ASCII 65）而不是 <code>"65"</code></strong>！<code>go vet</code> 已明令拦截对非 <code>rune</code>/<code>byte</code> 整数做 <code>string(n)</code> 转换。把数字格式化成文本，一律用 <code>strconv.Itoa(65)</code> 或 <code>fmt.Sprint(65)</code>。</p>
+            </div>
+
+            <p>字符串还可以直接和 <code>[]byte</code> 或 <code>[]rune</code> 双向转换（每次转换都会分配新内存并拷贝数据）：</p>
+            <ul>
+              <li><strong><code>[]byte(s)</code> / <code>string(bs)</code>（高频主力）</strong>：Go 里文件 I/O、HTTP Body、JSON 编解码全是 <code>[]byte</code>，这是最常用的转换。</li>
+              <li><strong><code>[]rune(s)</code> / <code>string(rs)</code>（低频按需）</strong>：只在需要按“第 N 个字符”随机索引或安全截断中文/emoji 时才用。</li>
+            </ul>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">字符串转 []byte（UTF-8 字节）vs 转 []rune（Unicode 码点）</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">s := "Hello, 🌞"
+bs := []byte(s)
+rs := []rune(s)
+
+fmt.Println(bs) // [72 101 108 108 111 44 32 240 159 140 158]（11 字节，🌞 占末尾 4 字节）
+fmt.Println(rs) // [72 101 108 108 111 44 32 127774]          （8 个 rune，🌞 是码点 127774）</code></pre>
+            </figure>
+
+            <details class="am-fold am-fold--note">
+              <summary><span class="am-fold-tag">概念补注</span>为什么 Go 偏爱 UTF-8？（Ken Thompson 与 Rob Pike 的另一项作品）</summary>
+              <div class="am-fold-body">
+                <ul>
+                  <li><strong>比 UTF-32 / UTF-16 省空间</strong>：UTF-32 每个字符固定 4 字节，UTF-16 至少 2 字节；UTF-8 对 <code>&lt;128</code> 的英文/数字/符号只占 1 字节，最坏也就 4 字节（和 UTF-32 持平）。</li>
+                  <li><strong>无大小端问题 + 自同步</strong>：按单字节流存储，不区分大端/小端；看任意一个字节的高位就能立刻分辨“这是字符开头还是中间字节”，不会读错位。</li>
+                  <li><strong>唯一代价</strong>：因为字符长度不固定，无法 O(1) 直接跳到“第 N 个字符”，必须从头扫描计数。有趣的是，UTF-8 正是 Go 的两位创始人 Ken Thompson 和 Rob Pike 在 1992 年发明的。</li>
+                </ul>
+              </div>
+            </details>
+          </div></div>
+        </section>
+
+        <!-- ==================== 5. Map（哈希表） ==================== -->
+        <section class="lesson-section" id="sec-maps">
+          <h3>5. Map（哈希表）：<code>comma ok</code> 与模拟 Set</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>5.1 声明方式、Key 限制与 <code>nil</code> Map 写入崩溃</h4>
+            <p>Map 的类型写法是 <code>map[keyType]valueType</code>。它和切片有很多共性：自动扩容、支持 <code>len(m)</code> 查键值对个数、可用 <code>make(map[K]V, 预估容量)</code> 减少扩容、零值是 <code>nil</code>、<strong>不能用 <code>==</code> 互相比较</strong>（只能跟 <code>nil</code> 比，比内容用 <code>maps.Equal</code> / <code>maps.EqualFunc</code>）。</p>
+            <ul>
+              <li><strong>Key 必须是可比较类型（comparable）</strong>：数字、布尔、字符串、数组、纯可比较字段的 struct 都能当 Key；<strong>切片和 Map 不能当 Key</strong>。Value 可以是任意类型。Go 不允许自定义哈希算法或相等性逻辑，运行时为所有合法 Key 类型内置了哈希实现。</li>
+              <li><strong>何时用 Slice vs 何时用 Map</strong>：需要顺序处理或关心元素次序用 Slice；按非递增整数（如名字、ID 字符串）快速查找用 Map。</li>
+            </ul>
+
+            <div class="am-callout am-callout--err">
+              <div class="am-callout-title">高危对比：<code>nil</code> 切片可以 <code>append</code>，但往 <code>nil</code> Map 写值直接 <code>panic</code>！</div>
+              <p>声明 <code>var nilMap map[string]int</code> 后，<code>len(nilMap)</code> 为 <code>0</code>，<strong>读它会安全返回 Value 的零值</strong>；但只要执行 <code>nilMap["a"] = 1</code>，程序立刻运行时崩溃（<code>panic: assignment to entry in nil map</code>）。往 Map 里写数据前，<strong>必须先用字面量 <code>map[K]V{}</code> 或 <code>make(map[K]V, n)</code> 初始化</strong>。</p>
+            </div>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">Map 的四种声明方式（注意多行字面量末行必须加逗号）</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">// 1. nil Map：只读安全，写入会 panic
+var nilMap map[string]int
+
+// 2. 空 Map 字面量：len 为 0，但可正常读写
+totalWins := map[string]int{}
+
+// 3. 非空 Map 字面量（多行时最后一行末尾必须保留逗号）
+teams := map[string][]string{
+	"Orcas":   {"Fred", "Ralph", "Bijou"}, // Value 类型可省略重复的 []string
+	"Lions":   {"Sarah", "Peter", "Billie"},
+	"Kittens": {"Waldo", "Raul", "Ze"},
+}
+
+// 4. 预估初始容量：len 仍为 0，放满 10 个后依然自动扩容
+ages := make(map[int][]string, 10)</code></pre>
+            </figure>
+
+            <h4>5.2 读写、<code>comma ok</code> 惯用法、<code>delete</code> 与 <code>clear</code></h4>
+            <p>用方括号 <code>m[k]</code> 读写 Map（注意：不能用 <code>:=</code> 给 <code>m[k]</code> 赋值，只能用 <code>=</code>）。<strong>读一个不存在的 Key 不会像 Python 抛 <code>KeyError</code>，而是直接返回 Value 类型的零值</strong>。这在做计数时非常省事（不用写 Python 的 <code>defaultdict(int)</code>），但也带来歧义：拿到的 <code>0</code> 到底是“存了 0”还是“键不存在”？</p>
+            <p>Go 用 <strong><code>comma ok</code> 惯用法</strong>解决这个歧义——读取 Map 时在左侧接两个变量，第二个 <code>bool</code>（习惯叫 <code>ok</code>）表示 Key 是否真正存在（第 7 章类型断言、第 12 章读 channel 都会复用这套写法）：</p>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">零值计数、comma ok 判存在、delete、clear 与 maps.Equal</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">import "maps"
+
+// 1. 缺键返回零值：计数器直接 ++ 不用先初始化
+totalWins := map[string]int{}
+totalWins["Orcas"] = 1
+fmt.Println(totalWins["Kittens"]) // 0（键不存在，返回 int 零值）
+totalWins["Kittens"]++            // 0 + 1 = 1，自动写入键 "Kittens"
+fmt.Println(totalWins["Kittens"]) // 1
+
+// 2. comma ok：区分“值恰好是 0”与“键压根不在 Map 里”
+m := map[string]int{"hello": 5, "world": 0}
+v, ok := m["hello"]   // 5, true
+v, ok = m["world"]    // 0, true  ← 键存在，值就是 0
+v, ok = m["goodbye"]  // 0, false ← 键不存在
+fmt.Println(v, ok)
+
+// 3. 删除与清空
+delete(m, "hello")    // 无返回值；删不存在的键或对 nil Map 调用都安全无操作
+clear(m)              // Go 1.21+：删光全部键值，len(m) 变为 0
+
+// 4. 比较两个 Map 内容（键顺序无关）
+a := map[string]int{"hello": 5, "world": 10}
+b := map[string]int{"world": 10, "hello": 5}
+fmt.Println(maps.Equal(a, b)) // true</code></pre>
+            </figure>
+
+            <p><strong>容易记混的对比：<code>clear()</code> 对切片和 Map 的行为不同</strong></p>
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>调用对象</th>
+                  <th>元素变化</th>
+                  <th>调用后的 <code>len()</code></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>clear(slice)</code></td>
+                  <td>所有元素重置为零值（保留底层数组）</td>
+                  <td><strong>保持原长度不变</strong>（如 <code>len=3</code> 仍是 <code>3</code>）</td>
+                </tr>
+                <tr>
+                  <td><code>clear(m)</code></td>
+                  <td>删除全部键值对</td>
+                  <td><strong>归零（<code>0</code>）</strong></td>
+                </tr>
+              </tbody>
+            </table></div>
+
+            <h4>5.3 Go 没有内置 Set：用 Map 模拟的两种写法</h4>
+            <p>Go 标准库没有类似 Python <code>set</code> 或 JS <code>Set</code> 的内置类型，需要去重或 O(1) 判存在时直接用 Map 模拟：</p>
+            <ul>
+              <li><strong><code>map[T]bool</code>（日常首选）</strong>：添加写 <code>intSet[v] = true</code>，判存在直接写 <code>if intSet[5]</code>（不存在返回 <code>false</code>），干净直观。</li>
+              <li><strong><code>map[T]struct{}</code>（仅超大集合省内存时用）</strong>：空结构体 <code>struct{}</code> 占 <strong>0 字节</strong>（<code>bool</code> 占 1 字节），但写法啰嗦——赋值要写 <code>intSet[v] = struct{}{}</code>，判存在必须写 <code>if _, ok := intSet[5]; ok</code>。除非集合大到百万级、内存真的吃紧，否则优先用 <code>map[T]bool</code>。</li>
+            </ul>
+            <p>若业务需要交集、并集、差集等完整集合运算，自行封装函数或引入第三方库（Ch.10）。</p>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">用 map[int]bool 模拟 Set 去重与查询（for-range 详见第 4 章）</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">intSet := map[int]bool{}
+vals := []int{5, 10, 2, 5, 8, 7, 3, 9, 1, 2, 10}
+for _, v := range vals { // range 遍历切片，_ 丢弃下标，v 拿元素值
+	intSet[v] = true
+}
+fmt.Println(len(vals), len(intSet)) // 11 8（自动去重）
+fmt.Println(intSet[5])              // true
+fmt.Println(intSet[500])            // false（缺键返回 bool 零值）
+if intSet[100] {
+	fmt.Println("100 is in the set")
+}</code></pre>
+            </figure>
+
+            <div class="am-callout am-callout--ok">
+              <div class="am-callout-title">原书之后的新变化（Go 1.24+）：Map 底层升级为 Swiss Tables + <code>maps</code> 标准库补全</div>
+              <p>原书引用了 2016 年的经典“分桶 + 溢出链表”实现来介绍 Go 哈希表；从 <strong>Go 1.24</strong> 起，Go Runtime 已将内置 <code>map</code> 底层全面替换为更贴合 CPU 缓存的 <strong>Swiss Tables</strong> 紧凑布局，查找更快、内存碎片更少。升级对业务代码完全透明（遍历 Map 依然不保证顺序）。另外 <code>maps</code> 标准库（Go 1.21–1.23）提供了 <code>maps.Clone</code>（浅拷贝，只复制第一层键值）、<code>maps.Copy</code>、<code>maps.DeleteFunc</code> 以及返回迭代器的 <code>maps.Keys</code> / <code>maps.Values</code>。</p>
+            </div>
+          </div></div>
+        </section>
+
+        <!-- ==================== 6. 结构体（Struct） ==================== -->
+        <section class="lesson-section" id="sec-structs">
+          <h3>6. 结构体（Struct）：模型、匿名结构与转换</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>6.1 为什么跨函数传业务数据用 Struct，不用 Map</h4>
+            <p>Map 没法限制允许出现哪些键，而且所有 Value 必须同类型——拿 <code>map[string]any</code> 到处传数据会让类型系统形同虚设。只要是一组含义固定的字段，一律定义 <code>struct</code>。Go 没有 <code>class</code> 和继承，后面第 7 章会用“<code>struct</code> + 绑定方法 + 组合 + 接口”完成面向对象能力。</p>
+
+            <h4>6.2 定义、零值与两种初始化风格</h4>
+            <ul>
+              <li><strong>定义语法</strong>：<code>type 名称 struct { 字段名 类型 }</code>，字段行尾<strong>不写逗号</strong>。结构体类型既可定义在包级别，也可定义在函数或任意代码块内（作用域仅限该块）。</li>
+              <li><strong>零值一致</strong>：<code>var fred person</code> 与 <code>bob := person{}</code> <strong>完全等价</strong>——每个字段各自取零值，不存在 <code>nil</code> 结构体（这点和 Slice / Map 不同）。</li>
+              <li><strong>两种字面量写法不能混用</strong>：
+                <ol>
+                  <li><strong>按字段顺序写值</strong>：<code>person{"Julia", 40, "cat"}</code>——必须填满全部字段且顺序严格一致；<strong>隐患很大</strong>，以后只要给 <code>person</code> 加一个字段，所有旧调用处都会编译失败。仅适合字段极少且结构永不变化的场景。</li>
+                  <li><strong>按字段名赋值（日常推荐）</strong>：<code>person{age: 30, name: "Beth"}</code>——顺序随意、可省略字段（自动取零值）、一眼看清每个值的含义，加新字段也不破坏旧代码。</li>
+                </ol>
+              </li>
+            </ul>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">定义结构体、两种初始化风格与点号读写</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">type person struct {
+	name string
+	age  int
+	pet  string
+}
+
+var fred person     // 零值：{name: "", age: 0, pet: ""}
+bob := person{}     // 与 var fred person 完全等价
+bob.name = "Bob"    // 点号读写字段
+
+// 写法 1：按位置（必须填全所有字段，不推荐用于大结构体）
+julia := person{
+	"Julia",
+	40,
+	"cat",
+}
+
+// 写法 2：按字段名（推荐，可乱序、可省略未用字段）
+beth := person{
+	age:  30,
+	name: "Beth", // pet 自动为零值 ""
+}</code></pre>
+            </figure>
+
+            <h4>6.3 匿名结构体（Anonymous Structs）</h4>
+            <p>不需要复用类型名时，可以直接把 <code>struct { ... }</code> 当作类型声明变量。这在 Go 工程里不是奇技淫巧，而是两个高频场景的标准写法：</p>
+            <ol>
+              <li><strong>一次性 JSON / Protobuf 编解码结构</strong>（Ch.13）：例如某个 HTTP 接口只在一处解析请求体，懒得给它起全局名字。</li>
+              <li><strong>表驱动单元测试（Table-Driven Tests）</strong>（Ch.15）：把多组测试输入和预期结果放进一个匿名结构体切片里循环执行，如 <code>tests := []struct{ name string; in int; want int }{ ... }</code>。</li>
+            </ol>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">匿名结构体的两种声明方式</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">// 1. 先声明匿名结构体变量，再逐个字段赋值
+var person struct {
+	name string
+	age  int
+	pet  string
+}
+person.name = "bob"
+person.age = 50
+person.pet = "dog"
+
+// 2. 定义结构并立即用字面量初始化（JSON 解析与表驱动测试最常用）
+pet := struct {
+	name string
+	kind string
+}{
+	name: "Fido",
+	kind: "dog",
+}</code></pre>
+            </figure>
+
+            <h4>6.4 结构体的比较与显式转换规则</h4>
+            <ul>
+              <li><strong>能不能用 <code>==</code> / <code>!=</code></strong>：只要所有字段类型都可比较，结构体就能直接用 <code>==</code> 按字段逐个比较；一旦包含 <code>slice</code>、<code>map</code> 或 <code>func</code>（Go 中唯三不可比较的类型），结构体就不可比较。Go <strong>不支持自定义 <code>==</code> / <code>+</code> 的行为</strong>（即没有 Python 写 <code>__eq__</code> 那样的运算符重载，TS / JS 同样不支持），不可比较时只能自己写一个比较函数或方法。</li>
+              <li><strong>两个不同命名结构体之间的转换</strong>：不能直接 <code>==</code> 比较，但只要两个结构体的<strong>字段名、字段顺序、字段类型三者完全一致</strong>，就允许显式强转 <code>secondPerson(f)</code>；缺一个、多一个、名字不同或顺序对调都不能转。</li>
+              <li><strong>匿名结构体的特例</strong>：如果两个结构体里<strong>至少有一个是匿名结构体</strong>，且字段名、顺序、类型完全一致，那么<strong>无需显式转换，可以直接 <code>=</code> 赋值和 <code>==</code> 比较</strong>。</li>
+            </ul>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">命名结构体转换条件 vs 匿名结构体直接赋值比较</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">type firstPerson struct {
+	name string
+	age  int
+}
+type secondPerson struct {
+	name string
+	age  int
+}
+type thirdPerson struct {
+	age  int    // ❌ 顺序不同：无法与 firstPerson 互转
+	name string
+}
+type fourthPerson struct {
+	firstName string // ❌ 字段名不同：无法互转
+	age       int
+}
+type fifthPerson struct {
+	name          string
+	age           int
+	favoriteColor string // ❌ 多了一个字段：无法互转
+}
+
+f := firstPerson{name: "Bob", age: 50}
+s := secondPerson(f)       // ✓ 字段名/顺序/类型完全相同，允许显式转换
+// fmt.Println(f == s)     // ❌ 编译报错：不同命名类型不能直接 ==
+fmt.Println(f == firstPerson(s)) // ✓ true
+
+// 特例：至少一方是匿名结构体，且字段名/顺序/类型一致 → 直接赋值、直接比较
+var g struct {
+	name string
+	age  int
+}
+g = f                 // ✓ 无需强转
+fmt.Println(f == g)   // ✓ true</code></pre>
+            </figure>
+
+            <details class="am-fold am-fold--note">
+              <summary><span class="am-fold-tag">Go 1.26+ 补充</span>用 <code>new(expr)</code> 直接初始化结构体可选指针字段</summary>
+              <div class="am-fold-body">
+                <p>在真实后端与 JSON 模型里，表达“某个字段可能没传（区分 <code>0</code> 和缺失）”常把字段写成指针类型（如 <code>Age *int</code>，Ch.6 详讲）。Go 1.26 之前无法直接取字面量地址（<code>&amp;30</code> 编译报错），必须先建临时变量；从 <strong>Go 1.26</strong> 起，内置 <code>new</code> 允许直接传表达式，如 <code>Person{Name: "Alice", Age: new(30)}</code>，省去了大量样板代码。</p>
+              </div>
+            </details>
+          </div></div>
+        </section>
+
+        <!-- ==================== 7. 课后练习与本章总结 ==================== -->
+        <section class="lesson-section" id="sec-exercises">
+          <h3>7. 课后练习（含参考解答）与本章总结</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>7.1 原书课后练习（点击展开参考解答）</h4>
+
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">练习 1</span>字符串切片与三个子切片（熟悉左闭右开下标）</summary>
+              <div class="am-fold-body">
+                <p><strong>题目要求：</strong>定义一个字符串切片 <code>greetings</code>，包含 5 个值：<code>"Hello"</code>、<code>"Hola"</code>、<code>"नमस्कार"</code>、<code>"こんにちは"</code>、<code>"Привіт"</code>。切出三个子切片：第一个含前 2 个值，第二个含第 2、3、4 个值，第三个含第 4、5 个值，打印全部四个切片。</p>
+                <p><strong>参考解答：</strong>记住切片下标从 0 开始且<strong>左闭右开</strong>（第 2 到第 4 个元素对应下标 <code>1, 2, 3</code>，写法是 <code>[1:4]</code>）。本题只读打印所以直接 2 段切片安全；如果后续要对 <code>s1</code>/<code>s2</code> 做 <code>append</code>，记得写成 <code>greetings[:2:2]</code> 和 <code>greetings[1:4:4]</code>：</p>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">练习 1 参考代码（已在 Go 1.27.5 实测）</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func main() {
+	greetings := []string{"Hello", "Hola", "नमस्कार", "こんにちは", "Привіт"}
+	s1 := greetings[:2]
+	s2 := greetings[1:4]
+	s3 := greetings[3:]
+
+	fmt.Println(greetings) // [Hello Hola नमस्कार こんにちは Привіт]
+	fmt.Println(s1)        // [Hello Hola]
+	fmt.Println(s2)        // [Hola नमस्कार こんにちは]
+	fmt.Println(s3)        // [こんにちは Привіт]
+}</code></pre>
+                </figure>
+              </div>
+            </details>
+
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">练习 2</span>提取含 emoji 字符串的第 4 个 rune 并以字符打印</summary>
+              <div class="am-fold-body">
+                <p><strong>题目要求：</strong>定义字符串变量 <code>message := "Hi 👩 and 👨"</code>，以字符（而不是数字）形式打印其中的第 4 个 <code>rune</code>。</p>
+                <p><strong>参考解答：</strong>先用 <code>[]rune(message)</code> 把 UTF-8 字节流解码为字符切片，第 4 个 <code>rune</code> 是下标 <code>3</code>（<code>'H'</code>、<code>'i'</code>、<code>' '</code>、<code>'👩'</code>），再用 <code>string(runes[3])</code> 转回字符串打印（直接 <code>fmt.Println(runes[3])</code> 会打印十进制码点 <code>128105</code>；直接取 <code>message[3]</code> 更错，只会拿到该 emoji 4 字节里的第 1 个字节 <code>240</code>）：</p>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">练习 2 参考代码（已在 Go 1.27.5 实测）</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func main() {
+	message := "Hi 👩 and 👨"
+	runes := []rune(message)
+	fmt.Println(string(runes[3])) // 输出：👩
+}</code></pre>
+                </figure>
+              </div>
+            </details>
+
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">练习 3</span>定义 <code>Employee</code> 结构体并用三种风格实例化</summary>
+              <div class="am-fold-body">
+                <p><strong>题目要求：</strong>定义结构体 <code>Employee</code>，含 <code>firstName</code>（<code>string</code>）、<code>lastName</code>（<code>string</code>）、<code>id</code>（<code>int</code>）三个字段。分别用三种方式创建实例并打印：① 无字段名的字面量；② 带字段名的字面量；③ <code>var</code> 声明零值后再用点号逐个赋值。</p>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">练习 3 参考代码（已在 Go 1.27.5 实测）</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func main() {
+	type Employee struct {
+		firstName string
+		lastName  string
+		id        int
+	}
+
+	e1 := Employee{"Ada", "Lovelace", 1}
+
+	e2 := Employee{
+		firstName: "Grace",
+		lastName:  "Hopper",
+		id:        2,
+	}
+
+	var e3 Employee
+	e3.firstName = "Ken"
+	e3.lastName = "Thompson"
+	e3.id = 3
+
+	fmt.Println(e1) // {Ada Lovelace 1}
+	fmt.Println(e2) // {Grace Hopper 2}
+	fmt.Println(e3) // {Ken Thompson 3}
+}</code></pre>
+                </figure>
+              </div>
+            </details>
+
+            <h4>7.2 写给 Python / TS 工程师：这一章真正新鲜的 6 件事</h4>
+            <ol>
+              <li><strong>数组几乎不用，切片才是日常序列</strong>：数组长度写死在类型里（<code>[3]int != [4]int</code>），主要用作切片的底层存储；日常列表全用 <code>[]T</code>，预分配空间再用 <code>append</code> 时务必写 <code>make([]T, 0, n)</code> 而不是 <code>make([]T, n)</code>。</li>
+              <li><strong>切片不是拷贝，子切片 <code>append</code> 会悄悄覆盖父切片</strong>：Go 的 <code>x[a:b]</code> 共享底层数组且继承尾部容量；需要隔离 <code>append</code> 用三段完整切片 <code>x[low:high:max]</code>（或 <code>slices.Clip</code>），需要完全独立副本用 <code>copy</code> 或 <code>slices.Clone</code>。</li>
+              <li><strong>字符串是 UTF-8 字节串，不是字符数组</strong>：<code>len(s)</code> 是字节数、<code>s[i]</code> 是 <code>byte</code>、切片会劈碎中文和 emoji；数字转字符串别写 <code>string(65)</code>（那会得到 <code>"A"</code>），改用 <code>strconv.Itoa</code>；查字符数用 <code>utf8.RuneCountInString</code>。</li>
+              <li><strong><code>nil</code> 切片能 <code>append</code>，但 <code>nil</code> Map 写入直接 <code>panic</code></strong>：写 Map 前必须用 <code>map[K]V{}</code> 或 <code>make</code> 初始化；查不存在的键不报错而返回零值，用 <code>v, ok := m[k]</code>（<code>comma ok</code>）区分“值为零”和“键不存在”。</li>
+              <li><strong><code>slice</code> 与 <code>map</code> 不可用 <code>==</code> 比较，<code>clear()</code> 行为也不同</strong>：比较内容用 <code>slices.Equal</code> / <code>maps.Equal</code>（它们也不能当 Map 的 Key）；<code>clear(slice)</code> 只清零元素不改长度，<code>clear(map)</code> 直接把长度清为 <code>0</code>；没有内置 Set，日常用 <code>map[T]bool</code> 模拟。</li>
+              <li><strong>用 <code>struct</code> 代替 <code>class</code> 和乱传 Map</strong>：<code>struct</code> 零值永远不是 <code>nil</code>，日常优先按字段名初始化；匿名结构体在一次性 JSON 编解码和表驱动测试里极高频，且与字段完全一致的命名结构体可以直接 <code>=</code> 和 <code>==</code>。</li>
+            </ol>
+          </div></div>
+        </section>
+
+        <nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">
+          <a href="ch02-predeclared-types-and-declarations.html">← 上一章：Ch.2 预声明类型与变量声明</a>
+          <a href="#ch03-composite">回到本页顶部 ↑</a>
+          <span class="chapter-nav-muted">待更新：Ch.4 代码块、变量遮蔽与控制结构</span>
+        </nav>
+      </article>
+
+      <footer class="footer">
+        <p>《Learning Go (2nd Ed.)》逐章精读笔记 · Chapter 3（Composite Types）</p>
+      </footer>
+    </div>
+  </main>
+</div>
+
+<dialog id="diagram-view" aria-labelledby="diagram-title">
+  <div class="dialog-bar">
+    <span id="diagram-title">图示</span>
+    <div>
+      <button id="diagram-size" type="button">原始尺寸</button>
+      <button id="diagram-close" type="button">关闭</button>
+    </div>
+  </div>
+  <div class="diagram-canvas" id="diagram-canvas"></div>
+</dialog>
+</body>
+</html>
