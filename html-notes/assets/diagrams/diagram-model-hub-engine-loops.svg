@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="am-diagram" viewBox="0 0 820 620" aria-label="CoreEngine 双层嵌套循环状态机：外循环 Fallback 与环路检测，内循环端点重试与 Failover"><style>.am-diagram { margin: 0; overflow-x: auto; text-align: center; }
+.am-diagram svg { max-width: 100%; height: auto; font-family: var(--font-sans, sans-serif); }
+.am-diagram text { fill: var(--ink, #16181d); font-size: 13px; }
+.am-node-shape { fill: var(--node-fill, var(--paper, #ffffff)); stroke: var(--node-stroke, var(--line, #1d2026)); stroke-width: var(--node-width, var(--bw, 1.5px)); }
+.am-node--rect .am-node-shape { rx: var(--node-radius, 3px); }
+.am-node--hi .am-node-shape { fill: var(--hi-fill, var(--accent-bg, #e4ecf8)); stroke: var(--hi-stroke, var(--accent, #1d5fbf)); }
+.am-diagram .am-node-text { fill: var(--node-text, var(--ink, #16181d)); }
+.am-node--hi text, .am-diagram .am-node--hi .am-node-text { fill: var(--hi-text, var(--accent, #1d5fbf)); font-weight: 600; }
+.am-edge { fill: none; stroke: var(--edge-color, var(--ink-2, #4b5260)); stroke-width: var(--edge-width, 1.3); }
+.am-edge--dashed { stroke-dasharray: 5 4; }
+.am-arrow { fill: var(--edge-color, var(--ink-2, #4b5260)); }
+.am-edge-label rect { fill: var(--paper, #ffffff); }
+.am-diagram .am-edge-label text { fill: var(--edge-label, var(--accent, #1d5fbf)); font-size: 11.5px; }
+.am-note { fill: var(--note-fill, var(--warn-bg, #fdf3e2)); stroke: var(--note-stroke, var(--warn, #a8620a)); stroke-width: var(--note-width, 1.3); rx: var(--node-radius, 3px); }
+.am-diagram .am-note-text { fill: var(--warn, #a8620a); font-weight: 600; }
+.am-zone { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.2; stroke-dasharray: 5 4; rx: 6px; }
+.am-zone-label { fill: #4b5260; font-size: 11.5px; font-weight: 600; }
+svg{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#16181d}
+</style>
+<defs>
+  <marker id="mh-loop-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path class="am-arrow" d="M0,0 L10,5 L0,10 z"/>
+  </marker>
+</defs>
+
+<!-- 内循环分组框 -->
+<rect class="am-zone" x="46" y="178" width="746" height="268"/>
+<text class="am-zone-label" x="60" y="196">内循环：同逻辑模型 Retry &amp; Failover（attempt &lt;= max_retries）</text>
+
+<!-- 连线层（零交叉路径） -->
+<g>
+  <!-- 请求 -> 决策1 visited -->
+  <path class="am-edge" d="M410,54 L410,88" marker-end="url(#mh-loop-arrow)"/>
+
+  <!-- 决策1 -> 命中环路 -->
+  <path class="am-edge am-edge--dashed" d="M518,116 L596,116" marker-end="url(#mh-loop-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="526" y="107" width="58" height="18" rx="3"/>
+    <text x="555" y="116" text-anchor="middle" dominant-baseline="central">命中环路</text>
+  </g>
+
+  <!-- 决策1 -> 内循环调度 -->
+  <path class="am-edge" d="M410,144 L410,208" marker-end="url(#mh-loop-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="334" y="156" width="152" height="18" rx="3"/>
+    <text x="410" y="165" text-anchor="middle" dominant-baseline="central">无环，加入 visited 进入</text>
+  </g>
+
+  <!-- 调度 -> 决策2 调用结果 -->
+  <path class="am-edge" d="M410,244 L410,276" marker-end="url(#mh-loop-arrow)"/>
+
+  <!-- 决策2 -> 左：429 / 5xx / 超时 -->
+  <path class="am-edge" d="M312,304 L198,304 Q188,304 188,314 L188,390" marker-end="url(#mh-loop-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="128" y="340" width="120" height="18" rx="3"/>
+    <text x="188" y="349" text-anchor="middle" dominant-baseline="central">429 / 5xx / 超时</text>
+  </g>
+
+  <!-- 内循环预算尚存 -> 沿内框左侧回跳至调度，零交叉 -->
+  <path class="am-edge am-edge--dashed" d="M84,408 L70,408 Q60,408 60,398 L60,236 Q60,226 70,226 L160,226" marker-end="url(#mh-loop-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="48" y="306" width="76" height="18" rx="3"/>
+    <text x="86" y="315" text-anchor="middle" dominant-baseline="central">预算内切端</text>
+  </g>
+
+  <!-- 决策2 -> 中：200 成功 -->
+  <path class="am-edge" d="M410,332 L410,390" marker-end="url(#mh-loop-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="378" y="351" width="64" height="18" rx="3"/>
+    <text x="410" y="360" text-anchor="middle" dominant-baseline="central">200 成功</text>
+  </g>
+
+  <!-- 决策2 -> 右：Fast-Fail -->
+  <path class="am-edge am-edge--dashed" d="M508,304 L670,304 Q680,304 680,314 L680,390" marker-end="url(#mh-loop-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="622" y="340" width="116" height="18" rx="3"/>
+    <text x="680" y="349" text-anchor="middle" dominant-baseline="central">400 / 401 客户端</text>
+  </g>
+
+  <!-- 内循环耗尽 -> 外循环决策3 -->
+  <path class="am-edge am-edge--dashed" d="M188,426 L188,458 Q188,468 198,468 L400,468 Q410,468 410,478 L410,492" marker-end="url(#mh-loop-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="218" y="459" width="218" height="18" rx="3"/>
+    <text x="327" y="468" text-anchor="middle" dominant-baseline="central">预算耗尽 / 无可用端点（进入外循环）</text>
+  </g>
+
+  <!-- 决策3 -> 沿最外侧左通道回外循环顶，零交叉 -->
+  <path class="am-edge am-edge--dashed" d="M312,520 L32,520 Q22,520 22,510 L22,126 Q22,116 32,116 L300,116" marker-end="url(#mh-loop-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="44" y="511" width="256" height="18" rx="3"/>
+    <text x="172" y="520" text-anchor="middle" dominant-baseline="central">是：换模型名（保透传四字段）+ 回写历史</text>
+  </g>
+
+  <!-- 决策3 -> 右：无兜底抛错 -->
+  <path class="am-edge am-edge--dashed" d="M508,520 L596,520" marker-end="url(#mh-loop-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="526" y="511" width="56" height="18" rx="3"/>
+    <text x="554" y="520" text-anchor="middle" dominant-baseline="central">无兜底</text>
+  </g>
+</g>
+
+<!-- 节点层 -->
+<g>
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="245" y="18" width="330" height="36" rx="3"/>
+    <text x="410" y="36" text-anchor="middle" dominant-baseline="central" class="am-node-text">ModelRequest(app_id, logical_model)</text>
+  </g>
+
+  <g class="am-node am-node--diamond">
+    <polygon class="am-node-shape" points="410,88 518,116 410,144 302,116"/>
+    <text x="410" y="116" text-anchor="middle" dominant-baseline="central" class="am-node-text">model 已在 visited 中?</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-note" x="596" y="98" width="196" height="36" rx="3"/>
+    <text x="694" y="116" text-anchor="middle" dominant-baseline="central" class="am-note-text">抛出 FallbackLoopError</text>
+  </g>
+
+  <g class="am-node am-node--rect am-node--hi">
+    <rect class="am-node-shape" x="160" y="208" width="500" height="36" rx="3"/>
+    <text x="410" y="226" text-anchor="middle" dominant-baseline="central" class="am-node-text">过滤禁用/熔断 + 动态权重 → Router 选 Endpoint → Provider 调用</text>
+  </g>
+
+  <g class="am-node am-node--diamond">
+    <polygon class="am-node-shape" points="410,276 508,304 410,332 312,304"/>
+    <text x="410" y="304" text-anchor="middle" dominant-baseline="central" class="am-node-text">本次物理调用结果?</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="84" y="390" width="208" height="36" rx="3"/>
+    <text x="188" y="408" text-anchor="middle" dominant-baseline="central" class="am-node-text">429 降权 / 5xx 熔断 + 退避</text>
+  </g>
+
+  <g class="am-node am-node--rect am-node--hi">
+    <rect class="am-node-shape" x="308" y="390" width="204" height="36" rx="3"/>
+    <text x="410" y="408" text-anchor="middle" dominant-baseline="central" class="am-node-text">记账 → after_response 返回</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-note" x="594" y="390" width="172" height="36" rx="3"/>
+    <text x="680" y="408" text-anchor="middle" dominant-baseline="central" class="am-note-text">Fast-Fail 直接上抛</text>
+  </g>
+
+  <g class="am-node am-node--diamond">
+    <polygon class="am-node-shape" points="410,492 508,520 410,548 312,520"/>
+    <text x="410" y="520" text-anchor="middle" dominant-baseline="central" class="am-node-text">配置了 fallback_model?</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-note" x="596" y="502" width="196" height="36" rx="3"/>
+    <text x="694" y="520" text-anchor="middle" dominant-baseline="central" class="am-note-text">on_error 并抛出终态异常</text>
+  </g>
+</g>
+</svg>

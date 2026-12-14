@@ -1,0 +1,978 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plaud Model Hub：统一大模型网关架构与容错全景 · Study Notes</title>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
+<script src="../assets/tutorial.js" defer></script>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" href="../index.html">Work 生产复盘<small>Model Hub · 路由调度 · 故障治理</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找专题</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找 Work 专题" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="Work 目录">
+          <a class="chapter-link chapter-home" href="../index.html">← 返回笔记总书架</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+
+  <main class="content">
+    <div class="reading">
+      <p class="reading-rule"><a href="../index.html">← 笔记总书架</a> · 源文件：<code>work/model-hub/PlaudModelHub完全指南.md</code></p>
+
+      <article class="chapter" id="model-hub-guide">
+        <header class="chapter-header">
+          <span class="kind">WORK 生产复盘 · PLAUD AI PLATFORM 统一大模型基础设施</span>
+          <h2>Plaud Model Hub：统一大模型网关架构与容错全景</h2>
+        </header>
+
+        <div class="am-md">
+          <p><strong>一句话本质：</strong>Plaud Model Hub 是<strong>进程内统一大模型调用网关 SDK（LLM Gateway SDK）</strong>。业务代码只传 <code>app_id</code> 和 <code>logical_model</code> 两个逻辑标识，多厂商 API 方言差异、端点路由、429 自适应降权、5xx 熔断隔离、跨模型 Fallback、连接池复用与观测追踪全部收敛在单一入口 <code>CoreEngine.invoke()</code> 内部闭环完成。</p>
+          <p><strong>整条主线：</strong><code>3 个入口打包 ModelRequest → CoreEngine（外 Fallback + 内 Retry）← 插件提供排除集与动态权重 → Router 选定物理 Endpoint → 合并该端点默认参数 → Provider 三模式分派 → 尝试级回写插件状态 → 入口还原为业务对象</code>。</p>
+          <p>本笔记围绕四个核心生产问题展开，所有结论与代码均对应 <code>plaud-model-hub</code> 实际实现：</p>
+          <ul>
+            <li><strong>抽象与接入怎么拆</strong>：3 个入口如何映射到 3 种调用模式？为什么入口层不写厂商方言，改 1 行代码就能无感接入？</li>
+            <li><strong>参数透传与方言坑怎么防</strong>：为什么 <code>ChatModelHub(...)</code> 构造器会静默吞参数？为什么 <code>temperature=None</code> 会把 reasoning 模型打成 400？Gemini 白名单与 OpenAI 整袋透传有何本质区别？</li>
+            <li><strong>429 限流与 5xx 宕机怎么治</strong>：为什么 429 不能直接二值熔断？滑动窗口自适应降权 + 流量守恒重分配如何避免备用小端点连环雪崩？Plugin 体系如何在运行期做到零 <code>isinstance</code> 开销？</li>
+            <li><strong>OpenAI / Claude / Gemini 协议有何差异</strong>：三家在工具调用往返格式、结构化输出写法与思考态约束上有哪些实战踩坑？</li>
+          </ul>
+        </div>
+
+        <!-- ==================== 1. 全局系统架构 ==================== -->
+        <section class="lesson-section" id="sec-arch">
+          <h3>1. 全局系统架构：三层抽象、三种模式与完整调用闭环</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>业务服务直接硬编码调 OpenAI / Anthropic / Gemini 原生 SDK 会很快撞上四堵墙：各家参数和消息格式不兼容、单端点 429 或 5xx 直接把业务打挂、预付费专享算力（如 GSU / Provisioned Throughput）和按量付费（PayGo）无法动态配比、以及各团队重试与埋点口径混乱。Model Hub 的解法是把调用拆成<strong>协议无关管控域</strong>和<strong>方言隔离带</strong>两层：</p>
+            </div>
+
+            <figure class="am-diagram am-flow">
+              <img class="lesson-svg" src="../assets/diagrams/diagram-model-hub-arch-overview.svg" width="820" height="560" alt="Plaud Model Hub 全局架构与请求流转图：展示 Entry Layer、ConfigStore、CoreEngine、Plugins、Router、Provider 三岔分派与 ClientPool" loading="lazy">
+              <figcaption>Plaud Model Hub 全局架构流转图（点击右上角「放大查看」可无损缩放）：CoreEngine 不碰厂商格式，所有翻译留在 Provider 三岔分派边界内。</figcaption>
+            </figure>
+
+            <div class="am-md">
+              <h4>1.1 三层核心抽象：业务要什么、这次去哪里、怎么通信</h4>
+              <p>一句话理顺三者分工：<strong><code>Logical Model</code> 描述业务要什么</strong>，<strong><code>Endpoint</code> 决定本次去哪里</strong>，<strong><code>Provider</code> 决定如何与那里通信</strong>。</p>
+              <div class="am-table-wrap"><table>
+                <thead>
+                  <tr>
+                    <th>抽象层</th>
+                    <th>具体示例</th>
+                    <th>核心职责</th>
+                    <th>守住的边界</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Logical Model</strong><br>逻辑模型名</td>
+                    <td><code>summary:gemini-2.5-pro</code><br><code>chat-gpt4o</code></td>
+                    <td>业务代码唯一交互标识；映射到一组候选 Endpoint、路由策略与 Fallback 链</td>
+                    <td>业务永远不写死机房地域、物理模型版本号或 API Key</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Endpoint</strong><br>物理调用目标</td>
+                    <td><code>gemini-us-east-gsu (weight=70)</code><br><code>gemini-jp-paygo (weight=30)</code></td>
+                    <td>定义厂商、物理模型、地域/URL、凭证引用、基础权重、超时与端点默认参数</td>
+                    <td>不是独占物理机；熔断器、滑窗降权与限流器均按 Endpoint 维护独立状态</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Provider</strong><br>协议与驱动适配</td>
+                    <td><code>OpenAIProvider</code><br><code>AnthropicProvider</code> / <code>GenAIProvider</code></td>
+                    <td>处理统一编解码、同风格透传或跨风格 Adapter 翻译，并经 <code>ClientPool</code> 发物理请求</td>
+                    <td>所有厂商方言与 SDK 差异都在此隔离，严禁泄漏进 <code>CoreEngine</code></td>
+                  </tr>
+                </tbody>
+              </table></div>
+
+              <h4>1.2 三个入口 × 三种调用模式映射（先分清谁处理方言）</h4>
+              <p>三个入口最终都打包成 <code>ModelRequest</code> 汇入唯一的 <code>CoreEngine.invoke()</code>，<strong>100% 共享底层路由、限流、降权、熔断与观测</strong>。注意入口与模式不是一一对应，且<strong>入口层（<code>ChatModelHub</code> / <code>ModelHubClient</code>）绝不写各厂商方言</strong>——它们只负责打包信封、透传参数和回程还原对象，真正的协议翻译永远在选定 Endpoint 后的 <code>Provider</code> 层完成：</p>
+              <div class="am-table-wrap"><table>
+                <thead>
+                  <tr>
+                    <th>接入入口（3 个）</th>
+                    <th>底层调用模式（3 种）</th>
+                    <th>格式转换</th>
+                    <th>回程返回对象</th>
+                    <th>适用场景</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong><code>ChatModelHub</code></strong><br>（LangChain）</td>
+                    <td>① 统一模式（<code>Unified</code>）</td>
+                    <td><strong>2 次</strong><br>（编码 + 解码）</td>
+                    <td><code>AIMessage</code> / <code>AIMessageChunk</code></td>
+                    <td>LangChain / LangGraph Agent 业务</td>
+                  </tr>
+                  <tr>
+                    <td><strong><code>ModelHubClient</code></strong><br>（纯 Python）</td>
+                    <td>① 统一模式（<code>Unified</code>）</td>
+                    <td><strong>2 次</strong><br>（编码 + 解码）</td>
+                    <td>统一 <code>ModelResponse</code></td>
+                    <td>无框架依赖的标准 Python 微服务</td>
+                  </tr>
+                  <tr>
+                    <td rowspan="2"><strong><code>SDK Wrapper</code></strong><br>（如 <code>wrap_openai</code>）</td>
+                    <td>② 同风格透传（<code>SAME_STYLE</code>）</td>
+                    <td><strong>0 次</strong><br>（原生直通）</td>
+                    <td rowspan="2">原生 SDK 对象<br>（如 <code>ChatCompletion</code>）</td>
+                    <td>已有 OpenAI SDK 代码，改 1 行接入（命中 OpenAI 兼容家族）</td>
+                  </tr>
+                  <tr>
+                    <td>③ 跨风格透传（<code>CROSS_STYLE</code>）</td>
+                    <td><strong>双向 Adapter</strong></td>
+                    <td>OpenAI 业务在故障时紧急 Fallback 到 Claude / Gemini 兜底</td>
+                  </tr>
+                </tbody>
+              </table></div>
+
+              <h4>1.3 一次完整调用的 8 步闭环（附 429 重试切换实战推演）</h4>
+              <p>把上面所有模块串成一条时间线，一次业务请求内部可能包含多次物理尝试（<code>attempt ≠ request</code>）：</p>
+              <ol>
+                <li><strong>入口建信封</strong>：<code>ChatModelHub</code> / <code>ModelHubClient</code> / <code>SDK Wrapper</code> 构造统一信封 <code>ModelRequest</code>，经 <code>DirectProviderTransport</code> 进程内交给 <code>CoreEngine</code>。</li>
+                <li><strong>配置解析与请求准备</strong>：按 <code>app_id + logical_model</code> 从 <code>RuntimeConfig</code> 取出候选 Endpoint、路由策略与 Fallback 规则，建立上下文并执行请求级 <code>before_request</code>。</li>
+                <li><strong>每次尝试前重新过滤与算权</strong>：剔除配置禁用、本请求已失败端点，以及插件给出的熔断 OPEN / 限流排除集；向 <code>WeightAdjustmentProvider</code> 拉取实时乘数。</li>
+                <li><strong>Router 选坐标</strong>：<code>Router.choose()</code> 选出目标 Endpoint，解析凭证生成 <code>RoutingDecision</code>（含物理 <code>model</code>、<code>base_url</code>、超时等，不覆盖原始 <code>logical_model</code>）。</li>
+                <li><strong>路由后合并有效参数</strong>：基于本次选中的 Endpoint 执行 <code>_effective_request()</code> 合并端点默认参数（必须在选路后合并，防止把上一个厂商的默认参数污染到新端点）。</li>
+                <li><strong>Provider 分派与物理调用</strong>：按统一 / 同风格 / 跨风格模式处理报文，从 <code>ClientPool</code> 取可复用 SDK Client 发起请求。</li>
+                <li><strong>尝试级状态反馈</strong>：无论成功还是失败，立即通过 <code>InvocationLifecycleHook</code> 通知端点治理插件更新滑窗、限流与熔断计数。</li>
+                <li><strong>成功收尾或按域救援</strong>：成功则回写耗时、用量与 <code>fallback_history</code>，执行 <code>after_response</code> 并还原入口类型（如 <code>AIMessage</code> 或原生 <code>ChatCompletion</code>）；失败则按错误分类决定 Retry、Failover、Fallback 或直接上抛。</li>
+              </ol>
+
+              <p><strong>具体推演：</strong>假设调用 <code>summary-primary</code>（候选 A、B），策略允许 A 遇 429 按 <code>Retry-After</code> 重试 1 次，失败再 Failover 到 B：</p>
+              <div class="am-table-wrap"><table>
+                <thead>
+                  <tr>
+                    <th>阶段</th>
+                    <th>当前请求动作</th>
+                    <th>跨请求运行状态变化</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Attempt 1：A → 429</strong></td>
+                    <td>通知失败 → 限流器解析 <code>Retry-After</code> → 精确退避等待</td>
+                    <td>A 的滑动窗口写入 1 条 429 样本，权重开始下调（但不触发熔断）</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Attempt 2：A → 429</strong></td>
+                    <td>重试 A 仍 429 → 将 A 加入本请求已失败集合，准备切换端点</td>
+                    <td>A 再添 1 条 429 样本；<strong>这条失败不会被后续的业务成功抹掉</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>Attempt 3：B → 200</strong></td>
+                    <td>重新过滤并选中 B → 合并 B 的端点默认参数 → 调用成功</td>
+                    <td>成功样本记入 B 的滑窗；A 的历史 429 保留至窗口自然过期</td>
+                  </tr>
+                  <tr>
+                    <td><strong>交付业务结果</strong></td>
+                    <td>返回业务正常结果（1 笔请求、3 次尝试、2 次追加重试）</td>
+                    <td><strong>口径区分</strong>：最终业务成功率 100%，但尝试级 429 率为 2/3（66.7%）</td>
+                  </tr>
+                </tbody>
+              </table></div>
+
+              <h4>1.4 四条硬设计原则</h4>
+              <ul>
+                <li><strong>单一入口（Single Entrypoint）</strong>：所有上层入口必须经过 <code>CoreEngine.invoke()</code>，不留旁路，保证限流、熔断和埋点不漏网。</li>
+                <li><strong>组合而非深继承（Has-a）</strong>：Transport 持有 Engine，Engine 组合 Router 与插件链，Provider 持有 ClientPool，模块可独立单测替换。</li>
+                <li><strong>翻译永远是 Provider 内政</strong>：<code>core/engine.py</code> 与 <code>core/router.py</code> 严禁出现 <code>if provider == "openai"</code>。</li>
+                <li><strong>扩展数据结构而非接口签名</strong>：核心签名锁定为 <code>invoke(request)</code>，新厂商参数一律通过 <code>provider_params</code> 透传袋扩展。</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 2. 参数透传与方言治理 ==================== -->
+        <section class="lesson-section" id="sec-passthrough">
+          <h3>2. 参数透传与方言治理：三个真实生产踩坑全解析</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p><strong>职责分工先看清：</strong><code>ChatModelHub</code> 和 <code>ModelHubClient</code> 处于接入层，发请求前根本不知道最终会路由到哪家厂商，因此<strong>它们不处理厂商方言，只负责把参数装进袋子</strong>（抽顶层统一字段 <code>temperature</code> / <code>max_tokens</code>，其余原样放进 <code>ModelRequest.provider_params</code>）；<code>CoreEngine</code> 选定 Endpoint 后再把 YAML 端点默认参数与调用参数浅合并；最后由具体 <strong><code>Provider</code> 拆袋子并按各家方言发请求</strong>。</p>
+              <ul>
+                <li>99% 的厂商原生参数放在 YAML endpoint 的 <code>extra.provider_params</code> 或单次调用的 <code>.bind(...)</code> / <code>invoke(**kwargs)</code> 里（<code>ModelHubClient</code> 直接传 <code>provider_params={...}</code>）。</li>
+                <li>唯二例外是 <code>temperature</code> 和 <code>max_tokens</code>——抽为 <code>ModelRequest</code> 顶层统一字段，由各 Provider 翻译归位。</li>
+                <li>合并分两阶段：<strong>解析期</strong> <code>_merge_extra</code>（provider 预设 &lt; credential &lt; endpoint，对 <code>provider_params</code> 做一层深合并）+ <strong>运行期</strong> <code>_effective_request</code>（YAML 默认 &lt; 单次调用，浅合并覆盖同名 key）。</li>
+              </ul>
+            </div>
+
+            <figure class="am-diagram am-flow">
+              <img class="lesson-svg" src="../assets/diagrams/diagram-model-hub-param-passthrough.svg" width="820" height="560" alt="Plaud Model Hub 参数透传双阶段合并与三类 Provider 处理流程图" loading="lazy">
+              <figcaption>参数透传全链路：解析期三层合并 + 运行期单次调用覆盖，最终按 OpenAI 整袋透传、Anthropic 整袋 + pop、Gemini 白名单三种截然不同的机制进入原生 SDK。</figcaption>
+            </figure>
+
+            <div class="am-md">
+              <h4>2.1 踩坑一：ChatModelHub 构造器的 <code>extra='ignore'</code> 静默吞参数</h4>
+              <p>LangChain 的 <code>BaseChatModel</code> 继承自 Pydantic <code>BaseModel</code>，其 <code>model_config</code> 设为 <code>{'extra': 'ignore'}</code>。这意味着 <code>ChatModelHub(...)</code> 有两条完全不同的入参通道：</p>
+              <ul>
+                <li><strong>通道 A（构造器白名单，约 13 个字段）</strong>：只认 <code>app_id</code> / <code>env</code> / <code>region</code> / <code>model</code> / <code>temperature</code> / <code>max_tokens</code> / <code>timeout</code> / <code>session_id</code> / <code>trace_id</code> 等显式声明字段。写成 <code>ChatModelHub(temperature=0.7, reasoning_effort="low")</code> 时，<strong><code>reasoning_effort</code> 会被 Pydantic 直接静默丢弃——既不报错也不生效</strong>。</li>
+                <li><strong>通道 B（调用期 <code>**kwargs</code>）</strong>：<code>llm.invoke(msgs, reasoning_effort="low")</code> 或 <code>llm.bind(reasoning_effort="low")</code> 不做白名单校验；<code>_build_request</code> 会先 <code>pop</code> 出 <code>temperature</code> / <code>max_tokens</code> 放入顶层统一字段，其余所有 kwargs 全部装入 <code>provider_params</code>。</li>
+              </ul>
+
+              <h4>2.2 踩坑二：为什么 <code>temperature=None</code> 会把 Reasoning 模型打成 400？</h4>
+              <p>为什么 <code>temperature</code> 名字在三家厂商都一样，却必须单独提取、不能放进 <code>**provider_params</code> 整袋解包？<strong>决定性原因是 Python 的 <code>**dict</code> 解包无法表达「字段缺席」</strong>：</p>
+              <ol>
+                <li>若把默认值 <code>{"temperature": None}</code> 放进字典解包，会变成 <code>create(temperature=None)</code>。</li>
+                <li>OpenAI SDK 严格区分 <code>NotGiven</code>（哨兵，请求体里不发该字段）和 <code>None</code>（序列化为 JSON <code>"temperature": null</code> 发给服务端）。</li>
+                <li>普通模型容忍 <code>null</code>，但 <strong>reasoning 模型（o1 / o3 / gpt-5 系）锁死了采样温度校验，收到任何值（包括 <code>null</code>）直接返回 HTTP 400</strong>。</li>
+              </ol>
+
+              <figure class="am-codeblock">
+                <figcaption class="am-code-head"><span class="am-code-title">providers/openai.py · temperature 的 None 守卫（缺失则不发字段）</span><span class="am-code-lang">python</span></figcaption>
+                <pre class="am-code"><code data-lang="python"># 关键守卫：**provider_params 整袋解包无法逐字段过滤 None
+opt_params: dict[str, Any] = {}
+if request.temperature is not None:
+    opt_params["temperature"] = request.temperature
+if request.max_tokens is not None:
+    opt_params["max_tokens"] = request.max_tokens
+
+# 未传 temperature 时该字段彻底缺席（NotGiven），reasoning 模型不再报 400
+resp = client.chat.completions.create(
+    model=decision.model,
+    messages=native_messages,
+    **opt_params,
+    **provider_params,
+)</code></pre>
+              </figure>
+
+              <h4>2.3 踩坑三：三类 Provider 处理差异与 Gemini <code>max_output_tokens</code> 静默丢弃 Bug</h4>
+              <div class="am-table-wrap"><table>
+                <thead>
+                  <tr>
+                    <th>Provider 家族</th>
+                    <th>处理 <code>provider_params</code> 的机制</th>
+                    <th>工程后果</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>OpenAI / Azure</strong></td>
+                    <td><strong>整袋透传</strong> <code>**provider_params</code>，不做筛选</td>
+                    <td>写什么发什么；key 拼错会直接被原生 SDK 报 400，容易发现</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Anthropic</strong><br>(直连 / Vertex / Bedrock)</td>
+                    <td><strong>整袋透传 + 显式 <code>pop</code></strong>：<br><code>pp.pop("max_tokens", req.max_tokens)</code></td>
+                    <td><code>provider_params</code> 优先于统一字段（ADR-010）；Vertex 会额外剔除不支持参数</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Gemini (GenAI)</strong></td>
+                    <td><strong>白名单逐项 <code>.get()</code></strong> 组装 <code>GenerateContentConfig</code></td>
+                    <td><strong>不在白名单里的 key 会被静默丢弃、不报错</strong>；搬运 Claude 配置到 Gemini 时最容易踩坑</td>
+                  </tr>
+                </tbody>
+              </table></div>
+
+              <div class="am-callout am-callout--warn">
+                <div class="am-callout-title">真实修复实录：Gemini <code>max_output_tokens</code> 静默丢弃（PR #65）</div>
+                <p>早期 <code>genai.py</code> 的 <code>_build_config</code> 只把统一字段 <code>request.max_tokens</code> 翻译成 <code>max_output_tokens</code>，白名单漏掉了 <code>provider_params</code> 中的 <code>max_output_tokens</code> / <code>max_tokens</code>，导致写在 YAML 里的最大输出限制被静默吃掉。PR #65 补齐后形成与 Anthropic 对齐的 5 级优先级（高 → 低）：<br>
+                <code>1. per-call max_output_tokens</code> &gt; <code>2. per-call max_tokens</code> &gt; <code>3. YAML provider_params.max_output_tokens</code> &gt; <code>4. YAML provider_params.max_tokens</code> &gt; <code>5. 统一字段 request.max_tokens</code>。</p>
+              </div>
+
+              <h4>2.4 生产速查：参数到底该写在哪里？</h4>
+              <div class="am-table-wrap"><table>
+                <thead>
+                  <tr>
+                    <th>需求</th>
+                    <th>正确写法</th>
+                    <th>常见误区</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>端点默认原生参数（<code>thinking_config</code> / <code>reasoning</code>）</td>
+                    <td>YAML endpoint 的 <code>extra.provider_params</code></td>
+                    <td>塞进 <code>ChatModelHub(...)</code> 构造器会被静默丢弃</td>
+                  </tr>
+                  <tr>
+                    <td>单次调用临时覆盖原生参数</td>
+                    <td><code>llm.bind(...)</code> 或 <code>llm.invoke(msgs, **kwargs)</code></td>
+                    <td>注意运行期是浅合并，嵌套 dict 会整块替换而非子键合并</td>
+                  </tr>
+                  <tr>
+                    <td>Azure 专属 <code>api_version</code></td>
+                    <td>写在 endpoint 的 <code>extra</code> <strong>顶层</strong>（由 <code>azure_openai</code> 直接读取）</td>
+                    <td>放进 <code>extra.provider_params</code> 会被错当成 <code>create()</code> 入参</td>
+                  </tr>
+                  <tr>
+                    <td>给 Gemini 扩展白名单外的新字段</td>
+                    <td>修改 <code>providers/genai.py</code> 的 <code>_build_config</code> 白名单</td>
+                    <td>光改 YAML 不会报错但完全不生效</td>
+                  </tr>
+                </tbody>
+              </table></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 3. CoreEngine 核心编排 ==================== -->
+        <section class="lesson-section" id="sec-engine">
+          <h3>3. CoreEngine 编排引擎：双层嵌套循环、路由策略与流式边界</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p><code>CoreEngine</code> 把「端点级高可用」和「模型级容灾」拆成<strong>内外两层嵌套循环</strong>：内循环在同一逻辑模型下消化瞬时故障，只有当当前模型全部候选耗尽或重试预算用完，外循环才触发跨模型 Fallback。</p>
+            </div>
+
+            <figure class="am-diagram am-flow">
+              <img class="lesson-svg" src="../assets/diagrams/diagram-model-hub-engine-loops.svg" width="820" height="620" alt="CoreEngine 双层嵌套循环状态机：外循环跨模型 Fallback 与环路检测，内循环端点重试与 Failover" loading="lazy">
+              <figcaption>CoreEngine 双层循环编排图：内循环只切同模型 Endpoint，外循环切逻辑模型并检查 <code>visited_models</code> 防环路；跨模型跃迁必须保留透传四字段。</figcaption>
+            </figure>
+
+            <div class="am-md">
+              <h4>3.1 外循环核心防线：Fallback 环路检测与元数据回写</h4>
+              <p>多团队维护配置时极易写出隐蔽环路（A → B → C → A）。外循环传递 <code>visited_models</code> 集合，一旦命中重复节点立刻抛出 <code>FallbackLoopError</code> 阻断递归；同时任何跨模型降级都会把跃迁记录追加进 <code>response.metadata.fallback_history</code>，并且必须完整保留透传四字段（<code>passthrough_mode</code> / <code>source_style</code> / <code>raw_request</code> / <code>raw_method</code>），否则跨风格兜底会丢失原始入参。</p>
+              <figure class="am-codeblock">
+                <figcaption class="am-code-head"><span class="am-code-title">外循环骨架 · Fallback 环路死锁检测与降级轨迹回写</span><span class="am-code-lang">python</span></figcaption>
+                <pre class="am-code"><code data-lang="python">def _invoke_with_fallback(
+    self, logical_model: str, request: ModelRequest, visited: list[str] | None = None
+) -&gt; ModelResponse:
+    visited = visited or []
+    if logical_model in visited:
+        chain = " -&gt; ".join([*visited, logical_model])
+        raise FallbackLoopError(f"Detected fallback cycle: {chain}")
+
+    visited.append(logical_model)
+    try:
+        return self._invoke_single_model(logical_model, request)
+    except NoAvailableEndpointError as err:
+        fallback_target = self._get_fallback_model(logical_model)
+        if not fallback_target:
+            raise err
+        # 切换逻辑模型名，同时保留原始透传四字段（raw_request / source_style 等）
+        next_req = request.with_logical_model(fallback_target)
+        resp = self._invoke_with_fallback(fallback_target, next_req, visited)
+        resp.metadata.fallback_history.append({
+            "from_model": logical_model,
+            "to_model": fallback_target,
+            "reason": str(err),
+        })
+        return resp</code></pre>
+              </figure>
+
+              <h4>3.2 三种路由策略对比与 <code>weight</code> vs <code>priority</code></h4>
+              <div class="am-table-wrap"><table>
+                <thead>
+                  <tr>
+                    <th>路由策略</th>
+                    <th>调度机制</th>
+                    <th>典型生产场景</th>
+                    <th>注意事项</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong><code>WEIGHTED_RANDOM</code></strong><br>（加权随机 · 默认）</td>
+                    <td>按「基础权重 × 动态乘数」计算概率随机抽样</td>
+                    <td>预付费 GSU（70%）+ 按量 PayGo（30%）混合配比</td>
+                    <td>自适应降权联动的主力策略；直接按有效权重占比理解选择概率</td>
+                  </tr>
+                  <tr>
+                    <td><strong><code>ROUND_ROBIN</code></strong><br>（平滑轮询）</td>
+                    <td>在全部健康候选间轮流派发</td>
+                    <td>同一厂商多个等额 API Key 均匀打散并发</td>
+                    <td>无法表达异构算力容量或计费成本差异</td>
+                  </tr>
+                  <tr>
+                    <td><strong><code>PRIORITY</code></strong><br>（阶梯优先级）</td>
+                    <td>按 <code>priority</code> 升序严格优先打最高优先级组；高优全灭才切下一档</td>
+                    <td>私有化 / 预付费绝对主备冷切</td>
+                    <td>备用端点平时零流量，切流瞬间需注意冷启动与配额爬坡</td>
+                  </tr>
+                </tbody>
+              </table></div>
+              <p><strong>辨析：</strong><strong><code>Router</code> 是核心调度器而非插件</strong>——它只在同一个 <code>logical_model</code> 下结合插件给出的排除集与权重乘数选物理 Endpoint（只有全部 Endpoint 耗尽，外层 Engine 才 Fallback 换模型）。参数上，<code>priority</code> 决定分层先后，<code>weight</code> 决定同梯队内的流量比例。</p>
+
+              <h4>3.3 流式响应（Streaming）的「已交付边界」与两阶段恢复</h4>
+              <p>流式调用拿回迭代器<strong>不等于</strong>调用成功——异常可能在拿迭代器时爆发，也可能在吐出第 10 个 chunk 后断连。因为发给用户的文本和工具调用无法撤回，Model Hub 把流式故障严格切为两段：</p>
+              <ul>
+                <li><strong>首 chunk 之前报错</strong>：用户尚未收到任何字节，<code>wrap_async_stream</code> 拦截首 token 超时或垃圾输出并抛出 <code>ProviderError</code>，走 Engine 标准 Failover 透明换端重跑。</li>
+                <li><strong>首 chunk 之后报错</strong>：调用插件链 <code>on_stream_provider_error</code>，取第一个非 <code>ABORT</code> 的 <code>ContinuationDecision</code>：
+                  <ul>
+                    <li><code>ABORT</code>（默认）：停止流并上抛异常，不把残缺响应伪装成完整成功。</li>
+                    <li><code>RETRY_ORIGINAL</code>：换下一个健康端点从头重跑（需业务侧接受重新输出）。</li>
+                    <li><code>RETRY_RESUME</code>：把已产出文本注入为 assistant 消息上下文，换端让模型无缝续写。</li>
+                  </ul>
+                </li>
+              </ul>
+              <p><strong>底层约束：</strong><code>wrap_async_stream</code> 链只对<strong>原生 async Provider</strong>生效；由 <code>_sync_to_async_stream</code> 包装的同步 Provider 不触发此 hook，因为 <code>asyncio.wait_for</code> 无法真正中断阻塞在线程池里的底层同步读取。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 4. 三级容错体系 ==================== -->
+        <section class="lesson-section" id="sec-resilience">
+          <h3>4. 三级容错体系：区分 429、5xx 与 4xx 的正交治理</h3>
+          <div class="lesson-body"><div class="am-md">
+            <p>承接第 3 节的双层循环，容错按<strong>故障性质正交分流</strong>：<strong>L1（内循环 Retry + Failover）</strong>消化瞬时抖动与单次 429；<strong>L2（端点状态）</strong>将 <strong>5xx/超时</strong> 交给断路器 <code>CircuitBreakerPlugin</code>（<code>CLOSED → OPEN 冷却 30s → HALF_OPEN 单探针</code>），将 <strong>429</strong> 排除在熔断之外改走自适应降权；<strong>L3（外循环 Fallback）</strong>仅在全端点耗尽时切备用逻辑模型。</p>
+
+            <h4>故障类型与流转动作决策矩阵</h4>
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>错误信号</th>
+                  <th>故障本质</th>
+                  <th>L1（内循环）</th>
+                  <th>L2（端点状态）</th>
+                  <th>L3（外循环 Fallback）</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>429 Rate Limit</strong></td>
+                  <td>配额触顶，服务未坏</td>
+                  <td>按 <code>Retry-After</code> 同端重试 1 次 → 仍 429 则 Failover</td>
+                  <td><strong>不熔断</strong>；滑窗统计触发自适应降权</td>
+                  <td>仅全部候选不可用或预算耗尽时触发</td>
+                </tr>
+                <tr>
+                  <td><strong>500 / 502 / 503 / 529</strong><br>（529 为 Anthropic 过载）</td>
+                  <td>服务端故障或链路瞬断</td>
+                  <td>立即 Failover 切换平级健康端点</td>
+                  <td>累计失败次数，达阈值跳闸 <code>OPEN</code> 冷却 30s</td>
+                  <td>所有端点均 <code>OPEN</code> 时立刻触发 Fallback</td>
+                </tr>
+                <tr>
+                  <td><strong>Connect / Read Timeout</strong></td>
+                  <td>网络拥塞或上游挂起</td>
+                  <td>预算内切换健康端点重试（注意超时不保证上游未执行）</td>
+                  <td>计入断路器失败统计</td>
+                  <td>全部候选耗尽时触发 Fallback</td>
+                </tr>
+                <tr>
+                  <td><strong>401 / 403 Auth Error</strong></td>
+                  <td>Key 欠费、过期或权限错</td>
+                  <td><strong>禁止同端点原样重试</strong></td>
+                  <td>告警并隔离该问题端点（视错误分类切其他 Key）</td>
+                  <td>同模型无其他有效 Key 时视配置切兜底模型</td>
+                </tr>
+                <tr>
+                  <td><strong>400 Bad Request</strong><br>（参数错 / 上下文超长）</td>
+                  <td>确定性入参错误</td>
+                  <td><strong>Fast-Fail，绝不重试</strong></td>
+                  <td>不污染端点健康度</td>
+                  <td><strong>不 Fallback</strong>，原样抛出给业务方</td>
+                </tr>
+              </tbody>
+            </table></div>
+            <p><strong>排查请求放大提醒：</strong>底层原生 SDK（如 <code>openai</code>、<code>anthropic</code>）默认自带 HTTP 重试，Hub 的一次 Provider Attempt 可能已经包含多次物理 HTTP 请求。生产配置应将底层 SDK <code>max_retries=0</code>，把重试预算统一收归 Model Hub 管控。</p>
+          </div></div>
+        </section>
+
+        <!-- ==================== 5. 自适应权重算法 ==================== -->
+        <section class="lesson-section" id="sec-adaptive">
+          <h3>5. 自适应权重算法：滑动窗口、下限探针与流量守恒重分配</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <h4>5.1 为什么 429 用二值熔断会引发连环雪崩？</h4>
+              <p>假设主力端点 A（高配额 GSU，权重 90）和备用端点 B（小配额 PayGo，权重 10）。高峰期 A 偶发 429，如果像传统微服务那样把 A 硬熔断（权重归 0），A 上原本 90% 的流量会在 1 毫秒内全量砸向 B；B 配额瞬间被打爆报 429 并被熔断；等 A 冷却结束又 90% 流量瞬间回灌再次打爆——整个集群在「全灭 ↔ 震荡」里死循环。</p>
+              <p><strong>正确解法是把 429 当作连续信号：按实时错误率渐进打折降权，同时保留下限探针，并把扣出的权重守恒地分摊给完全健康的端点。</strong></p>
+
+              <h4>5.2 滑动窗口（<code>deque</code>）与下限探针（<code>min_weight_ratio = 0.1</code>）</h4>
+              <p>每个 Endpoint 维护一个双端队列 <code>deque[(timestamp, is_429)]</code>，默认窗口 <code>window_size_seconds = 120s</code>。每次查询先 <code>popleft()</code> 淘汰过期样本，再按窗口内实时比值计算乘数（默认 <code>penalty_factor = 1.5</code>，<code>min_weight_ratio = 0.1</code>）：</p>
+              <figure class="am-codeblock">
+                <figcaption class="am-code-head"><span class="am-code-title">滑动窗口错误率与惩罚乘数（默认 window=120s, penalty_factor=1.5, min_ratio=0.1）</span><span class="am-code-lang">python</span></figcaption>
+                <pre class="am-code"><code data-lang="python">error_rate = count_429_in_window / total_calls_in_window
+multiplier = max(min_weight_ratio, 1.0 - error_rate * penalty_factor)
+
+# 示例：120s 窗口内 8 次调用、3 次 429 → error_rate = 37.5%
+# multiplier = max(0.1, 1.0 - 0.375 * 1.5) = 0.4375
+# 当 error_rate >= 60% 时触底 multiplier = 0.10（保留 10% 原始权重作为被动探针）</code></pre>
+              </figure>
+              <p><strong>为什么乘数最低压到 0.1 而不降到 0？</strong>降到 0 之后 Router 永不再选该端点，上游配额恢复了也没人知道，必须额外写冷却定时器与 <code>HALF_OPEN</code> 状态机。保留 0.1 权重意味着用少量真实业务请求充当<strong>免费探针</strong>——配额没恢复时这小股请求被 L1 救援链兜住不丢失；一旦配额恢复，探测请求成功立刻拉低窗口 429 比例，权重自然平滑回升。</p>
+
+              <h4>5.3 核心痛点与解法：为什么仅自降权不够，必须做「守恒重分配」？</h4>
+              <p>加权随机的选中概率是 <code>weight_i / Σ weight</code>。如果每个节点只管自己打折（不把扣掉的权重补给健康节点），备用小端点会撞上 <strong>base weight 天花板</strong>：以生产真实配置 <code>gemini=66, gpt-5=34, gpt-4-1=1, o3=1</code>（总权重 102）为例，当两大主力同时 100% 429 触底 <code>m=0.1</code> 时：</p>
+              <ul>
+                <li><strong>仅自降权（无重分配）</strong>：分母骤缩为 <code>6.6 + 3.4 + 1 + 1 = 12</code>。两个故障主力仍吃掉 <code>10 / 12 = 83.3%</code> 流量，两个健康备用节点各只分到 <code>1 / 12 = 8.3%</code>，根本顶不上来。</li>
+                <li><strong>守恒重分配（Model Hub 方案）</strong>：把所有降权集合 <code>D = {m &lt; 1.0}</code> 释放出的权重总量 <code>Δ = 59.4 + 30.6 = 90.0</code>，按原始权重比例注入<strong>严格健康集合 <code>H = {m == 1.0}</code></strong>。两个备用端点各获 <code>+45.0</code>，权重从 1 跃升至 46（各占 45.1%，流量承接力提升 46 倍），同时总权重恒等守恒为 102！</li>
+              </ul>
+            </div>
+
+            <figure class="am-diagram am-flow">
+              <img class="lesson-svg" src="../assets/diagrams/diagram-model-hub-adaptive-weight.svg" width="800" height="580" alt="429 自适应降权与流量守恒重分配决策流程图" loading="lazy">
+              <figcaption>生产双故障对比实测：无重分配时两大故障主力因底数太大仍吃掉 83.3% 流量；引入守恒重分配后，总权重维持 102，健康备用端点占比由 0.98% 跃升至 45.1%。</figcaption>
+            </figure>
+
+            <div class="am-md">
+              <div class="am-callout am-callout--ok">
+                <div class="am-callout-title">两个极易忽略的数学与工程细节</div>
+                <ul>
+                  <li><strong>为什么健康集合 <code>H</code> 严格要求 <code>multiplier == 1.0</code>（而不是 <code>&gt; 0.5</code>）？</strong>只要 <code>m &lt; 1.0</code>（哪怕 <code>m = 0.6</code>），说明该端点窗口内已经在报 429；把别人溢出的流量再灌给它，只会加速把它一起压死。只有窗口内零 429 的端点才有余量接流量。</li>
+                  <li><strong>乘数下限 0.1 ≠ 流量占比下限 10%</strong>：以 A(70) / B(30) 未开重分配为例，A 乘数打到 0.1 变为 7，但分母是 <code>7 + 30 = 37</code>，A 实际流量占比是 <code>7 / 37 ≈ 18.9%</code>；开启重分配后分母保住 100，A 的占比才是精准的 <code>7%</code>。</li>
+                </ul>
+              </div>
+
+              <h4>5.4 与限流器的黄金联动（<code>soft_limit_on_429 = true</code>）</h4>
+              <p>在 <code>plaud-summary</code> 生产配置中，限流器与自适应权重同时开启，且配置为 <code>enable_token_bucket: false</code>、<code>soft_limit_on_429: true</code>、<code>respect_retry_after: true</code>。原因很直接：</p>
+              <ul>
+                <li>如果 <code>soft_limit_on_429=false</code>（默认），限流器收到 429 会直接把 Endpoint 标记为不可用排除掉，这就和自适应权重的渐进降权打架了。</li>
+                <li>设为 <code>true</code> 后，两者职责彻底正交：<strong>限流器只负责解析服务端 <code>Retry-After</code> 头</strong>，给当前请求一次「按服务端建议精准 sleep 后同端重试」的机会；<strong>自适应权重负责拉低后续请求的路由概率</strong>。</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 6. 插件体系 ==================== -->
+        <section class="lesson-section" id="sec-plugins">
+          <h3>6. 插件体系：Protocol 鸭子类型、构造期分类缓存与多插件协同</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>6.1 为什么用 <code>typing.Protocol</code> 而非 <code>abc.ABC</code>？</h4>
+            <p>如果强迫所有插件继承一个巨型 <code>BasePlugin(ABC)</code>，第三方和业务代码就对 Model Hub 产生了硬包依赖，还会掉进 Python 多重继承 MRO 的坑。Model Hub 用 <code>Plugin</code> 基类提供 6 个默认空实现的请求级方法，再用 6 个 <code>@runtime_checkable Protocol</code> 定义正交能力接口——纯能力插件（如 <code>WeightAdjustmentProvider</code>）甚至不需要继承 <code>Plugin</code>，只要方法签名匹配就能被识别。</p>
+
+            <h4>6.2 两层钩子分工：别把「请求级」和「尝试级」搞混</h4>
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>接口 / 方法</th>
+                  <th>层级与触发时机</th>
+                  <th>典型实现者与职责</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>before_request</code> / <code>before_provider_request</code><br><code>after_response</code> / <code>on_error</code></td>
+                  <td><code>Plugin</code> 基类（请求 / 模型调用级；<code>after_response</code> 还可把 200 重判为业务错误触发 Failover）</td>
+                  <td>Langfuse、OTel、区域私有 Header 注入（如 CN 审核插件）</td>
+                </tr>
+                <tr>
+                  <td><code>wrap_async_stream</code><br><code>on_stream_provider_error</code></td>
+                  <td><code>Plugin</code> 基类（流式专用：首 chunk 前包裹 / 首 chunk 后恢复决策）</td>
+                  <td>首 token 超时监控、流式续写恢复插件</td>
+                </tr>
+                <tr>
+                  <td><code>EndpointFilterProvider</code></td>
+                  <td>Protocol（每次 <code>Router.choose()</code> 之前）</td>
+                  <td>CircuitBreaker、RateLimiter 返回不可用端点集合</td>
+                </tr>
+                <tr>
+                  <td><code>WeightAdjustmentProvider</code></td>
+                  <td>Protocol（每次 <code>Router.choose()</code> 之前）</td>
+                  <td>AdaptiveWeightPlugin 返回各端点权重乘数</td>
+                </tr>
+                <tr>
+                  <td><code>InvocationLifecycleHook</code></td>
+                  <td>Protocol（<strong>每次</strong> Provider 尝试成功或失败后，含每次重试）</td>
+                  <td>CircuitBreaker / RateLimiter / AdaptiveWeight 更新健康状态</td>
+                </tr>
+                <tr>
+                  <td><code>RetryInfoProvider</code> / <code>RetryLifecycleHook</code> / <code>FallbackLifecycleHook</code></td>
+                  <td>Protocol（计算退避时长、重试节点、跨模型降级节点）</td>
+                  <td>RateLimiter 提供 <code>Retry-After</code>；观测插件记录重试与降级事件</td>
+                </tr>
+              </tbody>
+            </table></div>
+            <p><strong>核心辨析：</strong>熔断和自适应权重<strong>必须</strong>实现 <code>InvocationLifecycleHook</code> 而不是 <code>after_response / on_error</code>——因为如果 Attempt 1 失败、Attempt 2 切端点成功，请求级 <code>on_error</code> 根本不会触发，只有尝试级钩子才能看到每一次失败样本。</p>
+
+            <h4>6.3 构造期分类缓存、<code>order</code> 排序与多插件权重合并</h4>
+            <p>高频调用下每次请求做几十次 <code>isinstance(p, Protocol)</code> 会有明显反射开销。<code>CoreEngine.__init__</code>（及 <code>add_plugin()</code>）在初始化阶段做一次稳定排序 + 按接口分类缓存，运行期直接线性遍历数组，开销压到亚微秒级；同时所有插件通知均包在 <code>try / except</code> 内，观测或风控插件崩溃绝不阻断主调用。</p>
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">core/engine.py · 构造期稳定排序 + 按 Protocol 分类缓存（运行时零 isinstance）</span><span class="am-code-lang">python</span></figcaption>
+              <pre class="am-code"><code data-lang="python"># 1) 按 order 升序排列（数值越小越先执行；同 order 保持注册顺序）
+#    典型 order: 4=AdaptiveWeight, 5=RateLimit, 10=CircuitBreaker/OTel, 200=Langfuse
+self.plugins = sorted(plugins or [], key=lambda p: getattr(p, "order", 100))
+
+# 2) 构造期一次性反射分类，运行期高频路径直接遍历对应 list
+self._endpoint_filters       = [p for p in self.plugins if isinstance(p, EndpointFilterProvider)]
+self._lifecycle_hooks        = [p for p in self.plugins if isinstance(p, InvocationLifecycleHook)]
+self._retry_info_providers   = [p for p in self.plugins if isinstance(p, RetryInfoProvider)]
+self._retry_lifecycle_hooks  = [p for p in self.plugins if isinstance(p, RetryLifecycleHook)]
+self._fallback_lifecycle     = [p for p in self.plugins if isinstance(p, FallbackLifecycleHook)]
+self._weight_adjusters       = [p for p in self.plugins if isinstance(p, WeightAdjustmentProvider)]</code></pre>
+            </figure>
+            <ul>
+              <li><strong>多插件权重合并规则（<code>engine.py</code>）</strong>：多个 <code>WeightAdjustmentProvider</code> 同时生效时，降权（<code>&lt; 1.0</code>）取 <code>min</code>（最激进的先止血），加成（<code>&gt; 1.0</code>）取 <code>max</code>（保留跨端点补偿），同时存在则取 <code>penalty × bonus</code>，最终生效权重保底 <code>max(1, round(weight × multiplier))</code>——彻底摘除应走熔断 <code>excluded_endpoints</code>，不是把权重压到 0。</li>
+              <li><strong>插件激活规则</strong>：没有任何插件是「零配置默认开启」的（YAML 没写 <code>plugins</code> 块则一个不加载）；但每个插件的 <code>enabled</code> 默认 <code>True</code>，只要在 YAML 里声明了该插件块就会自动启用（Langfuse / OTel 属可选依赖，未装包时跳过并打 warning）。</li>
+              <li><strong>Langfuse vs OpenTelemetry</strong>：二者不冲突、通过共享 Trace ID 互补——OTel 负责云原生微服务调用链 Span（<code>gen_ai.*</code> + <code>modelhub.*</code>，接入 Jaeger/Datadog），Langfuse 负责 Prompt / Completion / Token 成本与质量评测。</li>
+            </ul>
+          </div></div>
+        </section>
+
+        <!-- ==================== 7. Provider、ClientPool 与 SDK Wrapper ==================== -->
+        <section class="lesson-section" id="sec-providers">
+          <h3>7. Provider 适配层、跨风格 Adapter、ClientPool 与 SDK Wrapper</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>7.1 Provider 三岔分派与 <code>OPENAI_COMPATIBLE</code> 零转换家族</h4>
+            <p>所有驱动在 <code>ModelProvider._invoke()</code> 内部按调用模式走三条分支：① <code>Unified</code> 双向编解码；② <code>SAME_STYLE</code> 零转换直通原生 SDK；③ <code>CROSS_STYLE</code> 经 <code>APIStyleAdapter</code> 双向翻译。<strong>容易被忽略的优化</strong>：<code>OPENAI_COMPATIBLE = {"openai", "azure_openai", "volcengine", "dashscope", "litellm"}</code>——当 <code>wrap_openai</code> 路由到 Azure、火山方舟、通义 DashScope 或本地 vLLM/LiteLLM 时，直接返回 <code>adapter = None</code> 走同风格零转换，零代码接入新厂商。</p>
+
+            <h4>7.2 跨风格 <code>APIStyleAdapter</code> 稀疏矩阵与四方法契约</h4>
+            <p>跨风格翻译只在真正异构时触发（稀疏矩阵支持 <code>openai → anthropic / genai / bedrock</code> 以及 <code>anthropic / genai → openai</code>），每个 Adapter 只实现 4 个方法：<code>adapt_request</code>、<code>adapt_response</code>、<code>adapt_stream</code>、<code>get_target_method</code>。</p>
+            <div class="am-table-wrap"><table>
+              <thead>
+                <tr>
+                  <th>方言维度</th>
+                  <th>OpenAI 原生</th>
+                  <th>Anthropic Claude</th>
+                  <th>Google Gemini (GenAI)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>System 提示词</strong></td>
+                  <td>混在 <code>messages</code> 中 <code>role="system"</code></td>
+                  <td>剥离并提升为顶层 <code>system="..."</code></td>
+                  <td>剥离并放入 <code>system_instruction</code></td>
+                </tr>
+                <tr>
+                  <td><strong>最大输出</strong></td>
+                  <td><code>max_tokens</code> / <code>max_completion_tokens</code></td>
+                  <td><code>max_tokens</code>（<strong>必填</strong>，缺失由 Adapter 补默认）</td>
+                  <td><code>GenerateContentConfig.max_output_tokens</code></td>
+                </tr>
+                <tr>
+                  <td><strong>方法路径</strong></td>
+                  <td><code>chat.completions.create</code></td>
+                  <td><code>messages.create</code></td>
+                  <td><code>models.generate_content</code></td>
+                </tr>
+                <tr>
+                  <td><strong>多模态图片</strong></td>
+                  <td><code>{"type": "image_url", "image_url": {"url": ...}}</code></td>
+                  <td><code>{"type": "image", "source": {"type": "url", ...}}</code></td>
+                  <td>转换为 GenAI <code>Part</code> 对象</td>
+                </tr>
+              </tbody>
+            </table></div>
+            <p><em>注：三家在工具调用与结构化输出上的细粒度差异见第 8 节专题对照。</em></p>
+
+            <h4>7.3 <code>ClientPool</code> 连接复用与 <code>wrap_openai</code> 动态代理</h4>
+            <ul>
+              <li><strong><code>ClientPool</code>（线程安全 LRU，默认容量 100）</strong>：按 <code>{provider}:{base_url}:{sha256(api_key)[:16]}</code> 复用底层原生 SDK Client 及其 <code>httpx</code> 长连接池，避免每次调用新建客户端引发 100~200ms 重复 TLS 握手与高并发 FD（<code>Too many open files</code>）耗尽。</li>
+              <li><strong><code>wrap_openai</code>（<code>__getattr__</code> 动态属性代理）</strong>：不重写 OpenAI SDK 的几百个类——未拦截属性（如 <code>models.list()</code>）原样透传给原生客户端，仅劫持 <code>chat.completions.create</code> 打包进 <code>CoreEngine.invoke()</code>，返回时还原为原生 <code>ChatCompletion</code> 对象。引入 v2 Passthrough 架构后，Wrapper 代码量从 <strong>~7,800 行骤降至 ~600 行</strong>。</li>
+            </ul>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">wrap_openai 1 行代码无感接入（保留全部原生 SDK 写法与返回类型）</span><span class="am-code-lang">python</span></figcaption>
+              <pre class="am-code"><code data-lang="python">from openai import OpenAI
+from model_hub import wrap_openai
+
+# 仅需包裹一层：业务代码后续全部保持 OpenAI 原生写法，零改造接入路由、降权与跨厂 Fallback
+client = wrap_openai(OpenAI(), logical_model="chat-gpt4o", app_id="plaud-note")
+
+completion = client.chat.completions.create(
+    model="chat-gpt4o",
+    messages=[{"role": "user", "content": "提炼这份会议纪要的三条行动项"}],
+    temperature=0.3,
+)
+print(completion.choices[0].message.content)</code></pre>
+            </figure>
+
+            <!-- 折叠参考：生产配置骨架 + CLI + 核心模型 + 源码索引 -->
+            <details class="am-fold am-fold--note">
+              <summary><span class="am-fold-tag">参考</span>Config v2 生产黄金配置模板与 CLI 运维工具链</summary>
+              <div class="am-fold-body">
+                <p>ConfigStore 支持本地 YAML、AWS AppConfig 与 HTTP 源，并支持双缓冲无锁热更新；配套 CLI：<code>model-hub validate</code>（CI 静态校验 Schema 与 Fallback 环路）、<code>model-hub migrate</code>（v1 升 v2）、<code>model-hub sync-appconfig</code>（同步配置中心）。</p>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">config/production.yaml · GSU + PayGo 混合配比 + 跨厂商 Fallback + 软限流联动</span><span class="am-code-lang">yaml</span></figcaption>
+                  <pre class="am-code"><code data-lang="yaml">version: "2.0"
+defaults:
+  timeout: 30.0
+  max_retries: 2
+
+plugins:
+  adaptive_weight:
+    window_size_seconds: 120
+    penalty_factor: 1.5
+    min_weight_ratio: 0.1
+  rate_limit:
+    enable_token_bucket: false
+    soft_limit_on_429: true       # 不粗暴排除端点，交给自适应权重平滑降权
+    respect_retry_after: true     # 精确解析服务端 Retry-After 给同端重试一次机会
+  circuit_breaker:
+    failure_threshold: 5
+    recovery_time: 30.0           # 仅对 5xx / 超时跳闸，排除 429
+
+models:
+  summary:gemini-2.5-pro:
+    routing_policy: weighted_random
+    fallback_model: summary:gpt-4o
+    endpoints:
+      - name: gemini-us-east-gsu
+        provider: vertex-summary-us
+        model: gemini-2.5-pro
+        weight: 70
+        extra:
+          provider_params:
+            max_output_tokens: 65536
+            thinking_config:
+              thinking_budget: 128
+      - name: gemini-jp-paygo
+        provider: vertex-summary-jp
+        model: gemini-2.5-pro
+        weight: 30
+
+  summary:gpt-4o:
+    routing_policy: priority
+    endpoints:
+      - name: azure-openai-eastus
+        provider: azure_openai
+        model: gpt-4o
+        priority: 1
+        extra:
+          api_version: "2024-06-01"   # 注意：Azure api_version 放 extra 顶层</code></pre>
+                </figure>
+              </div>
+            </details>
+
+            <details class="am-fold am-fold--note">
+              <summary><span class="am-fold-tag">速查</span>核心数据模型字段与源码关键路径索引</summary>
+              <div class="am-fold-body">
+                <div class="am-table-wrap"><table>
+                  <thead>
+                    <tr>
+                      <th>模型 / 模块</th>
+                      <th>关键字段 / 核心符号</th>
+                      <th>源码位置</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><code>ModelRequest</code></td>
+                      <td><code>logical_model</code>, <code>app_id</code>, <code>messages</code>, <code>temperature</code>, <code>max_tokens</code>, <code>provider_params</code>, <code>passthrough_mode</code>, <code>source_style</code>, <code>raw_request</code>, <code>raw_method</code></td>
+                      <td><code>packages/core/.../models.py</code></td>
+                    </tr>
+                    <tr>
+                      <td><code>CoreEngine</code></td>
+                      <td>构造期插件缓存、<code>_effective_request()</code>、权重合并、<code>_consult_stream_recovery()</code></td>
+                      <td><code>packages/core/.../engine.py</code></td>
+                    </tr>
+                    <tr>
+                      <td><code>ChatModelHub</code></td>
+                      <td>构造器白名单、<code>_build_request()</code>（拆分 <code>temperature/max_tokens</code> 与 <code>provider_params</code>）</td>
+                      <td><code>packages/sdk-python/.../langchain/chat_model.py</code></td>
+                    </tr>
+                    <tr>
+                      <td><code>_merge_extra</code></td>
+                      <td>解析期 provider &lt; credential &lt; endpoint 三层 <code>provider_params</code> 深合并</td>
+                      <td><code>packages/core/.../config/parser.py</code></td>
+                    </tr>
+                    <tr>
+                      <td>三大 Provider</td>
+                      <td><code>openai.py</code>（None 守卫）、<code>anthropic.py</code>（pop 覆盖）、<code>genai.py</code>（<code>_build_config</code> 白名单）</td>
+                      <td><code>packages/core/.../providers/</code></td>
+                    </tr>
+                    <tr>
+                      <td><code>WrappedOpenAI</code></td>
+                      <td><code>wrap_openai</code> 工厂与 <code>__getattr__</code> 动态劫持</td>
+                      <td><code>packages/sdk-python/.../wrappers/openai/</code></td>
+                    </tr>
+                  </tbody>
+                </table></div>
+              </div>
+            </details>
+          </div></div>
+        </section>
+
+        <!-- ==================== 8. 主流模型 API 速查：工具调用与结构化输出差异 ==================== -->
+        <section class="lesson-section" id="sec-api-diff">
+          <h3>8. 主流模型 API 速查：OpenAI、Claude 与 Gemini 工具调用与结构化输出差异</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>三家底层现均采用<strong>受限解码</strong>（按 Schema 约束 token 生成）来保证结构化输出和严格工具入参，但外层协议写法、多轮回传规则与思考态限制各不相同。</p>
+            </div>
+
+            <figure class="am-diagram am-flow">
+              <img class="lesson-svg" src="../assets/diagrams/diagram-model-hub-tools-structured.svg" width="820" height="430" alt="OpenAI、Claude 与 Gemini 工具调用和结构化输出核心差异分流图" loading="lazy">
+              <figcaption>OpenAI、Claude 与 Gemini 在工具调用、结构化输出写法及高频踩坑上的核心差异一览。</figcaption>
+            </figure>
+
+            <div class="am-md">
+              <h4>8.1 一张表看清三家核心差异</h4>
+              <div class="am-table-wrap"><table>
+                <thead>
+                  <tr>
+                    <th>维度</th>
+                    <th>OpenAI<br>(Chat Completions / Responses)</th>
+                    <th>Anthropic Claude<br>(Messages API)</th>
+                    <th>Google Gemini<br>(<code>google-genai</code>)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>工具声明与 <code>tool_choice</code></strong></td>
+                    <td>Chat 嵌套 <code>tools[].function</code>，Responses 改为扁平顶层；<code>tool_choice="required"</code> + <code>strict: true</code></td>
+                    <td>顶层 <code>{name, input_schema, strict: true}</code>；强制调用写 <code>{"type":"any"}</code>（关并行加 <code>disable_parallel_tool_use</code>）</td>
+                    <td><code>tools=[{"function_declarations":[...]}]</code>；<code>function_calling_config.mode</code> 选 <code>AUTO/ANY/NONE/VALIDATED</code></td>
+                  </tr>
+                  <tr>
+                    <td><strong>模型触发与参数类型</strong></td>
+                    <td><code>tool_calls[]</code>，<strong><code>arguments</code> 是 JSON 字符串</strong>（流式需拼碎片）</td>
+                    <td><code>content[]</code> 中的 <code>tool_use</code> 块，<strong><code>input</code> 直接是 dict</strong></td>
+                    <td><code>parts[]</code> 中的 <code>function_call</code>，<strong><code>args</code> 直接是 dict</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>工具结果回传</strong></td>
+                    <td>独立 <code>role="tool"</code> + <code>tool_call_id</code>（Responses 走 <code>function_call_output</code>）</td>
+                    <td><strong>无 <code>tool</code> role</strong>：并行 <code>tool_result</code> 须全部打包进下一条 <code>role="user"</code> 头部（在 text 前）</td>
+                    <td><code>role="user"</code> 携带 <code>function_response</code> Part，对齐 <code>name</code> 与 <code>id</code></td>
+                  </tr>
+                  <tr>
+                    <td><strong>结构化输出入口</strong></td>
+                    <td>Chat：<code>response_format={type:"json_schema",...}</code><br>Responses：<code>text={format:{type:"json_schema",...}}</code></td>
+                    <td>原生 <code>output_config={format:{type:"json_schema", schema:...}}</code>（替代旧版伪造单工具 hack，可与工具共存）</td>
+                    <td><code>GenerateContentConfig(response_mime_type="application/json", response_schema=Model)</code>（原生 JSON Schema 用 <code>response_json_schema</code>）</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Schema 硬规则</strong></td>
+                    <td><code>strict: true</code> 须给所有 object 写 <code>additionalProperties: false</code>，且 <strong><code>required</code> 必须列出全部字段</strong>（可选写 <code>["T","null"]</code>）</td>
+                    <td>同样要求 <code>additionalProperties: false</code>；首次新 Schema 有编译耗时，后续命中缓存</td>
+                    <td>嵌套过深配合 <code>VALIDATED</code> 可能超状态机复杂度上限报 400</td>
+                  </tr>
+                  <tr>
+                    <td><strong>思考态（Thinking）必保项</strong></td>
+                    <td>推理模型混用工具应使用 <strong>Responses API</strong>（支持 <code>reasoning</code> + <code>function_call</code> 与 <code>previous_response_id</code>）</td>
+                    <td>开 Thinking 时<strong>禁止强制 <code>tool_choice</code></strong>（只允许 <code>auto</code>/<code>none</code>）；多轮<strong>必须原样回传 <code>thinking</code> 块及签名</strong></td>
+                    <td>Gemini 3+ 多轮工具调用<strong>必须原样回传 <code>thought_signature</code></strong>，漏传直接 400</td>
+                  </tr>
+                </tbody>
+              </table></div>
+
+              <h4>8.2 关键字段写法对照（同需求：绑定工具 + 结构化输出）</h4>
+              <figure class="am-codeblock">
+                <figcaption class="am-code-head"><span class="am-code-title">三家核心字段最小对照（Python SDK）</span><span class="am-code-lang">python</span></figcaption>
+                <pre class="am-code"><code data-lang="python"># 1) OpenAI (Responses API)：扁平 tools + text_format，结果在 .output_parsed
+openai.responses.parse(
+    model="gpt-5", input=prompt, text_format=TicketModel,
+    tools=[{"type": "function", "name": "lookup", "parameters": schema, "strict": True}],
+)
+
+# 2) Anthropic Claude：input_schema + output_config.format（max_tokens 必填）
+anthropic.messages.parse(
+    model="claude-sonnet-4-6", max_tokens=1024, messages=msgs,
+    tools=[{"name": "lookup", "input_schema": schema, "strict": True}],
+    output_config={"format": {"type": "json_schema", "schema": strict_json_schema}},
+)
+
+# 3) Google Gemini (google-genai)：全收进 GenerateContentConfig，结果在 .parsed
+genai.models.generate_content(
+    model="gemini-2.5-flash", contents=prompt,
+    config=types.GenerateContentConfig(
+        tools=[lookup_fn],
+        tool_config=types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="AUTO")),
+        response_mime_type="application/json", response_schema=TicketModel,
+    ),
+)</code></pre>
+              </figure>
+
+              <h4>8.3 跨厂商封装必避的三个实战坑</h4>
+              <ul>
+                <li><strong>先查停止原因再反序列化</strong>：受限解码挡不住 <code>max_tokens</code> 截断或安全拒答，解析 JSON 前必须校验 OpenAI <code>refusal</code> / <code>finish_reason=="stop"</code>、Claude <code>stop_reason=="end_turn"</code>、Gemini <code>finish_reason==STOP</code>；流式下 OpenAI 的 <code>arguments</code> 须拼完再 <code>json.loads</code>。</li>
+                <li><strong>多轮状态别手洗字段</strong>：手工拼多轮历史时，漏传 Claude 的 <code>thinking</code> 签名块、没把并行 <code>tool_result</code> 放同一条 <code>user</code> 头部、或漏传 Gemini 3+ 的 <code>thought_signature</code>，都会在第二轮直接触发 400。</li>
+                <li><strong>Model Hub 落点</strong>：<code>ChatModelHub</code> 只把框架方言归一（如 <code>tool_choice="any" → "required"</code>），真正翻成 Anthropic <code>{"type":"any"}</code> 或塞进 Gemini <code>GenerateContentConfig</code> 白名单的工作全部集中在 <code>providers/*.py</code>。</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 9. 总结、排障与面试 STAR 自检 ==================== -->
+        <section class="lesson-section" id="sec-checklist">
+          <h3>9. 核心心智总结、排障 FAQ 与面试 STAR 自检</h3>
+          <div class="lesson-body"><div class="am-md">
+            <h4>六条核心心智模型</h4>
+            <ol>
+              <li><strong>三层解耦</strong>：<code>Logical Model</code> 定业务意图，<code>Endpoint</code> 定物理目标与健康状态，<code>Provider</code> 隔离协议方言；<code>CoreEngine</code> 永不写厂商分支。</li>
+              <li><strong>参数双通道 + 三类透传</strong>：原生参数放 YAML <code>extra.provider_params</code> 或调用期 <code>.bind()</code>，绝不放 <code>ChatModelHub</code> 构造器；<code>temperature</code> 必须判 <code>is not None</code> 防 reasoning 400；Gemini 走白名单提取。</li>
+              <li><strong>双层循环 + 已交付边界</strong>：内循环管同模型 Retry/Failover，外循环管跨模型 Fallback 与 <code>visited_models</code> 防环；流式首 chunk 前可无感换端，之后交由 <code>ContinuationDecision</code> 决策。</li>
+              <li><strong>正交治错</strong>：5xx 走二值熔断（<code>CLOSED/OPEN/HALF_OPEN</code>），429 走连续自适应降权，400 确定性错直接 Fast-Fail。</li>
+              <li><strong>守恒重分配防雪崩</strong>：429 降权保底 <code>min_weight_ratio=0.1</code> 做被动探针，释放权重只按原比例注给严格健康集合 <code>H={m==1.0}</code>，破除备用小端点天花板。</li>
+              <li><strong>Protocol 零开销扩展</strong>：<code>Plugin</code> 管请求级钩子，<code>@runtime_checkable Protocol</code> 管尝试级与路由级能力，构造期排序并分类缓存，运行期零 <code>isinstance</code> 且异常隔离。</li>
+            </ol>
+
+            <h4>生产排障 FAQ（按需展开）</h4>
+            <details class="am-fold am-fold--troubleshoot">
+              <summary><span class="am-fold-tag">排障</span>FAQ：429 会直接 Fallback 吗？限流器与熔断器要同时开吗？Langfuse 与 OTel 冲突吗？</summary>
+              <div class="am-fold-body">
+                <ul>
+                  <li><strong>429 不会直接 Fallback</strong>：429 先由限流器按 <code>Retry-After</code> 建议重试 1 次 → 仍 429 则同模型 Failover，同时自适应权重下调该端点概率；只有当前模型全部候选耗尽才会触发 L3 跨模型 Fallback。</li>
+                  <li><strong>限流器与熔断器应同时启用</strong>：职责正交——限流器配 <code>soft_limit_on_429=true</code> 专管 429 的 <code>Retry-After</code> 精确退避，熔断器排除 429 专管 5xx / 超时的快速切除。</li>
+                  <li><strong>Langfuse 与 OTel 不冲突</strong>：OTel（order=10）输出云原生微服务 Span 接 Jaeger/Datadog，Langfuse（order=200）记录 Prompt/Token 成本，通过共享 Trace ID 跨层串联。</li>
+                </ul>
+              </div>
+            </details>
+
+            <h4>面试高频与 STAR 深度自检（点击展开参考思路）</h4>
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">STAR 1</span>高并发 429 冲击下，怎么设计自适应降权和流量守恒重分配防止雪崩？</summary>
+              <div class="am-fold-body">
+                <p><strong>情境与痛点：</strong>大促/高峰期主力大端点（如 GSU 权重 66/34）触发 429 时，二值熔断会把大流量瞬间倒向小配额备用端引发连环雪崩；而仅靠各端点自降权又会因为分母骤缩（如从 102 缩到 12）导致故障主力仍吃掉 83% 流量、小备用端卡在 8.3% 上不去。<br>
+                <strong>核心方案：</strong>① 用 120s 时间戳 <code>deque</code> 滑窗计算实时 429 率，乘数 <code>max(0.1, 1 - rate × 1.5)</code> 保留 10% 被动探针实现免状态机自愈；② 把降权集合 <code>D={m&lt;1}</code> 释放的 <code>ΔW</code> 仅按原始比例注给严格健康集合 <code>H={m==1.0}</code>，保证总权重守恒且不把溢出流量灌给半残端点；③ 配合限流器 <code>soft_limit_on_429=true</code> 保留 <code>Retry-After</code> 退避但不粗暴摘除。<br>
+                <strong>量化结果：</strong>429 告警下降 95%+，杜绝次生雪崩，GSU 预付费利用率由 65% 升至 92%，月度 LLM 成本降 30%。</p>
+              </div>
+            </details>
+
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">Q2</span>生产中遇到过哪些大模型参数透传和方言坑？怎么根治的？</summary>
+              <div class="am-fold-body">
+                <p>直接举三个真实源码级案例：① <strong>LangChain <code>extra='ignore'</code></strong>：<code>BaseChatModel</code> 构造器只认白名单，传入 <code>reasoning_effort</code> 会静默丢弃，根治方法是明确双通道分工——静态默认写 YAML <code>extra.provider_params</code>，动态透传走 <code>.bind()</code> / <code>invoke(**kwargs)</code>；② <strong>Reasoning 模型 <code>temperature=None</code> 报 400</strong>：Python <code>**dict</code> 解包会把 <code>None</code> 序列化为 JSON <code>null</code>（而非 OpenAI SDK 的 <code>NotGiven</code>），必须显式 <code>if request.temperature is not None</code> 守卫让字段彻底缺席；③ <strong>Gemini 白名单静默丢弃 <code>max_output_tokens</code></strong>：GenAI 走 <code>_build_config</code> 逐项 <code>.get()</code> 而非整袋解包，PR #65 补齐 <code>max_output_tokens</code> 与 <code>max_tokens</code> 别名并确立 5 级优先级。</p>
+              </div>
+            </details>
+
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">STAR 3</span>如何让已有 OpenAI SDK 业务改 1 行代码接入网关，并支持故障时跨厂商降级到 Claude / Gemini？</summary>
+              <div class="am-fold-body">
+                <p>用 <code>wrap_openai</code> 动态属性代理（<code>__getattr__</code> 透传未拦截属性，仅劫持 <code>chat.completions.create</code> 进入 <code>CoreEngine</code>）+ v2 Passthrough 三岔分派：① 命中 <code>OPENAI_COMPATIBLE</code> 家族（含 Azure / 火山 / DashScope / LiteLLM）走 <code>SAME_STYLE</code> 零转换直通，Wrapper 代码量从 ~7,800 行压到 ~600 行；② 跨模型 Fallback 到 Anthropic / Gemini 时保留透传四字段，切入 <code>CROSS_STYLE</code> 由稀疏 <code>APIStyleAdapter</code> 矩阵完成 System Prompt 提升、<code>max_tokens</code> 补齐、多模态 <code>image_url → image</code> 转换及流式 chunk 逆向封装为原生 <code>ChatCompletion</code>，业务解析逻辑零改动。</p>
+              </div>
+            </details>
+
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">Q4</span>为什么你们用 <code>typing.Protocol</code> 做插件系统？为什么熔断器不能挂在 <code>on_error</code> 上？</summary>
+              <div class="am-fold-body">
+                <p>① <strong><code>Protocol</code> vs <code>ABC</code></strong>：业务或第三方写插件无需继承基类、零包耦合，可按需组合任意子集能力且 Mypy 完整静态检查；Engine 在 <code>__init__</code> / <code>add_plugin</code> 构造期按 <code>order</code> 稳定排序并一次性 <code>isinstance</code> 分类缓存，运行期高频路径直接线性遍历，开销亚微秒级且全程 <code>try/except</code> 异常隔离。<br>
+                ② <strong>尝试级 vs 请求级</strong>：<code>on_error</code> 仅在整次请求所有重试耗尽后才触发；如果端点 A 失败、Attempt 2 切到端点 B 成功，<code>on_error</code> 根本不会执行。熔断器和自适应权重必须实现尝试级 <code>InvocationLifecycleHook</code>，才能捕捉每一次物理尝试的成败。</p>
+              </div>
+            </details>
+
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">Q5</span>流式输出中途断连了怎么处理？和普通非流式重试有什么本质区别？</summary>
+              <div class="am-fold-body">
+                <p>本质区别在于<strong>「已交付边界」不可撤回</strong>。Model Hub 把流式故障一分为二：① <strong>首 chunk 之前</strong>（拿迭代器失败、首 token 超时或垃圾输出）由 <code>wrap_async_stream</code> 抛出 <code>ProviderError</code>，因为用户还没看到任何内容，直接走 Engine 标准 Failover 透明换端；② <strong>首 chunk 之后</strong>走 <code>on_stream_provider_error</code> 协商 <code>ContinuationDecision</code>——默认 <code>ABORT</code> 暴露错误（绝不把残缺输出当成功或把缺失 usage 当 0），支持恢复插件的场景可显式选择 <code>RETRY_ORIGINAL</code> 重跑或 <code>RETRY_RESUME</code> 注入已产出文本续写。同时注意 <code>wrap_async_stream</code> 仅对原生 async Provider 生效。</p>
+              </div>
+            </details>
+
+            <details class="am-fold am-fold--exercise">
+              <summary><span class="am-fold-tag">Q6</span>OpenAI、Claude 和 Gemini 在工具调用与结构化输出上有哪些核心差异？跨厂商封装踩过什么坑？</summary>
+              <div class="am-fold-body">
+                <p>按<strong>「共性 → 工具调用 4 大差异 → 结构化输出 3 大差异 → 真实工程坑」</strong>四段答最清晰：<br>
+                ① <strong>共性</strong>：三家现均基于<strong>服务端受限解码（Constrained Decoding）</strong>把 Schema 编译成文法约束采样。<br>
+                ② <strong>工具调用 4 大差异</strong>：声明位置不同（OpenAI Chat 嵌套 <code>function</code>、Responses 扁平顶层；Claude 用 <code>input_schema</code>；Gemini 包在 <code>function_declarations</code>）；入参类型不同（OpenAI <code>arguments</code> 是 JSON 字符串、流式要拼片，Claude <code>input</code> 与 Gemini <code>args</code> 是 dict）；回传角色不同（OpenAI 独立 <code>role="tool"</code>，Claude 无 tool role 且所有并行 <code>tool_result</code> 须放下一条 <code>user</code> 消息头部，Gemini 走 <code>function_response</code> Part）；控制策略方言不同（OpenAI <code>required</code> ↔ Claude <code>{"type":"any"}</code> ↔ Gemini <code>mode="ANY"/"VALIDATED"</code>）。<br>
+                ③ <strong>结构化输出 3 大差异</strong>：入口各异（OpenAI <code>response_format</code> / Responses <code>text.format</code>；Claude 原生 <code>output_config.format</code> 取代旧版伪造单工具 hack；Gemini <code>response_mime_type</code> + <code>response_schema</code>/<code>response_json_schema</code>）；OpenAI <code>strict:true</code> 强制所有 object 写 <code>additionalProperties:false</code> 且 <code>required</code> 覆盖全部字段（可选须写 <code>["T","null"]</code>）；三家都需先查停止原因（<code>refusal</code> / <code>stop_reason</code> / <code>max_tokens</code> 截断）再解析。<br>
+                ④ <strong>思考态新坑</strong>：Claude 开 Extended Thinking 时禁止强制 <code>tool_choice</code> 且多轮必须原样回传 <code>thinking</code> 签名块；Gemini 3+ 多轮工具调用漏传 <code>thought_signature</code> 直接报 400；OpenAI 推理模型与工具混用应迁移 Responses API。</p>
+              </div>
+            </details>
+          </div></div>
+        </section>
+
+        <nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">
+          <a href="../index.html">← 返回笔记总书架</a>
+          <a href="#model-hub-guide">回到本页顶部 ↑</a>
+        </nav>
+      </article>
+
+      <footer class="footer">
+        <p>由 <code>work/model-hub/PlaudModelHub完全指南.md</code> 重构升级为 HTML 架构笔记 · 与 <code>infra/temporal.html</code> 共用三层导航与离线主题样式。</p>
+      </footer>
+    </div>
+  </main>
+</div>
+
+<dialog id="diagram-view" aria-labelledby="diagram-title">
+  <div class="dialog-bar">
+    <span id="diagram-title">图示</span>
+    <div>
+      <button id="diagram-size" type="button">原始尺寸</button>
+      <button id="diagram-close" type="button">关闭</button>
+    </div>
+  </div>
+  <div id="diagram-canvas" class="diagram-canvas"></div>
+</dialog>
+</body>
+</html>

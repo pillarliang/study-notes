@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="am-diagram" viewBox="0 0 820 560" aria-label="Plaud Model Hub 参数透传双阶段合并与三类 Provider 处理流程图"><style>.am-diagram { margin: 0; overflow-x: auto; text-align: center; }
+.am-diagram svg { max-width: 100%; height: auto; font-family: var(--font-sans, sans-serif); }
+.am-diagram text { fill: var(--ink, #16181d); font-size: 13px; }
+.am-node-shape { fill: var(--node-fill, var(--paper, #ffffff)); stroke: var(--node-stroke, var(--line, #1d2026)); stroke-width: var(--node-width, var(--bw, 1.5px)); }
+.am-node--rect .am-node-shape { rx: var(--node-radius, 3px); }
+.am-node--hi .am-node-shape { fill: var(--hi-fill, var(--accent-bg, #e4ecf8)); stroke: var(--hi-stroke, var(--accent, #1d5fbf)); }
+.am-diagram .am-node-text { fill: var(--node-text, var(--ink, #16181d)); }
+.am-node--hi text, .am-diagram .am-node--hi .am-node-text { fill: var(--hi-text, var(--accent, #1d5fbf)); font-weight: 600; }
+.am-node-sub { fill: var(--ink-2, #4b5260); font-size: 11.5px; }
+.am-edge { fill: none; stroke: var(--edge-color, var(--ink-2, #4b5260)); stroke-width: var(--edge-width, 1.3); }
+.am-edge--dashed { stroke-dasharray: 5 4; }
+.am-arrow { fill: var(--edge-color, var(--ink-2, #4b5260)); }
+.am-edge-label rect { fill: var(--paper, #ffffff); }
+.am-diagram .am-edge-label text { fill: var(--edge-label, var(--accent, #1d5fbf)); font-size: 11.5px; }
+.am-note { fill: var(--note-fill, var(--warn-bg, #fdf3e2)); stroke: var(--note-stroke, var(--warn, #a8620a)); stroke-width: var(--note-width, 1.3); rx: var(--node-radius, 3px); }
+.am-diagram .am-note-text { fill: var(--warn, #a8620a); font-weight: 600; }
+svg{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#16181d}
+</style>
+<defs>
+  <marker id="mh-param-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path class="am-arrow" d="M0,0 L10,5 L0,10 z"/>
+  </marker>
+</defs>
+
+<!-- 连线层 -->
+<g>
+  <!-- YAML -> 运行期合并 -->
+  <path class="am-edge" d="M164,54 L164,254 Q164,264 174,264 L276,264 Q286,264 286,274 L286,282" marker-end="url(#mh-param-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="64" y="138" width="200" height="18" rx="3"/>
+    <text x="164" y="147" text-anchor="middle" dominant-baseline="central">阶段 1：_merge_extra 一层深合并</text>
+  </g>
+
+  <!-- 代码入参 -> 决策 1 -->
+  <path class="am-edge" d="M566,54 L566,94" marker-end="url(#mh-param-arrow)"/>
+
+  <!-- 决策 1 -> 左：合法参数入 ModelRequest -->
+  <path class="am-edge" d="M468,122 L420,122 Q410,122 410,132 L410,196" marker-end="url(#mh-param-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="330" y="150" width="160" height="18" rx="3"/>
+    <text x="410" y="159" text-anchor="middle" dominant-baseline="central">白名单 / .bind() kwargs</text>
+  </g>
+
+  <!-- 决策 1 -> 右：构造器未知参数被吞 -->
+  <path class="am-edge am-edge--dashed" d="M664,122 L680,122 Q690,122 690,132 L690,196" marker-end="url(#mh-param-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="626" y="150" width="128" height="18" rx="3"/>
+    <text x="690" y="159" text-anchor="middle" dominant-baseline="central">构造器未知参数（坑）</text>
+  </g>
+
+  <!-- 合法参数 -> 运行期合并 -->
+  <path class="am-edge" d="M410,232 L410,282" marker-end="url(#mh-param-arrow)"/>
+
+  <!-- 运行期合并 -> 决策 2：Provider 分发 -->
+  <path class="am-edge" d="M410,320 L410,362" marker-end="url(#mh-param-arrow)"/>
+
+  <!-- 决策 2 -> OpenAI -->
+  <path class="am-edge" d="M312,390 L146,390 Q136,390 136,400 L136,482" marker-end="url(#mh-param-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="72" y="428" width="128" height="18" rx="3"/>
+    <text x="136" y="437" text-anchor="middle" dominant-baseline="central">整袋 **kwargs 解包</text>
+  </g>
+
+  <!-- 决策 2 -> Anthropic -->
+  <path class="am-edge" d="M410,418 L410,482" marker-end="url(#mh-param-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="348" y="440" width="124" height="18" rx="3"/>
+    <text x="410" y="449" text-anchor="middle" dominant-baseline="central">整袋透传 + 显式 pop</text>
+  </g>
+
+  <!-- 决策 2 -> Gemini -->
+  <path class="am-edge am-edge--dashed" d="M508,390 L674,390 Q684,390 684,400 L684,482" marker-end="url(#mh-param-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="626" y="428" width="116" height="18" rx="3"/>
+    <text x="684" y="437" text-anchor="middle" dominant-baseline="central">白名单逐项 .get()</text>
+  </g>
+</g>
+
+<!-- 节点层 -->
+<g>
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="14" y="18" width="300" height="36" rx="3"/>
+    <text x="164" y="36" text-anchor="middle" dominant-baseline="central" class="am-node-text">YAML：provider &lt; credential &lt; endpoint</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="410" y="18" width="312" height="36" rx="3"/>
+    <text x="566" y="36" text-anchor="middle" dominant-baseline="central" class="am-node-text">调用方入参（ChatModelHub 构造器 / kwargs）</text>
+  </g>
+
+  <g class="am-node am-node--diamond">
+    <polygon class="am-node-shape" points="566,94 664,122 566,150 468,122"/>
+    <text x="566" y="122" text-anchor="middle" dominant-baseline="central" class="am-node-text">通过入口校验?</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="278" y="196" width="264" height="36" rx="3"/>
+    <text x="410" y="214" text-anchor="middle" dominant-baseline="central" class="am-node-text">拆 temp/max_tokens + 其余入袋</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-note" x="580" y="196" width="220" height="36" rx="3"/>
+    <text x="690" y="214" text-anchor="middle" dominant-baseline="central" class="am-note-text">extra='ignore' → 静默丢弃!</text>
+  </g>
+
+  <g class="am-node am-node--rect am-node--hi">
+    <rect class="am-node-shape" x="128" y="282" width="564" height="38" rx="3"/>
+    <text x="410" y="301" text-anchor="middle" dominant-baseline="central" class="am-node-text">阶段 2：选定 Endpoint 后 _effective_request()（单次调用覆盖 YAML 默认）</text>
+  </g>
+
+  <g class="am-node am-node--diamond">
+    <polygon class="am-node-shape" points="410,362 508,390 410,418 312,390"/>
+    <text x="410" y="390" text-anchor="middle" dominant-baseline="central" class="am-node-text">目标 Provider 类型?</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="22" y="482" width="228" height="54" rx="3"/>
+    <text x="136" y="500" text-anchor="middle" dominant-baseline="central" class="am-node-text">OpenAI / Azure</text>
+    <text x="136" y="520" text-anchor="middle" dominant-baseline="central" class="am-node-sub">if temp is not None 防 400</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="296" y="482" width="228" height="54" rx="3"/>
+    <text x="410" y="500" text-anchor="middle" dominant-baseline="central" class="am-node-text">Anthropic / Bedrock</text>
+    <text x="410" y="520" text-anchor="middle" dominant-baseline="central" class="am-node-sub">provider_params 优先于统一字段</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-note" x="570" y="482" width="228" height="54" rx="3"/>
+    <text x="684" y="500" text-anchor="middle" dominant-baseline="central" class="am-note-text">Gemini (GenAI)</text>
+    <text x="684" y="520" text-anchor="middle" dominant-baseline="central" class="am-node-sub">白名单外静默丢弃（PR #65 补齐）</text>
+  </g>
+</g>
+</svg>

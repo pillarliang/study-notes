@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="am-diagram" viewBox="0 0 820 560" aria-label="Plaud Model Hub 全局架构与请求流转图"><style>.am-diagram { margin: 0; overflow-x: auto; text-align: center; }
+.am-diagram svg { max-width: 100%; height: auto; font-family: var(--font-sans, sans-serif); }
+.am-diagram text { fill: var(--ink, #16181d); font-size: 13px; }
+.am-node-shape { fill: var(--node-fill, var(--paper, #ffffff)); stroke: var(--node-stroke, var(--line, #1d2026)); stroke-width: var(--node-width, var(--bw, 1.5px)); }
+.am-node--rect .am-node-shape { rx: var(--node-radius, 3px); }
+.am-node--hi .am-node-shape { fill: var(--hi-fill, var(--accent-bg, #e4ecf8)); stroke: var(--hi-stroke, var(--accent, #1d5fbf)); }
+.am-diagram .am-node-text { fill: var(--node-text, var(--ink, #16181d)); }
+.am-node--hi text, .am-diagram .am-node--hi .am-node-text { fill: var(--hi-text, var(--accent, #1d5fbf)); font-weight: 600; }
+.am-edge { fill: none; stroke: var(--edge-color, var(--ink-2, #4b5260)); stroke-width: var(--edge-width, 1.3); }
+.am-edge--dashed { stroke-dasharray: 5 4; }
+.am-arrow { fill: var(--edge-color, var(--ink-2, #4b5260)); }
+.am-edge-label rect { fill: var(--paper, #ffffff); }
+.am-diagram .am-edge-label text { fill: var(--edge-label, var(--accent, #1d5fbf)); font-size: 11.5px; }
+.am-note { fill: var(--note-fill, var(--warn-bg, #fdf3e2)); stroke: var(--note-stroke, var(--warn, #a8620a)); stroke-width: var(--note-width, 1.3); rx: var(--node-radius, 3px); }
+.am-diagram .am-note-text { fill: var(--warn, #a8620a); font-weight: 600; }
+svg{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#16181d}
+</style>
+<defs>
+  <marker id="mh-arch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path class="am-arrow" d="M0,0 L10,5 L0,10 z"/>
+  </marker>
+</defs>
+
+<!-- 连线层 -->
+<g>
+  <!-- Entry -> CoreEngine -->
+  <path class="am-edge" d="M410,54 L410,102" marker-end="url(#mh-arch-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="278" y="68" width="264" height="18" rx="3"/>
+    <text x="410" y="77" text-anchor="middle" dominant-baseline="central">ModelRequest（app_id + logical_model）</text>
+  </g>
+
+  <!-- ConfigStore -> CoreEngine -->
+  <path class="am-edge am-edge--dashed" d="M204,121 L252,121" marker-end="url(#mh-arch-arrow)"/>
+
+  <!-- Plugins <-> CoreEngine -->
+  <path class="am-edge am-edge--dashed" d="M616,121 L568,121" marker-end="url(#mh-arch-arrow)" marker-start="url(#mh-arch-arrow)"/>
+
+  <!-- CoreEngine -> Router -->
+  <path class="am-edge" d="M410,140 L410,188" marker-end="url(#mh-arch-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="308" y="154" width="204" height="18" rx="3"/>
+    <text x="410" y="163" text-anchor="middle" dominant-baseline="central">排除不可用端点 + 叠加动态权重</text>
+  </g>
+
+  <!-- Router -> 决策：调用模式分派 -->
+  <path class="am-edge" d="M410,224 L410,268" marker-end="url(#mh-arch-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="284" y="236" width="252" height="18" rx="3"/>
+    <text x="410" y="245" text-anchor="middle" dominant-baseline="central">路由后 _effective_request 合并端点参数</text>
+  </g>
+
+  <!-- 决策 -> 左：Unified -->
+  <path class="am-edge" d="M312,298 L150,298 Q140,298 140,308 L140,382" marker-end="url(#mh-arch-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="68" y="332" width="144" height="18" rx="3"/>
+    <text x="140" y="341" text-anchor="middle" dominant-baseline="central">ChatModelHub / API</text>
+  </g>
+
+  <!-- 决策 -> 中：Same-Style -->
+  <path class="am-edge" d="M410,328 L410,382" marker-end="url(#mh-arch-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="342" y="345" width="136" height="18" rx="3"/>
+    <text x="410" y="354" text-anchor="middle" dominant-baseline="central">同协议家族（0 转换）</text>
+  </g>
+
+  <!-- 决策 -> 右：Cross-Style -->
+  <path class="am-edge am-edge--dashed" d="M508,298 L636,298 Q646,298 646,308 L646,382" marker-end="url(#mh-arch-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="572" y="332" width="148" height="18" rx="3"/>
+    <text x="646" y="341" text-anchor="middle" dominant-baseline="central">跨厂商降级（异构翻译）</text>
+  </g>
+
+  <!-- 三分支汇入 ClientPool -->
+  <path class="am-edge" d="M140,418 L140,446 Q140,456 150,456 L400,456 Q410,456 410,466 L410,492" marker-end="url(#mh-arch-arrow)"/>
+  <path class="am-edge" d="M410,418 L410,492" marker-end="url(#mh-arch-arrow)"/>
+  <path class="am-edge" d="M646,418 L646,446 Q646,456 636,456 L420,456 Q410,456 410,466 L410,492" marker-end="url(#mh-arch-arrow)"/>
+
+  <!-- 底部反馈闭环 -> 垂直进入 Plugins 底部 -->
+  <path class="am-edge am-edge--dashed" d="M600,510 L776,510 Q786,510 786,500 L786,174 Q786,164 776,164 L716,164 Q706,164 706,154 L706,140" marker-end="url(#mh-arch-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="692" y="458" width="122" height="32" rx="3"/>
+    <text x="753" y="468" text-anchor="middle" dominant-baseline="central">每次尝试反馈</text>
+    <text x="753" y="483" text-anchor="middle" dominant-baseline="central">滑窗 / 熔断 / 指标</text>
+  </g>
+</g>
+
+<!-- 节点层 -->
+<g>
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="180" y="18" width="460" height="36" rx="3"/>
+    <text x="410" y="36" text-anchor="middle" dominant-baseline="central" class="am-node-text">Entry Layer（ChatModelHub / ModelHubClient / wrap_openai）</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="24" y="102" width="180" height="38" rx="3"/>
+    <text x="114" y="121" text-anchor="middle" dominant-baseline="central" class="am-node-text">ConfigStore（热更新）</text>
+  </g>
+
+  <g class="am-node am-node--rect am-node--hi">
+    <rect class="am-node-shape" x="252" y="102" width="316" height="38" rx="3"/>
+    <text x="410" y="121" text-anchor="middle" dominant-baseline="central" class="am-node-text">CoreEngine（单一入口 · 协议无关编排）</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="616" y="102" width="180" height="38" rx="3"/>
+    <text x="706" y="121" text-anchor="middle" dominant-baseline="central" class="am-node-text">Plugins（限流/降权/熔断）</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="200" y="188" width="420" height="36" rx="3"/>
+    <text x="410" y="206" text-anchor="middle" dominant-baseline="central" class="am-node-text">Router.choose() → RoutingDecision（选定物理 Endpoint）</text>
+  </g>
+
+  <g class="am-node am-node--diamond">
+    <polygon class="am-node-shape" points="410,268 508,298 410,328 312,298"/>
+    <text x="410" y="298" text-anchor="middle" dominant-baseline="central" class="am-node-text">Provider 三岔分派?</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="30" y="382" width="220" height="36" rx="3"/>
+    <text x="140" y="400" text-anchor="middle" dominant-baseline="central" class="am-node-text">Unified（请求/响应双向编解码）</text>
+  </g>
+
+  <g class="am-node am-node--rect am-node--hi">
+    <rect class="am-node-shape" x="294" y="382" width="232" height="36" rx="3"/>
+    <text x="410" y="400" text-anchor="middle" dominant-baseline="central" class="am-node-text">Same-Style（原生透传零转换）</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-note" x="544" y="382" width="204" height="36" rx="3"/>
+    <text x="646" y="400" text-anchor="middle" dominant-baseline="central" class="am-note-text">Cross-Style（Adapter 翻译）</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="220" y="492" width="380" height="36" rx="3"/>
+    <text x="410" y="510" text-anchor="middle" dominant-baseline="central" class="am-node-text">ClientPool（复用长连接）→ 上游厂商物理 API</text>
+  </g>
+</g>
+</svg>

@@ -366,29 +366,34 @@ class ProjectNoteWorkflow:
           <h3>3. 长任务容错专题：Activity Heartbeat 与三种异步模式对比</h3>
           <div class="lesson-body">
             <div class="am-md">
-              <p><strong>先纠正一个常见误解：</strong>在 Temporal 官方体系里，<strong>直接把长计算放进 Activity + 打 Heartbeat 反而比「HTTP 202 + Signal」更简单、更标准</strong>（不用写 202 接口、后台协程、透传 <code>workflow_id</code> 和 Signal 超时逻辑）；<code>Signal</code> 的正统原生场景其实是等<strong>人工审批</strong>或<strong>不受控的第三方 Webhook（如支付回调）</strong>。</p>
+              <p><strong>核心纠偏：</strong>在 Temporal 官方体系里，<strong>直接把长计算放进 Activity + 打 Heartbeat 比「HTTP 202 + Signal」更简单、更标准</strong>（省去 202 接口、后台协程、透传 <code>workflow_id</code> 与 Signal 超时逻辑）；<code>Signal</code> 的正统场景是等<strong>人工审批</strong>或<strong>不受控的第三方 Webhook（如支付回调）</strong>。</p>
 
-              <h4>3.1 为什么「HTTP 202 + Signal」怕下游 OOM？Heartbeat 解决什么？</h4>
-              <p>假设 Workflow 中把总超时设为 <strong>10 分钟</strong>（原生模式在 <code>execute_activity</code> 的 <code>start_to_close_timeout</code> 配；202 + Signal 模式在 <code>waitWithTimeout</code> 配）。当 <strong>外部 Python 服务（<code>plaud-project-summary</code>）的 Pod 在第 20 秒突然 OOM 挂掉</strong>时：</p>
-              <ul>
-                <li><strong>HTTP 202 + Signal 的盲区</strong>：Python 内存里的后台协程瞬间消失，再也不会发 Signal 回来；Temporal DB 里状态虽然没丢，但记着的是“下游已接单，正在正常等 Signal”，<strong>分不清 Python 是正在算还是已经死透了</strong>，只能让用户白等满 10 分钟超时才兜底重跑。</li>
-                <li><strong><code>Activity Heartbeat</code> 的三大能力</strong>（在 Workflow 侧配置 <code>heartbeat_timeout=30s</code>）：
-                  <ol>
-                    <li><strong>秒级 OOM 感知</strong>：执行期间定期打心跳；一旦 Pod OOM 断心跳，<strong>30 秒内</strong>立刻触发重试换健康 Pod 拉起（SDK 内置节流，默认约按超时的 80% 合并发送）。</li>
-                    <li><strong>断点续传（Heartbeat Details）</strong>：心跳可附带进度（如已完成分段 ID 列表），新 Pod 接手读取 <code>heartbeat_details</code> 接着跑，不重烧 Token。</li>
-                    <li><strong>取消信号传递通道</strong>：Temporal Server 无法主动 push 取消，而是<strong>借下一次 Heartbeat 响应把取消信号带回 Worker</strong>（Python 抛 <code>CancelledError</code>），马上停掉后续 LLM 调用止损。</li>
-                  </ol>
+              <h4>3.1 问题：为什么「HTTP 202 + Signal」怕下游 OOM？</h4>
+              <p>在现状架构里，Go Worker 发完 HTTP POST 拿到 <code>202 Accepted</code> 后触发 Activity 就立刻结束了，Workflow 靠 <code>waitWithTimeout(ctx, signalChan, &amp;aiResult, 10*time.Minute)</code> 挂起等待。一旦外部 Python 服务（<code>plaud-project-summary</code>）的 Pod 在<strong>第 20 秒突然 OOM 挂掉</strong>，会同时暴露三个盲区：</p>
+              <ol>
+                <li><strong>OOM 失明（脱离管控半径）</strong>：Python 内存里的后台协程瞬间消失，再也不会发 Signal；Temporal DB 里记着的是“下游已接单，正在正常等 Signal”，<strong>分不清 Python 是正在算还是已死透</strong>，只能让用户白等满 10 分钟定时器响起。</li>
+                <li><strong>超时不会自动重试</strong>：<code>waitWithTimeout</code> 超时后只返回 <code>ok = false</code>；若像 Step ③ 那样直接 <code>return err</code>，整条 Workflow 会<strong>直接失败退出</strong>。想超时重投必须在 Workflow 里手写 <code>for</code> 循环重新触发 Step ②——即便手写了，依然要白等满 10 分钟。</li>
+                <li><strong>无中途取消通道，且 Temporal 侧无进度托管</strong>：
+                  <ul>
+                    <li><strong>中途取消（所有 Agent 通用痛点）</strong>：用户在前端点取消时，无论下游跑的是固定流水线还是自主 Agent，Temporal 都无法通知脱离管控的 Python 后台协程立即停机止损，只能继续空烧 LLM Token。</li>
+                    <li><strong>断点续传（需按 Agent 形态区分）</strong>：Temporal 拿不到下游中间进度——若是<strong>固定分段任务</strong>，重跑只能从头重烧 Token；若是<strong>非 Workflow 的自主动态 Agent</strong>（如 LangGraph / Deep Agents），即便自身挂了外置 Checkpointer（如 Postgres）可以保存断点，缺了心跳探活，Pod OOM 后依然要白等满 10 分钟总超时重投才能触发续跑。</li>
+                  </ul>
                 </li>
-              </ul>
+              </ol>
 
-              <h4>3.2 实战写法：零侵入后台心跳协程 &amp; HTTP 不互斥</h4>
-              <ul>
-                <li><strong>不用在每个工具/操作里到处写 <code>heartbeat()</code></strong>：只需在 Activity 最外层挂一个 <strong>10 行后台定时协程</strong>（每 10 秒报一次平安），业务代码零侵入，还能避免“思考型大模型单次推理 45 秒超过 30 秒心跳超时”的误杀。</li>
-                <li><strong>HTTP 方式与 Heartbeat 不互斥</strong>：真正耗时 5~10 分钟的是 <code>plaud-project-summary</code>，所以改造对象正是它——要么<strong>彻底改成 Python Worker（形态 1A：砍掉中间 Go Worker，形成 <code>plaud-file ↔ Server ↔ plaud-project-summary</code> 黄金三进程；或形态 1B：保留 Go Workflow 跨语言调 Python Activity）</strong>，要么<strong>轻改保留 HTTP 202 入口、用 <code>Async Activity Completion</code>（传 <code>task_token</code> + 外部定时心跳）</strong>。</li>
-              </ul>
-
-              <h4>3.3 三种长耗时异步架构模式对比</h4>
-              <p>把 Plaud 现有的「HTTP 202 + Signal」与两种 Heartbeat 模式放在同一坐标系对比：</p>
+              <h4>3.2 优化方案：引入 <code>Activity Heartbeat</code> 与三种异步模式对比</h4>
+              <p>解决上述盲区的标准武器是 Temporal 原生的 <strong><code>Activity Heartbeat</code></strong>（配置 <code>heartbeat_timeout = 30s</code> + <code>RetryPolicy</code>），一次补齐三大能力：</p>
+              <ol>
+                <li><strong>秒级 OOM 感知与自动重试</strong>：执行期间定期打心跳；一旦 Pod OOM 断心跳，<strong>30 秒内</strong>由 Temporal Server 自动触发重试、换健康 Pod 拉起，无需手写重试循环（SDK 内置节流，默认约按超时的 80% 合并发送）。</li>
+                <li><strong>取消信号传递通道（所有 Agent 通用）</strong>：Temporal Server 无法主动 push 取消，而是<strong>借下一次 Heartbeat 响应把取消信号带回 Worker</strong>（Python 抛 <code>CancelledError</code>），无论内部是固定脚本还是自主 Agent 都能立刻中断下一轮 LLM 调用止损。</li>
+                <li><strong>轻量断点续传（<code>Heartbeat Details</code>，按 Agent 形态分工）</strong>：
+                  <ul>
+                    <li><strong>固定分段任务</strong>：心跳直接附带轻量进度（如已完成分段 ID 列表），新 Pod 读取 <code>heartbeat_details</code> 接续跑，不重烧 Token。</li>
+                    <li><strong>非 Workflow 的自主动态 Agent</strong>：每轮完整 State（消息历史、工具回执、<code>todos</code>）体量大且步骤动态，<strong>不靠 <code>heartbeat_details</code> 存断点</strong>，而是靠 Agent 自己的外置 Checkpointer（如 LangGraph <code>AsyncPostgresSaver</code>）持久化 State；此时 Heartbeat 的价值在于<strong>30 秒内拉起新 Pod 去读 Checkpointer 续跑</strong>（详见第 7 节）。</li>
+                  </ul>
+                </li>
+              </ol>
+              <p>因为真正耗时 5~10 分钟的计算在 <code>plaud-project-summary</code>，围绕 Heartbeat 有两条改造路径（与现状构成三种模式）：<strong>模式 2</strong> 把 Python 改造成 Temporal Worker 直接跑长 Activity；<strong>模式 3</strong> 保留 HTTP 202 入口，改用 <code>Async Activity Completion</code> 透传 <code>task_token</code> 在外部打心跳。</p>
             </div>
 
             <figure class="am-diagram am-flow">
@@ -396,14 +401,151 @@ class ProjectNoteWorkflow:
               <figcaption>长任务三种模式架构权衡：模式 1 强解耦但 OOM 感知慢；模式 2 容错最完整且代码最简；模式 3 兼顾跨语言 HTTP 解耦与 30s 级探活。</figcaption>
             </figure>
 
+            <div class="am-md">
+              <div class="am-table-wrap"><table>
+                <thead>
+                  <tr>
+                    <th>维度</th>
+                    <th>模式 1：HTTP 202 + Signal（现状）</th>
+                    <th>模式 2：Python Worker + Heartbeat（原生标准）</th>
+                    <th>模式 3：Async Activity Completion（轻改折中）</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>跨服务通信</strong></td>
+                    <td>Go HTTP POST 触发 + Python 反向 gRPC Signal</td>
+                    <td><strong>不再用 HTTP</strong>，经 Temporal Server + 独立队列直接调度</td>
+                    <td>保留 Go HTTP POST（透传 <code>task_token</code>），Python 外部回传</td>
+                  </tr>
+                  <tr>
+                    <td><strong>OOM 感知与重试</strong></td>
+                    <td>盲等 5~10 min 总超时，且超时需手写循环才重试</td>
+                    <td><strong>30 秒内自动感知</strong>并按 <code>RetryPolicy</code> 换 Pod 自动重试</td>
+                    <td><strong>30 秒内自动感知</strong>（Python 凭 <code>task_token</code> 外部定时打心跳）</td>
+                  </tr>
+                  <tr>
+                    <td><strong>断点续传 / 取消</strong></td>
+                    <td>无取消通道；自主 Agent 虽可自建 Checkpointer，但 OOM 后仍须白等 10 min 才触发续跑</td>
+                    <td>原生支持取消回传；固定分段靠 <code>heartbeat_details</code>，自主 Agent 靠自身 Checkpointer + 30s 拉起</td>
+                    <td>支持取消回传与轻量 <code>heartbeat_details</code>；自主 Agent 同样配合自身 Checkpointer</td>
+                  </tr>
+                  <tr>
+                    <td><strong>改造范围</strong></td>
+                    <td>无需改动</td>
+                    <td>Python 侧启 Worker（形态 1B 仅写 Activity；形态 1A 连 Workflow 一起迁）</td>
+                    <td>不建 Python Worker，保留 HTTP 202 入口，把 Signal 换为 <code>heartbeat</code> + <code>complete</code></td>
+                  </tr>
+                </tbody>
+              </table></div>
+            </div>
+
             <figure class="am-codeblock">
-              <figcaption class="am-code-head"><span class="am-code-title">零侵入后台心跳协程 + 断点续传 + Async Activity Completion 外部心跳对照</span><span class="am-code-lang">python</span></figcaption>
+              <figcaption class="am-code-head"><span class="am-code-title">模式 3 速览（保留 HTTP 202）：Async Activity Completion 外部定时打心跳</span><span class="am-code-lang">python</span></figcaption>
+              <pre class="am-code"><code data-lang="python"># 1) Go Worker 发 HTTP POST 时透传 activity.GetInfo(ctx).TaskToken，并返回 activity.ErrResultPending
+# 2) Python 仍是普通 HTTP 服务，后台凭 task_token 定期打心跳并最终 complete（替代 Signal）：
+async def run_external_summary(client: Client, task_token: bytes, req: dict):
+    handle = client.get_async_activity_handle(task_token=task_token)
+    async def keep_alive():
+        while True:
+            await handle.heartbeat("alive")       # HTTP 外部服务照常拥有 30s 探活
+            await asyncio.sleep(10)
+
+    hb_task = asyncio.create_task(keep_alive())
+    try:
+        summary_id = await execute_business_logic(req)
+        await handle.complete({"summary_id": summary_id})
+    finally:
+        hb_task.cancel()</code></pre>
+            </figure>
+
+            <div class="am-md">
+              <h4>3.3 模式 2 具体落地实现：跨语言协作、心跳写法与 Agent 拆分边界</h4>
+              <p>模式 2 是 Temporal 的原生标准方案，落地只需理清三件事：<strong>进程怎么拆、心跳怎么写、Activity 拆多细</strong>。</p>
+
+              <p><strong>一、进程架构与跨语言协作（不再需要 HTTP）</strong><br>
+              <strong>一个 Worker 进程不必同时注册 Workflow 和 Activity，且 Go Worker 与 Python Worker 永不通过 HTTP 直连。</strong>Temporal 原生支持跨语言调度——两者完全通过 <strong>Temporal Server + 独立 Task Queue + 字符串函数名 + JSON 序列化</strong>中转，分为两种落地形态：</p>
+              <div class="am-table-wrap"><table>
+                <thead>
+                  <tr>
+                    <th>落地形态</th>
+                    <th>Go Worker（<code>plaud-temporal-backend</code>）</th>
+                    <th>Python Worker（<code>plaud-project-summary</code>）</th>
+                    <th>适用场景</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>形态 1B（推荐过渡）</strong><br>Go 当包工头，Python 当专职工人</td>
+                    <td>监听 <code>plaud-project-note-tasks</code>；<strong>保留</strong> <code>ProjectNoteWorkflow</code> 与 <code>CallbackUpstreamActivity</code>，把原 HTTP 202 + 等 Signal 换成一行跨队列 <code>ExecuteActivity</code></td>
+                    <td>监听独立队列 <code>plaud-project-summary-py</code>；<strong>不写任何 Workflow</strong>，只注册 <code>run_project_summary</code> Activity，专职领单、跑 AI、打心跳、返回结果</td>
+                    <td>保留现有 Go 编排与告警体系，Python 团队无需学习确定性 Workflow</td>
+                  </tr>
+                  <tr>
+                    <td><strong>形态 1A（全 Python 闭环）</strong><br>砍掉中间 Go Worker</td>
+                    <td>不再参与该业务</td>
+                    <td>同时注册 Workflow 与 Activity，形成 <code>plaud-file (Go Client) ↔ Server ↔ Python Worker</code> 黄金三进程</td>
+                    <td>新业务或希望整条 AI 链路彻底收口到 Python 仓库维护</td>
+                  </tr>
+                </tbody>
+              </table></div>
+              <p><strong>⚠️ 关键约束——队列必须隔离：</strong>形态 1B 中，Go Worker 与 Python Worker <strong>绝不能监听同一条 Task Queue</strong>（否则 Go 会拉到 Python 的 Activity 报未注册错误）。协作链路变为：<br>
+              <code>Go Worker (ProjectNoteWorkflow)</code> ──下发调度命令──▶ <code>Server [队列: plaud-project-summary-py]</code> ──长轮询领单──▶ <code>Python Worker (打心跳 + return 结果)</code> ──写入历史并唤醒──▶ <code>Server [队列: plaud-project-note-tasks]</code> ──▶ <code>Go Worker (继续执行回调)</code>。</p>
+            </div>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">形态 1B · Go 侧：保留编排，跨队列按字符串名调 Python Activity</span><span class="am-code-lang">go</span></figcaption>
+              <pre class="am-code"><code data-lang="go">// [Go Worker · plaud-temporal-backend] 删掉原 Step ② HTTP 202 与 Step ③ 等 Signal
+pyActCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+    TaskQueue:           "plaud-project-summary-py", // ★ 指向 Python Worker 监听的专属队列
+    StartToCloseTimeout: 10 * time.Minute,
+    HeartbeatTimeout:    30 * time.Second,           // ★ Pod OOM 30s 内自动换健康节点重试
+})
+
+var aiResult SignalPayload
+// ★ 跨语言不用函数指针，直接传 Python 侧约定的字符串名 "run_project_summary"
+err := workflow.ExecuteActivity(pyActCtx, "run_project_summary", aiReq).Get(ctx, &amp;aiResult)
+if err != nil {
+    return err
+}
+// 拿到 aiResult 直接推进到 CallbackUpstreamActivity 回调 plaud-file，无需 Signal</code></pre>
+            </figure>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">形态 1B · Python 侧：不注册任何 Workflow，只做专职 Activity Worker</span><span class="am-code-lang">python</span></figcaption>
+              <pre class="am-code"><code data-lang="python">from temporalio import activity
+from temporalio.client import Client
+from temporalio.worker import Worker
+
+# 显式指定与 Go 侧一致的跨语言 Activity 名
+@activity.defn(name="run_project_summary")
+async def run_project_summary(req: dict) -> dict:
+    # 内部挂下方 10 行后台心跳协程，跑完直接 return JSON 结果给 Server
+    summary_id = await run_multi_file_agent(req)
+    return {"status": "success", "summary_id": summary_id}
+
+async def main():
+    client = await Client.connect("plaud-temporal.infra.svc:7233", namespace="backend-ai")
+    worker = Worker(
+        client,
+        task_queue="plaud-project-summary-py",   # 只监听专属队列，与 Go 队列隔离
+        activities=[run_project_summary],        # ★ 只注册 Activity，不注册任何 Workflow
+    )
+    await worker.run()</code></pre>
+            </figure>
+
+            <div class="am-md">
+              <p><strong>二、Python Activity 心跳与断点续传写法</strong><br>
+              不用在每个工具/操作里到处塞 <code>heartbeat()</code>：通用长任务只需在 Activity 入口挂一个 <strong>10 行后台定时协程</strong>（每 10 秒报一次平安），业务代码零侵入，还能避免“思考型大模型单次推理 45 秒超过 30 秒心跳超时”的误杀；分段批处理任务则可在每段完成后把已完成 ID 列表写进 <code>heartbeat(done_ids)</code> 实现断点续传。</p>
+            </div>
+
+            <figure class="am-codeblock">
+              <figcaption class="am-code-head"><span class="am-code-title">Python Activity 心跳最佳实践：零侵入后台保活 + 分段断点续传</span><span class="am-code-lang">python</span></figcaption>
               <pre class="am-code"><code data-lang="python">import asyncio
 from temporalio import activity
-from temporalio.client import Client
 
-# ========== 通用最佳实践：Activity 入口挂 10 行后台定时心跳（零侵入业务代码） ==========
-@activity.defn
+# ========== 通用写法：入口挂 10 行后台定时心跳（零侵入业务代码） ==========
+@activity.defn(name="run_project_summary")
 async def run_long_ai_task(req: dict) -> str:
     async def keep_alive():
         while True:
@@ -417,7 +559,7 @@ async def run_long_ai_task(req: dict) -> str:
     finally:
         hb_task.cancel()                          # 结束或被取消时清理协程
 
-# ========== 模式 2（分段任务）：心跳携带已完成 ID 实现无损断点续传 ==========
+# ========== 分段任务：心跳携带已完成 ID 实现无损断点续传 ==========
 @activity.defn
 async def summarize_sections(sections: list[str]) -> list[str]:
     info = activity.info()
@@ -427,25 +569,16 @@ async def summarize_sections(sections: list[str]) -> list[str]:
         sec_id = await run_llm_and_save_section(sec)
         done_ids.append(sec_id)
         activity.heartbeat(done_ids)              # 保活 + 持久化进度列表 + 接收取消信号
-    return done_ids
-
-# ========== 模式 3（保留 HTTP 202）：Async Activity Completion + 外部打心跳 ==========
-# 1) Go Worker 发 HTTP POST 时透传 activity.GetInfo(ctx).TaskToken，并返回 activity.ErrResultPending
-# 2) 下游 Python 仍是普通 HTTP 服务，后台按 task_token 定期打心跳并最终 complete（替代 Signal）：
-async def run_external_summary(client: Client, task_token: bytes, req: dict):
-    handle = client.get_async_activity_handle(task_token=task_token)
-    async def keep_alive():
-        while True:
-            await handle.heartbeat("alive")       # HTTP 外部服务照常拥有 30s 探活！
-            await asyncio.sleep(10)
-
-    hb_task = asyncio.create_task(keep_alive())
-    try:
-        summary_id = await execute_business_logic(req)
-        await handle.complete({"summary_id": summary_id})
-    finally:
-        hb_task.cancel()</code></pre>
+    return done_ids</code></pre>
             </figure>
+
+            <div class="am-md">
+              <p><strong>三、Activity 拆多细？取决于 Agent 形态（衔接第 7 节）</strong></p>
+              <ul>
+                <li><strong>固定阶段流水线 Agent</strong>（压缩 → 关系 → 大纲 → Section → Reduce）：适合把<strong>每个阶段拆成一个独立 Activity</strong>，天然获得每步持久化与独立重试。</li>
+                <li><strong>动态自主 Agent</strong>（跑几轮、每轮调什么工具运行前完全不确定）：<strong>不能</strong>按固定业务阶段拆 Activity——应改为<strong>单个长 Activity + 后台心跳 + 框架 Checkpointer（如 LangGraph <code>AsyncPostgresSaver</code>）</strong>，或在 Workflow 里写动态 <code>while</code> 循环只拆两个原子 Activity（<code>call_llm</code> / <code>run_tool</code>），详见第 7 节。</li>
+              </ul>
+            </div>
           </div>
         </section>
 

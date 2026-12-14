@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="am-diagram" viewBox="0 0 800 580" aria-label="429 自适应降权与流量守恒重分配决策流程图"><style>.am-diagram { margin: 0; overflow-x: auto; text-align: center; }
+.am-diagram svg { max-width: 100%; height: auto; font-family: var(--font-sans, sans-serif); }
+.am-diagram text { fill: var(--ink, #16181d); font-size: 13px; }
+.am-node-shape { fill: var(--node-fill, var(--paper, #ffffff)); stroke: var(--node-stroke, var(--line, #1d2026)); stroke-width: var(--node-width, var(--bw, 1.5px)); }
+.am-node--rect .am-node-shape { rx: var(--node-radius, 3px); }
+.am-node--hi .am-node-shape { fill: var(--hi-fill, var(--accent-bg, #e4ecf8)); stroke: var(--hi-stroke, var(--accent, #1d5fbf)); }
+.am-diagram .am-node-text { fill: var(--node-text, var(--ink, #16181d)); }
+.am-node--hi text, .am-diagram .am-node--hi .am-node-text { fill: var(--hi-text, var(--accent, #1d5fbf)); font-weight: 600; }
+.am-node-sub { fill: var(--ink-2, #4b5260); font-size: 11.5px; }
+.am-edge { fill: none; stroke: var(--edge-color, var(--ink-2, #4b5260)); stroke-width: var(--edge-width, 1.3); }
+.am-edge--dashed { stroke-dasharray: 5 4; }
+.am-arrow { fill: var(--edge-color, var(--ink-2, #4b5260)); }
+.am-edge-label rect { fill: var(--paper, #ffffff); }
+.am-diagram .am-edge-label text { fill: var(--edge-label, var(--accent, #1d5fbf)); font-size: 11.5px; }
+.am-note { fill: var(--note-fill, var(--warn-bg, #fdf3e2)); stroke: var(--note-stroke, var(--warn, #a8620a)); stroke-width: var(--note-width, 1.3); rx: var(--node-radius, 3px); }
+.am-diagram .am-note-text { fill: var(--warn, #a8620a); font-weight: 600; }
+svg{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#16181d}
+</style>
+<defs>
+  <marker id="mh-aw-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path class="am-arrow" d="M0,0 L10,5 L0,10 z"/>
+  </marker>
+</defs>
+
+<!-- 连线层 -->
+<g>
+  <!-- 429 -> 滑窗计算乘数 -->
+  <path class="am-edge" d="M400,54 L400,100" marker-end="url(#mh-aw-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="292" y="67" width="216" height="18" rx="3"/>
+    <text x="400" y="76" text-anchor="middle" dominant-baseline="central">写入 120s deque 滑窗（不触发熔断）</text>
+  </g>
+
+  <!-- 乘数 -> 决策：严格健康集合 H -->
+  <path class="am-edge" d="M400,138 L400,180" marker-end="url(#mh-aw-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="296" y="149" width="208" height="18" rx="3"/>
+    <text x="400" y="158" text-anchor="middle" dominant-baseline="central">保留 ≥10% 下限作为被动恢复探针</text>
+  </g>
+
+  <!-- 决策 -> 左：存在严格健康集合 H -->
+  <path class="am-edge" d="M284,210 L216,210 Q206,210 206,220 L206,294" marker-end="url(#mh-aw-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="92" y="244" width="228" height="18" rx="3"/>
+    <text x="206" y="253" text-anchor="middle" dominant-baseline="central">是：释放 ΔW=90.0 按原比例注给 H</text>
+  </g>
+
+  <!-- 决策 -> 右：无严格健康端点 -->
+  <path class="am-edge am-edge--dashed" d="M516,210 L584,210 Q594,210 594,220 L594,294" marker-end="url(#mh-aw-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="492" y="244" width="204" height="18" rx="3"/>
+    <text x="594" y="253" text-anchor="middle" dominant-baseline="central">否：全员 m &lt; 1.0（禁止互相灌流）</text>
+  </g>
+
+  <!-- 左分支 -> 对比两张实测卡片（守恒 vs 无重分配） -->
+  <path class="am-edge" d="M206,348 L206,396" marker-end="url(#mh-aw-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="114" y="362" width="184" height="18" rx="3"/>
+    <text x="206" y="371" text-anchor="middle" dominant-baseline="central">双主力 100% 429 实测结果</text>
+  </g>
+
+  <!-- 右侧对照虚线 -->
+  <path class="am-edge am-edge--dashed" d="M594,348 L594,396" marker-end="url(#mh-aw-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="504" y="362" width="180" height="18" rx="3"/>
+    <text x="594" y="371" text-anchor="middle" dominant-baseline="central">反例：若不做守恒重分配</text>
+  </g>
+
+  <!-- 汇合到底部限流联动 -->
+  <path class="am-edge" d="M206,456 L206,482 Q206,492 216,492 L390,492 Q400,492 400,502 L400,518" marker-end="url(#mh-aw-arrow)"/>
+  <path class="am-edge am-edge--dashed" d="M594,456 L594,482 Q594,492 584,492 L410,492 Q400,492 400,502 L400,518" marker-end="url(#mh-aw-arrow)"/>
+</g>
+
+<!-- 节点层 -->
+<g>
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="150" y="18" width="500" height="36" rx="3"/>
+    <text x="400" y="36" text-anchor="middle" dominant-baseline="central" class="am-node-text">生产基准：gemini(66) + gpt-5(34) + gpt-4-1(1) + o3(1) = 102</text>
+  </g>
+
+  <g class="am-node am-node--rect am-node--hi">
+    <rect class="am-node-shape" x="180" y="100" width="440" height="38" rx="3"/>
+    <text x="400" y="119" text-anchor="middle" dominant-baseline="central" class="am-node-text">惩罚乘数 m = max(0.1, 1.0 - rate_429 × 1.5)</text>
+  </g>
+
+  <g class="am-node am-node--diamond">
+    <polygon class="am-node-shape" points="400,180 516,210 400,240 284,210"/>
+    <text x="400" y="210" text-anchor="middle" dominant-baseline="central" class="am-node-text">存在严格健康端点 H={m==1}?</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="34" y="294" width="344" height="54" rx="3"/>
+    <text x="206" y="312" text-anchor="middle" dominant-baseline="central" class="am-node-text">守恒重分配（总权重恒等为 102）</text>
+    <text x="206" y="332" text-anchor="middle" dominant-baseline="central" class="am-node-sub">bonus_j = ΔW × base_j / Σ(base_H)</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-note" x="422" y="294" width="344" height="54" rx="3"/>
+    <text x="594" y="312" text-anchor="middle" dominant-baseline="central" class="am-note-text">仅各自按 m 降权（不注水）</text>
+    <text x="594" y="332" text-anchor="middle" dominant-baseline="central" class="am-node-sub">避免向已在 429 的半残节点倒流量</text>
+  </g>
+
+  <g class="am-node am-node--rect am-node--hi">
+    <rect class="am-node-shape" x="34" y="396" width="344" height="60" rx="3"/>
+    <text x="206" y="416" text-anchor="middle" dominant-baseline="central" class="am-node-text">主力压至 6.5% / 3.3% 探针</text>
+    <text x="206" y="438" text-anchor="middle" dominant-baseline="central" class="am-node-sub">两小端权重 1 → 46（各扛 45.1%，提升 46 倍）</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-note" x="422" y="396" width="344" height="60" rx="3"/>
+    <text x="594" y="416" text-anchor="middle" dominant-baseline="central" class="am-note-text">分母骤缩至 12（小端天花板）</text>
+    <text x="594" y="438" text-anchor="middle" dominant-baseline="central" class="am-node-sub">双故障主力仍吃 83.3%，两小端各仅 8.3%</text>
+  </g>
+
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="116" y="518" width="568" height="38" rx="3"/>
+    <text x="400" y="537" text-anchor="middle" dominant-baseline="central" class="am-node-text">联动 RateLimiter(soft_limit_on_429=true)：仅按 Retry-After 退避，不排除端点</text>
+  </g>
+</g>
+</svg>

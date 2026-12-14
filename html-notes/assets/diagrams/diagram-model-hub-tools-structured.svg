@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="am-diagram" viewBox="0 0 820 430" aria-label="OpenAI、Claude 与 Gemini 工具调用和结构化输出核心差异分流图"><style>.am-diagram { margin: 0; overflow-x: auto; text-align: center; }
+.am-diagram svg { max-width: 100%; height: auto; font-family: var(--font-sans, sans-serif); }
+.am-diagram text { fill: var(--ink, #16181d); font-size: 13px; }
+.am-node-shape { fill: var(--node-fill, var(--paper, #ffffff)); stroke: var(--node-stroke, var(--line, #1d2026)); stroke-width: var(--node-width, var(--bw, 1.5px)); }
+.am-node--rect .am-node-shape { rx: var(--node-radius, 3px); }
+.am-node--hi .am-node-shape { fill: var(--hi-fill, var(--accent-bg, #e4ecf8)); stroke: var(--hi-stroke, var(--accent, #1d5fbf)); }
+.am-diagram .am-node-text { fill: var(--node-text, var(--ink, #16181d)); }
+.am-node--hi text, .am-diagram .am-node--hi .am-node-text { fill: var(--hi-text, var(--accent, #1d5fbf)); font-weight: 600; }
+.am-node-sub { fill: var(--ink-2, #4b5260); font-size: 11.5px; }
+.am-edge { fill: none; stroke: var(--edge-color, var(--ink-2, #4b5260)); stroke-width: var(--edge-width, 1.3); }
+.am-edge--dashed { stroke-dasharray: 5 4; }
+.am-arrow { fill: var(--edge-color, var(--ink-2, #4b5260)); }
+.am-edge-label rect { fill: var(--paper, #ffffff); }
+.am-diagram .am-edge-label text { fill: var(--edge-label, var(--accent, #1d5fbf)); font-size: 11.5px; }
+.am-note { fill: var(--note-fill, var(--warn-bg, #fdf3e2)); stroke: var(--note-stroke, var(--warn, #a8620a)); stroke-width: var(--note-width, 1.3); rx: var(--node-radius, 3px); }
+.am-diagram .am-note-text { fill: var(--warn, #a8620a); font-weight: 600; }
+svg{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#16181d}
+</style>
+<defs>
+  <marker id="mh-api-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path class="am-arrow" d="M0,0 L10,5 L0,10 z"/>
+  </marker>
+</defs>
+
+<!-- 连线层 -->
+<g>
+  <path class="am-edge" d="M410,54 L410,88" marker-end="url(#mh-api-arrow)"/>
+
+  <path class="am-edge" d="M312,116 L150,116 Q140,116 140,126 L140,192" marker-end="url(#mh-api-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="66" y="144" width="148" height="18" rx="3"/>
+    <text x="140" y="153" text-anchor="middle" dominant-baseline="central">required + strict:true</text>
+  </g>
+
+  <path class="am-edge" d="M410,144 L410,192" marker-end="url(#mh-api-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="312" y="154" width="196" height="18" rx="3"/>
+    <text x="410" y="163" text-anchor="middle" dominant-baseline="central">{"type":"any"} + strict:true</text>
+  </g>
+
+  <path class="am-edge" d="M508,116 L670,116 Q680,116 680,126 L680,192" marker-end="url(#mh-api-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="598" y="144" width="164" height="18" rx="3"/>
+    <text x="680" y="153" text-anchor="middle" dominant-baseline="central">mode=ANY / VALIDATED</text>
+  </g>
+
+  <!-- 三家各自汇聚到底部守卫 -->
+  <path class="am-edge am-edge--dashed" d="M140,308 L140,336 Q140,346 150,346 L400,346 Q410,346 410,356 L410,374" marker-end="url(#mh-api-arrow)"/>
+  <path class="am-edge am-edge--dashed" d="M410,308 L410,374" marker-end="url(#mh-api-arrow)"/>
+  <path class="am-edge am-edge--dashed" d="M680,308 L680,336 Q680,346 670,346 L420,346 Q410,346 410,356 L410,374" marker-end="url(#mh-api-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="304" y="337" width="212" height="18" rx="3"/>
+    <text x="410" y="346" text-anchor="middle" dominant-baseline="central">解析前必查停止原因（防截断/拒答）</text>
+  </g>
+</g>
+
+<!-- 节点层 -->
+<g>
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="180" y="18" width="460" height="36" rx="3"/>
+    <text x="410" y="36" text-anchor="middle" dominant-baseline="central" class="am-node-text">业务统一传 tools + tool_choice + Pydantic Schema</text>
+  </g>
+
+  <g class="am-node am-node--diamond">
+    <polygon class="am-node-shape" points="410,88 508,116 410,144 312,116"/>
+    <text x="410" y="116" text-anchor="middle" dominant-baseline="central" class="am-node-text">Provider 协议翻译?</text>
+  </g>
+
+  <!-- OpenAI -->
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="20" y="192" width="240" height="116" rx="3"/>
+    <text x="140" y="213" text-anchor="middle" dominant-baseline="central" class="am-node-text">OpenAI（Chat / Responses）</text>
+    <text x="140" y="236" text-anchor="middle" dominant-baseline="central" class="am-node-sub">arguments 为 JSON 串 · role="tool"</text>
+    <text x="140" y="257" text-anchor="middle" dominant-baseline="central" class="am-node-sub">response_format / text.format</text>
+    <text x="140" y="284" text-anchor="middle" dominant-baseline="central" class="am-note-text">坑：全字段 required + 禁额外键</text>
+  </g>
+
+  <!-- Claude -->
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="290" y="192" width="240" height="116" rx="3"/>
+    <text x="410" y="213" text-anchor="middle" dominant-baseline="central" class="am-node-text">Anthropic Claude（Messages）</text>
+    <text x="410" y="236" text-anchor="middle" dominant-baseline="central" class="am-node-sub">input 为 dict · 回传放 user 头部</text>
+    <text x="410" y="257" text-anchor="middle" dominant-baseline="central" class="am-node-sub">output_config.format 原生受限</text>
+    <text x="410" y="284" text-anchor="middle" dominant-baseline="central" class="am-note-text">坑：Thinking 禁强选且须回传块</text>
+  </g>
+
+  <!-- Gemini -->
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="560" y="192" width="240" height="116" rx="3"/>
+    <text x="680" y="213" text-anchor="middle" dominant-baseline="central" class="am-node-text">Google Gemini（google-genai）</text>
+    <text x="680" y="236" text-anchor="middle" dominant-baseline="central" class="am-node-sub">args 为 dict · function_response</text>
+    <text x="680" y="257" text-anchor="middle" dominant-baseline="central" class="am-node-sub">response_mime_type + schema</text>
+    <text x="680" y="284" text-anchor="middle" dominant-baseline="central" class="am-note-text">坑：漏传 thought_signature 报 400</text>
+  </g>
+
+  <!-- 底部统一解析 -->
+  <g class="am-node am-node--rect am-node--hi">
+    <rect class="am-node-shape" x="150" y="374" width="520" height="38" rx="3"/>
+    <text x="410" y="393" text-anchor="middle" dominant-baseline="central" class="am-node-text">确认 finish_reason / stop_reason 正常 → 反序列化返回结构化对象</text>
+  </g>
+</g>
+</svg>
