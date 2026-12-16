@@ -4,6 +4,7 @@
 
 | 入库日期 | 领域 | 状态 | 优化版 / 落位笔记 | 原文 | 一句话核心 |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-16 | ai | `unread` | [[2026-12-Agent 记忆系统设计与实践指南\|Agent 记忆系统设计与实践指南]] | [原文](https://www.anthropic.com/research/components-of-agent-memory) | 界定 Agent 记忆边界，拆解四层存储架构、在线写入原则、四类离线 Dreaming 维护作业及落地权衡 |
 | 2026-12-05 | ai | `unread` | [[2026-12-当 Agent 替你干活时，如何保持批判性思维\|当 Agent 替你干活时，如何保持批判性思维]] | [原文](https://x.com/addyosmani/status/2117512471930167377) | 警惕在 Agent 时代不知不觉放弃思考：先立假设、盯紧验证证据与隐性决策，干活可外包但责任不能 |
 | 2026-06-08 | ai | `promoted` | [[How LLMs Actually Work\|LLM 究竟如何运作]] | [原文](https://www.0xkato.xyz/how-llms-actually-work/) | 从 Token、Embedding、Attention 到逐 Token 生成循环的直觉梳理（已落位 `AI/basic/`） |
 
