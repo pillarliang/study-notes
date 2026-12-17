@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>怎么用第一性原理解决任何问题 · Study Notes</title>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
+<script src="../assets/tutorial.js" defer></script>
+<style>
+  .fp-sec-tag {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .1em;
+    color: #2563eb;
+    margin-bottom: 4px;
+  }
+  .fp-diagram {
+    padding: 10px 14px 14px;
+    margin: 16px 0;
+  }
+  .fp-diagram .diagram-actions {
+    margin: 0 0 6px;
+  }
+  .fp-diagram img {
+    width: min(100%, calc(var(--img-w, 420px) * 0.5));
+    height: auto;
+  }
+  #diagram-canvas img {
+    width: auto;
+    max-width: 100%;
+    height: auto;
+  }
+  #diagram-canvas.actual img {
+    max-width: none;
+  }
+  .fp-rule {
+    margin-top: 18px;
+    background: #f1f5f9;
+    border-color: #e2e8f0;
+    border-inline-start-color: #1e3a8a;
+  }
+  .fp-rule .am-callout-title {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: .08em;
+    color: #1e3a8a;
+    margin-bottom: 6px;
+  }
+  .fp-rule p {
+    margin: 0;
+    color: #1e293b;
+  }
+  .fp-steps {
+    padding-left: 22px;
+    margin: 14px 0 0;
+  }
+  .fp-steps li {
+    margin: 8px 0;
+  }
+  .fp-q-list {
+    list-style: none;
+    padding: 0;
+    margin: 14px 0 0;
+  }
+  .fp-q-list li {
+    margin: 12px 0;
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" href="../index.html">Reading 精读译本<small>思维方法 · 图解手册与长文译读</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找精读译本</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找精读译本" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="Reading 目录">
+          <a class="chapter-link chapter-home" href="../index.html">← 返回笔记总书架</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+
+  <main class="content">
+    <div class="reading">
+      <p class="reading-rule"><a href="../index.html">← 笔记总书架</a> · 原文：<code>How to Use First Principles Thinking to Solve Any Problem.pdf</code>（8 页图解手册 · 中文直译版，保留全部 17 张原图）</p>
+
+      <article class="chapter" id="first-principles-guide">
+        <header class="chapter-header">
+          <span class="kind">HOW TO USE FIRST PRINCIPLES THINKING TO SOLVE ANY PROBLEM</span>
+          <h2>怎么用第一性原理解决任何问题</h2>
+        </header>
+
+        <div class="am-md">
+          <p>大多数人解决问题都靠照抄。看看别人碰到同样的问题是怎么处理的，自己也照着来个差不多。平时那些小事，这么干挺管用，还特别省时间。</p>
+          <p>但只要问题一变难、是没见过的新情况，或者卡死推不动了，照抄就不灵了。因为你抄下别人的答案时，也顺带把对方做这个决定时的所有假设一块儿抄了过来——包括那些错的。<strong>第一性原理思维（First Principles Thinking）</strong>，就是养成一种习惯：先把问题拆到只剩少数你确定是真的基本事实，再从这些事实出发，一步步搭出自己的答案。</p>
+        </div>
+
+        <!-- SECTION 01 -->
+        <section class="lesson-section" id="sec-01">
+          <span class="fp-sec-tag">SECTION 01</span>
+          <h3>01 照抄 vs 自己推</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>做决定有两种办法。第一种是<strong>照抄</strong>：别人怎么做，你也跟着怎么做，因为看着人家挺成功。这叫<strong>类比推理</strong>（reasoning by analogy）。第二种是从你自己眼下的客观事实出发，一步步推出答案。这叫<strong>从第一性原理出发推理</strong>（reasoning from first principles）。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 440px;">
+              <img src="../assets/first-principles/fp-01-copying-vs-reasoning.png" width="788" height="536" alt="照抄（Copying）直接从问题跳到答案，推理（Reasoning）先落到事实（Facts）再推出答案" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <p>想象一个人选专业，理由是爸妈和哥哥都当了会计。这个选择听着很稳妥，因为家里人走这条路都挺顺。可压根没人核对过：会计到底适不适合他本人？他擅长什么？喜欢什么？这个决定是抄来的，不是自己推出来的。照抄很快，平时大多时候也没什么毛病；麻烦在于，它会把背后的原因藏起来，等那些原因对你早就不管用了，你自己根本察觉不到。</p>
+            </div>
+
+            <div class="am-callout fp-rule">
+              <div class="am-callout-title">原则 · RULE</div>
+              <p>当你发现自己做某件事只是因为「别人也这么做」时，先停一下，核对清楚：别人的理由，放到你身上还成立吗？</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 02 -->
+        <section class="lesson-section" id="sec-02">
+          <span class="fp-sec-tag">SECTION 02</span>
+          <h3>02 什么叫第一性原理</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>所谓<strong>第一性原理</strong>，就是拆到不能再拆的基本事实。它不看谁说了什么，也不管大家平时习惯怎么干。两千多年前，亚里士多德就把它概括为「我们认识一件事时，最打底的那个出发点」。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 380px;">
+              <img src="../assets/first-principles/fp-02-what-is-first-principle.png" width="622" height="420" alt="信念金字塔：上方都是可质疑的信念（Beliefs），最底下一层是第一性原理（First principles）" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <p>你脑子里的每一个想法，底下其实都垫着别的想法。只要你一层层往下问「这个想法是靠什么撑起来的」，最后总会碰到底部——到了那儿你没法再怀疑了，因为它本身就是事实。最底下这一层，就是你的第一性原理。至于压在它上面的所有东西，哪怕大家都这么干了几十年，全都可以推翻重来。</p>
+            </div>
+
+            <div class="am-callout fp-rule">
+              <div class="am-callout-title">原则 · RULE</div>
+              <p>关于一个问题，除了最底下那几条确凿的事实，你脑子里其他所有想法，都先当成「可以推翻」来看待。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 03 -->
+        <section class="lesson-section" id="sec-03">
+          <span class="fp-sec-tag">SECTION 03</span>
+          <h3>03 事实 vs 假设</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>人们对一个问题「自以为知道」的大部分东西，其实都不是事实，而是<strong>假设</strong>——也就是从来没查证过，却一直信以为真的事。站在自己脑子里面看，假设给人的感觉和事实一模一样，所以才特别难发现。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 380px;">
+              <img src="../assets/first-principles/fp-03-facts-vs-assumptions.png" width="611" height="425" alt="事实（Facts）寥寥无几，假设（Assumptions）占了绝大多数" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <p>想象一个总说自己「数学不行」的人。等他顺着往回找这个念头打哪儿来的，才发现源头不过是十二岁那年考砸过一次试，老师还冲他叹了口气。从那以后，他再也没真正测过自己的数学水平。事实只是「小时候考砸过一次试」，而「我数学不行」是架在这条事实上的一个假设。可就这么一个假设，这些年来悄悄替他做了好多大决定——从大学选什么专业，到后来有哪些工作连简历都没敢投。</p>
+            </div>
+
+            <div class="am-callout fp-rule">
+              <div class="am-callout-title">原则 · RULE</div>
+              <p>把你对这个问题的所有想法都写下来，每条旁边标上是「事实」还是「假设」。只有你自己亲手核实过的，才算数，才能叫事实。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 04 -->
+        <section class="lesson-section" id="sec-04">
+          <span class="fp-sec-tag">SECTION 04</span>
+          <h3>04 一路问「为什么」，直到问到底</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>想挖出一个问题底下藏着的真相，最快的方法就是问「为什么会这样」，拿到答案后再对着这个答案继续问「为什么」，一路往下挖。丰田在工厂里把这招定成了标准做法，叫<strong>五问法（Five Whys）</strong>，因为一般连问五轮左右，就够触到真正的原因了。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 340px;">
+              <img src="../assets/first-principles/fp-04-five-whys.png" width="569" height="578" alt="五问法示意：上班迟到 → 出门晚 → 找钥匙 → 钥匙没有固定存放点" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <p>想象一个几乎每天早上上班都迟到的人。为什么迟到？因为每天出门都比原计划晚了十分钟。为什么晚出门？因为这十分钟全花在满屋子找钥匙、钱包和工牌上了。为什么要到处找？因为每天晚上回家随手一扔，放的地方都不一样。真正的原因根本不是「起晚了」或者「天生丢三落四」，而是钥匙没有固定放的地方——门口摆个小碗就能解决。</p>
+            </div>
+
+            <div class="am-callout fp-rule">
+              <div class="am-callout-title">原则 · RULE</div>
+              <p>如果一个问题反复冒出来，就问它为什么发生，再对着你的答案接着问为什么。一直问到你碰上一个「自己直接就能动手改掉」的点，再停。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 05 -->
+        <section class="lesson-section" id="sec-05">
+          <span class="fp-sec-tag">SECTION 05</span>
+          <h3>05 把大问题拆成小零件</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>一整个大问题抱成一团，脑子很难转得动。把它拆成一个个零部件，通常就会变成几个小问题，而且里面总有几块比整体看起来好办得多。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 360px;">
+              <img src="../assets/first-principles/fp-05-break-into-parts.png" width="603" height="543" alt="火箭原材料拆解：钛、铝、铜、碳纤维与燃料，合计仅占成品售价约 2%" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <p>2000 年代初，埃隆·马斯克（Elon Musk）想往火星发一枚火箭，一打听，买现成的得花好几千万美元。他没有直接认下这个价格，而是反问：火箭到底是由什么做的？铝、钛、铜、碳纤维，再加燃料。接着他又去查了这些原材料在公开市场上的价格，算下来只占成品火箭售价的 <strong>2% 左右</strong>。剩下的钱，压根不是花在「火箭用什么材料做的」上，而是花在了行业老一套的造法和卖法上。</p>
+            </div>
+
+            <div class="am-callout fp-rule">
+              <div class="am-callout-title">原则 · RULE</div>
+              <p>把问题拆成一个个组成部分，每一块单独拿出来看。最烧钱、最费劲的那一块，往往不是你一开始以为的地方。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 06 -->
+        <section class="lesson-section" id="sec-06">
+          <span class="fp-sec-tag">SECTION 06</span>
+          <h3>06 找到真正想要的结果</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>人们经常把「自己真正想要的东西」和「自己默认用来拿到它的办法」混在一起。这两件事一搅混，你找方案的时候，眼睛就只盯着跟第一个念头长得差不多的办法。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 380px;">
+              <img src="../assets/first-principles/fp-06-find-real-goal.png" width="629" height="499" alt="真正想要的是墙上的洞（The hole），电钻、挂钩或找邻居借只是不同办法" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <p>营销界有句老话：顾客要的不是电钻，而是墙上的一个洞。电钻只不过是打出那个洞的办法之一。以为自己要买电钻的人，会花一整个下午货比三家挑电钻；清楚自己只是想要个洞的人，可能直接贴个免钉挂钩，或者跟邻居借把电钻就完事了。先问清「我到底想达成什么」，原本被你第一个念头挡住的办法，一下就冒出来了。</p>
+            </div>
+
+            <div class="am-callout fp-rule">
+              <div class="am-callout-title">原则 · RULE</div>
+              <p>在动手找办法之前，先把你真正想要的结果写下来——而且这句话里，一个具体方案的字眼都不要提。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 07 -->
+        <section class="lesson-section" id="sec-07">
+          <span class="fp-sec-tag">SECTION 07</span>
+          <h3>07 真正的限制 vs 传下来的老规矩</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>有些限制是客观事实定死的，你只能老老实实绕开或配合它；另一些限制纯粹是习惯——很久以前某个人因为当时的原因定下了一条规矩，后来那个原因早没了，可后面的人谁也没多问一句，一直照着做。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 380px;">
+              <img src="../assets/first-principles/fp-07-real-vs-inherited-limits.png" width="603" height="430" alt="外婆的小烤盘：因为当年烤盘装不下整条火腿而切掉两头，规矩却传了三代" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <p>有个老故事：一位女士每次烤火腿前，总要把两头切掉再放进烤箱。女儿问她干嘛这么做，她说她妈以前一直就是这么烤的。母女俩跑去问外婆，外婆一听乐了——当年她家那口烤盘太小，一整条火腿塞不进去，才不得不切掉两头。就这么着，祖孙三代人，乖乖守着一条当年为了一口小烤盘定下的规矩。</p>
+            </div>
+
+            <div class="am-callout fp-rule">
+              <div class="am-callout-title">原则 · RULE</div>
+              <p>只要有人跟你说「这事一直就是这么做的」，就追问一句：最早是谁定的？当初为什么要这么定？如果当初的理由已经不存在了，这条规矩也该跟着作废。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 08 -->
+        <section class="lesson-section" id="sec-08">
+          <span class="fp-sec-tag">SECTION 08</span>
+          <h3>08 跟「最低配版本」比一比</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>有个特别好用的检验方法：问问自己，如果从零开始，做成这件事最简单、最省钱、最快的版本能缩到什么程度？这个「最低配版本」和你现在正在干的活儿之间的差距，一眼就能照出你现在的做法里，有多少是真需要，有多少只是惯性。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 430px;">
+              <img src="../assets/first-principles/fp-08-compare-to-minimum.png" width="705" height="389" alt="现在的做法里塞满没人看的篇幅，最低配版本其实只要 20 分钟" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <p>想象一个人每周五下午都要花半天写一份十页的周报。等他真去问这份报告到底干嘛用，才知道经理其实只看里面的三个数字，用来安排下周计划。最低配版本就是把这三个数字整理出来，二十分钟就能搞定；多出来的那三个小时，全填进了根本没人翻的废话里。</p>
+            </div>
+
+            <div class="am-callout fp-rule">
+              <div class="am-callout-title">原则 · RULE</div>
+              <p>凡是花掉你大量时间或金钱的事，先算出「还能把事办成」的最小版本，再反问自己：多出来的那一大截，到底图什么？</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 09 -->
+        <section class="lesson-section" id="sec-09">
+          <span class="fp-sec-tag">SECTION 09</span>
+          <h3>09 从零往上重新搭</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>把问题拆碎，只算干了一半活。另一半，是抛开以前的做法，把拆出来的事实用全新的方式重新拼起来。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 450px;">
+              <img src="../assets/first-principles/fp-09-rebuild-from-ground-up.png" width="813" height="379" alt="把散落的事实模块（Facts）重新搭成全新的方案（A new answer）" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <p>发现火箭原材料其实便宜得很之后，马斯克没有跑去跟厂家讨价还价买打折火箭，而是自己创办了 SpaceX，直接买原材料，大部分零件自己造。接下来的几年里，他们又攻克了火箭着陆回收、重复发射——这是老牌火箭厂商从来没干过的事——发射成本一路降到别人报价的零头。原材料从来都是便宜的，真正带来变化的，是有人直接从原材料出发重新搭了一套造法，而不是在老做法上缝缝补补。</p>
+            </div>
+
+            <div class="am-callout fp-rule">
+              <div class="am-callout-title">原则 · RULE</div>
+              <p>拿到基本事实之后，先只靠这些事实独立设计出自己的方案。等你的方案成型了，再去跟别人的做法对比。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 10 -->
+        <section class="lesson-section" id="sec-10">
+          <span class="fp-sec-tag">SECTION 10</span>
+          <h3>10 用大白话讲明白</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>如果一件事你没法用大白话讲清楚，多半是因为你拆得还不够深。那些生僻词和行话，遮住的往往正好是你自己还没搞明白的那一块。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 430px;">
+              <img src="../assets/first-principles/fp-10-explain-simply.png" width="695" height="281" alt="满嘴难懂的行话（Hard words）绕晕自己，大白话（Plain words）直达核心" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <p>物理学家理查德·费曼（Richard Feynman）有一次受邀给大一新生准备一堂课，讲一个挺难的物理知识点。过了几天他回来摇头说讲不了——他没法把这件事降到大一学生能听懂的程度，而且他直言，这就说明当时其实还没有人真正搞懂它。在费曼眼里，能不能用简单的话讲明白，就是检验你到底懂没懂的硬标准。</p>
+            </div>
+
+            <div class="am-callout fp-rule">
+              <div class="am-callout-title">原则 · RULE</div>
+              <p>把这个问题大声讲给一个完全外行的人听。凡是你一开口就卡壳、或者下意识想往外蹦高级词的地方，就是你自己还没真懂的盲区。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 11 -->
+        <section class="lesson-section" id="sec-11">
+          <span class="fp-sec-tag">SECTION 11</span>
+          <h3>11 先拿小成本试一下，别急着全信</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>哪怕推演得再严密，用第一性原理搭出来的方案，靠谱程度也完全取决于底下的事实稳不稳。要是里面哪怕有一条「事实」其实是个没核实过的假设，架在它上面的一切就可能全错。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 440px;">
+              <img src="../assets/first-principles/fp-11-test-before-trust.png" width="782" height="455" alt="计划（Plan）→ 小规模测试（Small test）→ 跑通则投入（Commit），失败则止损（Stop）" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <p>想象一个人仔仔细细算了一笔账，觉得在家做蛋糕卖就能养活自己。账算得很精，可整盘计划全押在一个念头上：附近的人愿意花 30 美元买一个蛋糕。在辞职之前，他完全可以先去周末市集摆几次摊，专门测测这件事。就算没人买，他亏掉的也只是几个周末，而不是整份饭碗。</p>
+            </div>
+
+            <div class="am-callout fp-rule">
+              <div class="am-callout-title">原则 · RULE</div>
+              <p>揪出你的新计划最指望的那一条核心想法，在真金白银投入之前，先用最小、最便宜的方式拿出去测一测。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 12 -->
+        <section class="lesson-section" id="sec-12">
+          <span class="fp-sec-tag">SECTION 12</span>
+          <h3>12 什么时候别用它</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>第一性原理思维又慢又费脑子。要是大事小事都从头推一遍，你别的什么都别干了。日常生活里绝大多数决定，照抄管用的现成做法本来就是最对的选择——煮个鸡蛋真没必要从零推起。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 380px;">
+              <img src="../assets/first-principles/fp-12-when-not-to-use.png" width="594" height="341" alt="天平示意：小事照抄（Small: copy），大事才深挖（Big: dig）" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <p>只有碰到下面这三种情况，花力气往下深挖才值：一是卡住了，平时那套办法已经不灵了；二是决定很大、错了很难回头；三是周围所有人都这么干，可谁也说不清为什么。遇到这几种情况，你花在深挖上的时间，往往能换回好几倍的回报。</p>
+            </div>
+
+            <div class="am-callout fp-rule">
+              <div class="am-callout-title">原则 · RULE</div>
+              <p>日常小事放心照抄；把第一性原理省下来，留给真正卡壳、或者赌注很大的问题。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 13 -->
+        <section class="lesson-section" id="sec-13">
+          <span class="fp-sec-tag">SECTION 13</span>
+          <h3>13 实战例子：没时间健身</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>马克（Mark）想把身材练好，但他每天加班时间很长，总说自己没空。在他脑子里，「健身」默认就是：办张健身房卡、开车过去、每次练一小时、每周去四次。这根本塞不进他的日程里，结果他干脆一点都没动。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 420px;">
+              <img src="../assets/first-principles/fp-13-case-no-time-to-get-fit.png" width="697" height="337" alt="健身房方案（每周约 6 小时）vs 重新搭出来的居家方案（每周 1 小时）" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <p>拆开一看，他这套计划压根是建在三条假设上的：非得去健身房、每次非得练一小时、每周非得练四次。可底下的事实简单得多：肌肉只要对抗慢慢加大的阻力就会变强，心肺只要隔一阵子高强度运转一会儿就会变好。这两条事实里，根本没提过「健身房」三个字。</p>
+              <p>从这两条事实重新搭出来的方案是：每周三次、每次二十分钟，在家徒手练，每次比上一次稍微加点难度。这样一来，他现有的空闲时间完全够用。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 14 -->
+        <section class="lesson-section" id="sec-14">
+          <span class="fp-sec-tag">SECTION 14</span>
+          <h3>14 实战例子：其实根本不用报的课</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>萨拉（Sara）原本做客服，想转行干市场营销。她理所当然地以为自己得先读个营销资质证书——要花 4 万美元、读两年书，为此她已经攒了好久的钱。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 420px;">
+              <img src="../assets/first-principles/fp-14-case-course-not-needed.png" width="713" height="498" alt="从现在到拿到工作：花 4 万美元读两年考证 vs 免费做完一个真实项目" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <p>为了核实一下，她翻了三十份营销岗位的招聘启事，又找了两位真正在招这个岗位的负责人聊了聊。虽然大部分招聘信息里都顺手提到了相关证书，但两位招人负责人都告诉她，他们真正看的是：能证明你拉得来客户的真凭实据。证书只是侧面暗示你有能力的方式之一，它本身并不是证明。</p>
+              <p>重新搭出来的方案是：免费帮一家本地小店跑一次小型营销活动，把效果数据记下来，带着这份实打实的战绩去面试。代价从「两年时间加 4 万美元」，变成了「几个月的下班业余时间」。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 15 -->
+        <section class="lesson-section" id="sec-15">
+          <span class="fp-sec-tag">SECTION 15</span>
+          <h3>15 为什么用起来会觉得尴尬</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>对大家全都习以为常的事提出最基础的问题，一开始往往会让你显得有点「迟钝」。开会的时候问一句「我们为什么要这么做？」，听上去可能挺傻、挺外行，好像别人都一眼看懂了，就你没反应过来。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 420px;">
+              <img src="../assets/first-principles/fp-15-why-uncomfortable.png" width="692" height="413" alt="问一句「我们为什么要这么做？」——很多时候其实没人知道答案" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <p>大多数人都是卡在这一步退缩的——不是因为问题问错了，而是怕问出来显得自己傻。可现实是，你身边的人十有八九也答不上来，他们不过是像切火腿那一家人一样，照着前人的做法在走。觉得尴尬，往往正说明你问到了一件很久没人核查过的事。</p>
+            </div>
+
+            <div class="am-callout fp-rule">
+              <div class="am-callout-title">原则 · RULE</div>
+              <p>准备问这些最基础的问题时，提前做好会尴尬的心理准备——照样问出口，然后留意看看，有多少次其实全场根本没人答得上来。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 16 -->
+        <section class="lesson-section" id="sec-16">
+          <span class="fp-sec-tag">SECTION 16</span>
+          <h3>16 怎么在一张纸上拆开任何问题</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>把问题摊在纸上拆，比在脑子里硬想容易得多，因为落到纸上之后，你能一眼同时看见自己所有的想法。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 250px;">
+              <img src="../assets/first-principles/fp-16-one-page-breakdown.png" width="431" height="566" alt="一页纸拆解示意：划掉没核实过的假设，圈出剩下的事实" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <ol class="fp-steps">
+                <li>在纸的最上面，用一句话把问题写清楚。</li>
+                <li>在下面把你对这个问题的所有想法都写出来，一行只写一条。</li>
+                <li>把所有你没亲手核实过的条文，全部划掉。</li>
+                <li>把剩下的圈出来——这些才是你的事实。</li>
+                <li>只用圈出来的这些事实，写出三种不同的解决办法。</li>
+              </ol>
+            </div>
+          </div>
+        </section>
+
+        <!-- SECTION 17 -->
+        <section class="lesson-section" id="sec-17">
+          <span class="fp-sec-tag">SECTION 17</span>
+          <h3>17 戳破假设的五个问题</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>当你拿不准一件事到底是事实还是假设时，用下面这五个问题过一遍，通常马上就有答案。</p>
+            </div>
+
+            <figure class="am-diagram fp-diagram" style="--img-w: 240px;">
+              <img src="../assets/first-principles/fp-17-five-questions.png" width="381" height="406" alt="用放大镜和五个问号审视每一条信念（Belief）" loading="lazy">
+            </figure>
+
+            <div class="am-md">
+              <ul class="fp-q-list">
+                <li><strong>我怎么知道这是真的？</strong>如果答案是「大家都这么说」，那它就是个假设。</li>
+                <li><strong>这个想法最早打哪儿来的？</strong>很多想法最初都只是源于很久以前某一个人，或者某一次偶然的事。</li>
+                <li><strong>如果我信了它，谁会得好处？</strong>凡是能让别人赚到钱的说法，都值得多留个心眼仔细看看。</li>
+                <li><strong>什么证据能证明它是错的？</strong>如果你根本想不出怎样才能推翻它，说明你从来没真检验过它。</li>
+                <li><strong>要是它其实不成立，我会怎么做？</strong>这个问题的答案，往往直接指向那个你一直没看到的选项。</li>
+              </ul>
+            </div>
+
+            <div class="am-callout fp-rule">
+              <div class="am-callout-title">原则 · RULE</div>
+              <p>每次做大决定之前，先把这个决定最依赖的那条核心想法，完整过一遍这五个问题。</p>
+            </div>
+          </div>
+        </section>
+
+        <nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">
+          <a href="../index.html">← 返回笔记总书架</a>
+          <a href="#first-principles-guide">回到本页顶部 ↑</a>
+        </nav>
+      </article>
+
+      <footer class="footer">
+        <p>译自 <code>How to Use First Principles Thinking to Solve Any Problem.pdf</code> · 保持原书 17 节结构与全部 17 张原图。</p>
+      </footer>
+    </div>
+  </main>
+</div>
+
+<dialog id="diagram-view" aria-labelledby="diagram-title">
+  <div class="dialog-bar">
+    <span id="diagram-title">图示</span>
+    <div>
+      <button id="diagram-size" type="button">原始尺寸</button>
+      <button id="diagram-close" type="button">关闭</button>
+    </div>
+  </div>
+  <div id="diagram-canvas" class="diagram-canvas"></div>
+</dialog>
+</body>
+</html>
