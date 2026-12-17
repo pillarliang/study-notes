@@ -20,33 +20,11 @@
       <details id="chapter-menu" open>
         <summary>展开 / 收起目录</summary>
         <div class="menu-body">
-          <label for="chapter-search" class="sr-only">查找书目或专题</label>
-          <input class="nav-search" id="chapter-search" type="search" placeholder="查找书目或专题" autocomplete="off">
+          <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+          <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
           <div class="search-count" id="search-count" aria-live="polite"></div>
-          <nav id="shelf-nav" aria-label="笔记书架目录">
-            <a class="chapter-link active" href="#overview" aria-current="page">书架总览</a>
-
-            <div class="nav-group-title" data-nav-group="g-active">已收录书目与专题</div>
-            <a class="chapter-link chapter-link--shelf" href="go/ch01-setting-up-go-environment.html" data-shelf-item data-nav-group="g-active" data-collection="go" data-collection-start>
-              <span>Go · 《Learning Go (2nd Ed.)》</span>
-              <span class="chapter-badge" data-collection-badge>3 章</span>
-            </a>
-            <a class="chapter-link chapter-link--shelf" href="infra/temporal.html" data-shelf-item data-nav-group="g-active" data-collection="infra" data-collection-start>
-              <span>Infra · 基础设施与分布式编排</span>
-              <span class="chapter-badge" data-collection-badge>1 篇</span>
-            </a>
-            <a class="chapter-link chapter-link--shelf" href="work/model-hub.html" data-shelf-item data-nav-group="g-active" data-collection="work" data-collection-start>
-              <span>Work · 生产项目深度复盘</span>
-              <span class="chapter-badge" data-collection-badge>1 篇</span>
-            </a>
-            <a class="chapter-link chapter-link--shelf" href="reading/first-principles-thinking.html" data-shelf-item data-nav-group="g-active" data-collection="reading" data-collection-start>
-              <span>Reading · 精读译本</span>
-              <span class="chapter-badge" data-collection-badge>1 篇</span>
-            </a>
-
-            <div class="nav-group-title" data-nav-group="g-roadmap">待迁入模块（规划）</div>
-            <a class="chapter-link" href="#roadmap-ai" data-shelf-item data-nav-group="g-roadmap">AI：Agent 与 Harness 工程</a>
-            <a class="chapter-link" href="#roadmap-se" data-shelf-item data-nav-group="g-roadmap">SE：系统设计与软件工程</a>
+          <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+            <a class="chapter-link nav-home-link active" href="#overview" aria-current="page">书架总览</a>
           </nav>
         </div>
       </details>
@@ -57,13 +35,13 @@
         <header class="shelf-hero" id="overview">
           <p class="eyebrow">STUDY NOTES · HTML 知识库</p>
           <h1>个人技术笔记书架</h1>
-          <p>首页只按书籍与技术域索引专题入口；进入任意笔记后，左侧固定目录切换该专题的不同章节，右侧悬浮大纲负责本页小节定位。双击本地 HTML 即可离线阅读，无需构建。</p>
+          <p>左侧按 <code>go</code> / <code>infra</code> / <code>work</code> / <code>reading</code> 四个目录统一导航，支持随时收起或展开；点击文件夹展开目录内容，点击具体条目即可在右侧阅读，右侧悬浮大纲负责本页小节定位。双击本地 HTML 即可离线阅读，无需构建。</p>
         </header>
 
         <section class="shelf-section" aria-labelledby="active-shelf-title">
           <div class="shelf-section-head">
             <h2 id="active-shelf-title">已收录书目与专题</h2>
-            <span>从左侧目录或下方卡片进入独立阅读空间</span>
+            <span>从左侧文件夹目录或下方卡片直接进入阅读</span>
           </div>
 
           <div class="shelf-grid">
@@ -146,7 +124,7 @@
         </section>
 
         <footer class="shelf-footer">
-          <p>本页为 <code>study-notes/html-notes/</code> 总书架，左侧与主区只索引书籍与专题入口。所有子专题共用 <code>assets/tutorial.css</code> 与 <code>assets/tutorial.js</code>，直接通过本地浏览器打开即可离线阅读。</p>
+          <p>本页为 <code>study-notes/html-notes/</code> 总书架，全站共用同一套左侧文件夹导航、<code>assets/tutorial.css</code> 与 <code>assets/tutorial.js</code>，直接通过本地浏览器打开即可离线阅读。</p>
         </footer>
       </div>
     </main>

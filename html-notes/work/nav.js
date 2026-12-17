@@ -1,6 +1,7 @@
 (() => {
   const nav = {
     id: 'work',
+    folderLabel: '生产复盘',
     title: 'Work 生产复盘',
     subtitle: 'Model Hub · 路由调度 · 故障治理',
     homeHref: '../index.html',

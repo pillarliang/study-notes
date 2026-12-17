@@ -65,14 +65,14 @@ description: >-
    * 动笔前快速检索同书目已写的前置章节，列出本章会用到但前章尚未定义过的概念（如 `nil`、`panic`、`指针`、`方法` 等），规划好在首次出现处就地讲透。
 2. **复用现有 HTML 模板与组件**
    * 参照 `html-notes/go/ch01-setting-up-go-environment.html`，引入 `../assets/tutorial.css`、`nav.js` 与 `../assets/tutorial.js`（`nav.js` 必须在 `tutorial.js` 之前）。
-   * 左侧 `<aside class="sidebar">` 只放 `<nav id="sidebar-nav">` 占位壳，由 `nav.js` + `tutorial.js` 自动渲染本专题跨章目录并高亮当前章；**不要在左侧栏手写本页小节链接**。
+   * 左侧 `<aside class="sidebar">` 只放统一的 `Study Notes` 占位壳和 `<nav id="sidebar-nav">`，由 `tutorial.js` 自动加载各目录 `nav.js` 渲染全站统一的文件夹导航并高亮当前章；**不要在左侧栏手写本页小节链接**。
    * 正文每个主小节必须使用 `<section class="lesson-section" id="sec-...">` 且直接子元素为 `<h3>`，`tutorial.js` 会自动提取生成右侧 hover 悬浮页内大纲与滚动进度高亮。
    * 代码块统一使用 `<figure class="am-codeblock">` + `<figcaption class="am-code-head">` + `<pre class="am-code"><code data-lang="...">`（自动获得离线高亮与复制按钮）。
    * 重点提示/警告使用 `.am-callout`（`--ok` / `--warn` / `--err`）；排错速查、概念补注、平台补充与练习参考解答统一使用 `<details class="am-fold am-fold--troubleshoot|--note|--exercise">` 折叠块（禁止手写行内 `style`）。
    * 底部放 `<nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">`，由 `tutorial.js` 根据 `nav.js` 自动生成“上一章 / 回到顶部 / 下一章”。
 3. **同步专题清单 `nav.js`**
    * 在对应书目目录的 `nav.js`（如 `html-notes/go/nav.js`）的 `items` 末尾追加本章 `{ file, title }`，并按需更新 `upcoming`。
-   * `index.html` 左侧专题导航及书架卡片的章数/最新章链接、全书各章左侧目录以及上一章底部的「下一章」跳转均会自动同步，**无需修改旧章节 HTML 或 `index.html`**（仅新增全新书目/专题目录时，才在 `html-notes/index.html` 的左侧导航与主区新增对应书架入口并引入该目录的 `nav.js`）。
+   * `index.html` 书架卡片的章数/最新章链接、全站统一左侧文件夹目录以及上一章底部的「下一章」跳转均会自动同步，**无需修改旧章节 HTML 或 `index.html`**（仅新增全新书目/专题目录时，在 `assets/tutorial.js` 的 `FOLDER_ORDER`、`index.html` 的 `<head>` 与主区卡片登记该目录即可）。
 4. **交付前两项必检**
    * **结构校验**：用 Python `html.parser.HTMLParser` 校验新写和改动的 HTML 文件标签全部正确闭合；如果含 `Makefile` 代码块，确认命令行使用真实 Tab（`\t`）。
    * **去废话、去 AI 腔与“自问会不会看懵”自检**：从头以初次接触该概念的读者视角快速扫一遍正文、表格和折叠块——删掉导语式反问铺垫、小节间过渡套话、自我预告、大词与空话；**逐一核对本章出现的 Go 专有词与计算机术语是否在前章或本章首次出现处已经讲清**；检查有没有“只甩干规则没给短例子”“对比表左右不对称”“顺口丢出未解释术语”的地方并就地补半句大白话（同时删掉不必要的冷门冗余），并确认关键结论用 `<strong>` 克制标出。

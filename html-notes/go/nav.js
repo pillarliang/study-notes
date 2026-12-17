@@ -1,6 +1,7 @@
 (() => {
   const nav = {
     id: 'go',
+    folderLabel: 'Learning Go',
     title: 'Learning Go (2nd Ed.)',
     subtitle: '逐章精读 · Go 1.27 校准',
     homeHref: '../index.html',

@@ -13,7 +13,7 @@
 2. **以最新技术为准**：以原书章节为骨架，但书里过时的写法或旧版本限制，一律按当前最新稳定版实践来写，并简短说明“原书之后的新变化”。
 3. **讲清因果，不碎步罗列**：先讲为什么要这样设计、会带来什么结果或坑，再给代码和细节；章末用精炼的“写给 Python / TS 工程师：这一章真正新鲜的几件事”收尾。
 4. **主线与旁支分层（按需折叠）**：正文只保留核心原理、对比和最小示例；**排错速查、概念补注、非主力平台细节、进阶/边缘用法、练习参考解答**等按需查看的内容，一律就近放入默认折叠的 `<details class="am-fold ...">`（`--troubleshoot` / `--note` / `--exercise`）与主线区分；`.am-callout` 只留给读主线时不能错过的关键警告或版本变化。
-5. **模板与索引同步（三层导航架构）**：复用 `../assets/tutorial.css`、`../assets/tutorial.js` 与本专题的 `nav.js`。左侧栏只切本专题不同章节/文章（由 `nav.js` 驱动），右侧 hover 悬浮页内大纲由 `tutorial.js` 自动扫描 `section.lesson-section[id] > h3` 生成，页底 `#chapter-nav` 上下章链接也自动生成。新增章节只需新建本章 HTML 并在对应专题的 `nav.js` 追加一项（无需改动 `index.html` 或旧章节 HTML；仅新增整本新书/新专题时才在 `index.html` 左侧专题导航与主区加卡片），并用 Python `HTMLParser` 校验标签闭合（含 Makefile 时确认命令行用真实 Tab `\t`）。
+5. **模板与索引同步（统一文件夹导航架构）**：复用 `../assets/tutorial.css`、`../assets/tutorial.js` 与本专题的 `nav.js`。全站共用同一套可收起/展开的左侧文件夹导航（由 `tutorial.js` 按 `FOLDER_ORDER` 自动加载各目录 `nav.js` 渲染，默认折叠、当前页所在目录自动展开），右侧 hover 悬浮页内大纲由 `tutorial.js` 自动扫描 `section.lesson-section[id] > h3` 生成，页底 `#chapter-nav` 上下章链接也自动生成。新增章节只需新建本章 HTML 并在对应专题的 `nav.js` 追加一项（无需改动 `index.html` 或旧章节 HTML；仅新增全新目录时，在 `assets/tutorial.js` 的 `FOLDER_ORDER` 与 `index.html` 中登记该目录），并用 Python `HTMLParser` 校验标签闭合（含 Makefile 时确认命令行用真实 Tab `\t`）。
 
 ## 书籍清单与详细执行流程
 

@@ -1,6 +1,7 @@
 (() => {
   const nav = {
     id: 'reading',
+    folderLabel: '精读译本',
     title: 'Reading 精读译本',
     subtitle: '思维方法 · 图解手册与长文译读',
     homeHref: '../index.html',

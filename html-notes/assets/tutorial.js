@@ -3,6 +3,26 @@
   const narrowLayout = matchMedia('(max-width:1000px)');
   const canHover = matchMedia('(hover:hover) and (pointer:fine)');
 
+  const FOLDER_ORDER = ['go', 'infra', 'work', 'reading'];
+  const SIDEBAR_STORAGE_KEY = 'study-notes:sidebar-collapsed';
+  const initialNavId = window.NOTE_NAV?.id || '';
+
+  const readStorage = (key) => {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  };
+
+  const writeStorage = (key, value) => {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // Ignore storage failures under restricted file:// or private browsing contexts.
+    }
+  };
+
   const fileNameOf = (pathLike) => {
     const clean = (pathLike || '').split('#')[0].split('?')[0];
     try {
@@ -12,213 +32,481 @@
     }
   };
 
-  // ── 1. 首页书架卡片与左侧专题链接自动同步最新统计与入口 ──────────────────
-  const collections = window.NOTE_COLLECTIONS || {};
-  for (const el of document.querySelectorAll('[data-collection]')) {
-    const id = el.dataset.collection;
-    const col = collections[id];
-    if (!col || !Array.isArray(col.groups)) continue;
-    const items = col.groups.flatMap((g) => g.items || []);
-    if (!items.length) continue;
-
-    const unit = col.unitLabel || (isEn ? 'items' : '篇');
-    const first = items[0];
-    const last = items[items.length - 1];
-
-    if (el.matches('a[data-collection-start]')) {
-      el.setAttribute('href', `${id}/${first.file}`);
-    }
-
-    const badgeEl = el.querySelector('[data-collection-badge]');
-    if (badgeEl) {
-      badgeEl.textContent = `${items.length} ${unit}`;
-    }
-
-    const countEl = el.querySelector('[data-collection-count]');
-    if (countEl) {
-      countEl.textContent = isEn ? `${items.length} ${unit}` : `已收录 ${items.length} ${unit}`;
-    }
-
-    const startLink = el.querySelector('[data-collection-start]');
-    if (startLink) startLink.setAttribute('href', `${id}/${first.file}`);
-
-    const titleLink = el.querySelector('[data-collection-title-link]');
-    if (titleLink) titleLink.setAttribute('href', `${id}/${first.file}`);
-
-    const latestLink = el.querySelector('[data-collection-latest-link]');
-    if (latestLink) {
-      latestLink.setAttribute('href', `${id}/${last.file}`);
-      latestLink.textContent = last.title;
-    }
-
-    const continueBtn = el.querySelector('[data-collection-continue]');
-    if (continueBtn) {
-      if (items.length > 1) {
-        continueBtn.setAttribute('href', `${id}/${last.file}`);
-        continueBtn.hidden = false;
-      } else {
-        continueBtn.hidden = true;
-      }
-    }
-  }
-
-  // ── 2. 专题内左侧跨章节目录 + 底部上一章/下一章（读取 window.NOTE_NAV） ──
-  const navConfig = window.NOTE_NAV;
-  const sidebarNav = document.getElementById('sidebar-nav');
-  const currentFile = fileNameOf(location.pathname);
-
-  if (navConfig && sidebarNav && !document.body.classList.contains('shelf-page')) {
-    const brand = document.querySelector('.sidebar .brand');
-    if (brand) {
-      if (navConfig.homeHref) brand.setAttribute('href', navConfig.homeHref);
-      brand.replaceChildren(
-        document.createTextNode(navConfig.title || 'Study Notes'),
-        (() => {
-          const small = document.createElement('small');
-          small.textContent = navConfig.subtitle || '';
-          return small;
-        })()
-      );
-    }
-
-    const searchInput = document.getElementById('chapter-search');
-    if (searchInput && navConfig.searchPlaceholder) {
-      searchInput.placeholder = navConfig.searchPlaceholder;
-    }
-
-    const frag = document.createDocumentFragment();
-    if (navConfig.homeHref) {
-      const home = document.createElement('a');
-      home.className = 'chapter-link chapter-home';
-      home.href = navConfig.homeHref;
-      home.textContent = navConfig.homeLabel || (isEn ? '← Back to Notes' : '← 返回笔记总书架');
-      frag.append(home);
-    }
-
-    const flatItems = [];
-    for (const group of navConfig.groups || []) {
-      const groupId = `g-${flatItems.length}`;
-      if (group.title) {
-        const heading = document.createElement('div');
-        heading.className = 'nav-group-title';
-        heading.dataset.navGroup = groupId;
-        heading.textContent = group.title;
-        frag.append(heading);
-      }
-      for (const item of group.items || []) {
-        flatItems.push(item);
-        const link = document.createElement('a');
-        link.className = 'chapter-link';
-        link.href = item.file;
-        link.dataset.navFile = item.file;
-        link.dataset.navGroup = groupId;
-        link.textContent = item.title;
-        if (fileNameOf(item.file) === currentFile) {
-          link.classList.add('active');
-          link.setAttribute('aria-current', 'page');
+  const getPathSegments = (pathname) =>
+    (pathname || '')
+      .split('/')
+      .filter(Boolean)
+      .map((seg) => {
+        try {
+          return decodeURIComponent(seg);
+        } catch {
+          return seg;
         }
-        frag.append(link);
-      }
-    }
-
-    sidebarNav.replaceChildren(frag);
-
-    // 底部上一章 / 回到顶部 / 下一章
-    const chapterNavEl = document.getElementById('chapter-nav') || document.querySelector('nav.chapter-nav');
-    if (chapterNavEl && flatItems.length) {
-      const idx = flatItems.findIndex((it) => fileNameOf(it.file) === currentFile);
-      const navFrag = document.createDocumentFragment();
-
-      const prevLink = document.createElement('a');
-      if (idx > 0) {
-        const prev = flatItems[idx - 1];
-        prevLink.href = prev.file;
-        prevLink.textContent = `← ${navConfig.unitLabel === '章' ? '上一章' : '上一篇'}：${prev.title}`;
-      } else {
-        prevLink.href = navConfig.homeHref || '../index.html';
-        prevLink.textContent = navConfig.homeLabel || '← 返回笔记总书架';
-      }
-      navFrag.append(prevLink);
-
-      const topLink = document.createElement('a');
-      topLink.href = '#top';
-      topLink.textContent = isEn ? 'Back to top ↑' : '回到本页顶部 ↑';
-      topLink.addEventListener('click', (e) => {
-        e.preventDefault();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
       });
-      navFrag.append(topLink);
 
-      if (idx >= 0 && idx < flatItems.length - 1) {
-        const next = flatItems[idx + 1];
-        const nextLink = document.createElement('a');
-        nextLink.href = next.file;
-        nextLink.textContent = `${navConfig.unitLabel === '章' ? '下一章' : '下一篇'}：${next.title} →`;
-        navFrag.append(nextLink);
-      } else if (navConfig.upcoming) {
-        const upcoming = document.createElement('span');
-        upcoming.className = 'chapter-nav-muted';
-        upcoming.textContent = `待更新：${navConfig.upcoming}`;
-        navFrag.append(upcoming);
-      }
-
-      chapterNavEl.replaceChildren(navFrag);
+  const resolveRootPrefix = () => {
+    for (const s of document.querySelectorAll('script[src]')) {
+      const src = s.getAttribute('src') || '';
+      const idx = src.indexOf('assets/tutorial.js');
+      if (idx >= 0) return src.slice(0, idx);
     }
-  }
+    return document.body.classList.contains('shelf-page') ? '' : '../';
+  };
 
-  // ── 3. 左侧目录响应式折叠与搜索过滤 ───────────────────────────────────────
+  const createIcon = (viewBox, paths, className) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', viewBox);
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.8');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    if (className) svg.setAttribute('class', className);
+    svg.innerHTML = paths;
+    return svg;
+  };
+
+  const rootPrefix = resolveRootPrefix();
+  const isShelfPage = document.body.classList.contains('shelf-page');
+  const homeHref = isShelfPage ? '#overview' : `${rootPrefix}index.html`;
+
+  // ── 1. 左侧栏整体收起 / 展开控制（桌面端，持久化状态） ────────────────────
+  const sidebarEl = document.querySelector('.sidebar');
   const menu = document.getElementById('chapter-menu');
+
   const syncMenu = () => {
     if (menu) menu.open = !narrowLayout.matches;
+    if (sidebarEl) {
+      const collapsed = document.documentElement.classList.contains('sidebar-collapsed');
+      sidebarEl.inert = collapsed && !narrowLayout.matches;
+    }
   };
+
+  if (sidebarEl) {
+    let brand = sidebarEl.querySelector('.brand');
+    if (brand) {
+      brand.setAttribute('href', homeHref);
+      const small = document.createElement('small');
+      small.textContent = isEn ? 'Personal Tech Notes · HTML' : '个人技术知识库 · HTML 阅读版';
+      brand.replaceChildren(document.createTextNode('Study Notes'), small);
+    }
+
+    let head = sidebarEl.querySelector('.sidebar-head');
+    if (!head) {
+      head = document.createElement('div');
+      head.className = 'sidebar-head';
+      if (brand) {
+        brand.before(head);
+        head.append(brand);
+      } else {
+        sidebarEl.prepend(head);
+      }
+    }
+
+    let collapseBtn = document.getElementById('sidebar-collapse');
+    if (!collapseBtn) {
+      collapseBtn = document.createElement('button');
+      collapseBtn.type = 'button';
+      collapseBtn.id = 'sidebar-collapse';
+      collapseBtn.className = 'sidebar-toggle';
+      collapseBtn.setAttribute('aria-label', isEn ? 'Collapse sidebar' : '收起左侧目录');
+      collapseBtn.title = isEn ? 'Collapse sidebar ( [ )' : '收起左侧目录（快捷键 [ ）';
+      collapseBtn.append(
+        createIcon(
+          '0 0 24 24',
+          '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>'
+        )
+      );
+      head.append(collapseBtn);
+    }
+
+    let expandBtn = document.getElementById('sidebar-expand');
+    if (!expandBtn) {
+      expandBtn = document.createElement('button');
+      expandBtn.type = 'button';
+      expandBtn.id = 'sidebar-expand';
+      expandBtn.className = 'sidebar-expand-btn';
+      expandBtn.setAttribute('aria-label', isEn ? 'Expand sidebar' : '展开左侧目录');
+      expandBtn.title = isEn ? 'Expand sidebar ( [ )' : '展开左侧目录（快捷键 [ ）';
+      expandBtn.append(
+        createIcon(
+          '0 0 24 24',
+          '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>'
+        )
+      );
+      document.body.append(expandBtn);
+    }
+
+    const setSidebarCollapsed = (collapsed, persist = true) => {
+      document.documentElement.classList.toggle('sidebar-collapsed', collapsed);
+      collapseBtn.setAttribute('aria-expanded', String(!collapsed));
+      expandBtn.setAttribute('aria-expanded', String(!collapsed));
+      sidebarEl.inert = collapsed && !narrowLayout.matches;
+      if (persist) writeStorage(SIDEBAR_STORAGE_KEY, collapsed ? '1' : '0');
+    };
+
+    setSidebarCollapsed(readStorage(SIDEBAR_STORAGE_KEY) === '1', false);
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document.documentElement.classList.add('sidebar-ready');
+      });
+    });
+
+    collapseBtn.addEventListener('click', () => setSidebarCollapsed(true));
+    expandBtn.addEventListener('click', () => setSidebarCollapsed(false));
+
+    document.addEventListener('keydown', (e) => {
+      if (narrowLayout.matches || e.key !== '[' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      const collapsed = document.documentElement.classList.contains('sidebar-collapsed');
+      setSidebarCollapsed(!collapsed);
+    });
+  }
+
   narrowLayout.addEventListener('change', syncMenu);
   syncMenu();
 
-  const navLinks = [
-    ...document.querySelectorAll(
-      '.sidebar .chapter-link[data-nav-file], .sidebar .chapter-link[data-shelf-item], .sidebar .chapter-link[data-chapter]'
-    ),
-  ];
-  const groupTitles = [...document.querySelectorAll('.sidebar .nav-group-title[data-nav-group]')];
-  const search = document.getElementById('chapter-search');
-  const count = document.getElementById('search-count');
+  // ── 2. 加载全站文件夹清单并渲染统一左侧文件夹导航 ──────────────────────────
+  const loadScriptOnce = (src) =>
+    new Promise((resolve) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.async = true;
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.head.append(script);
+    });
 
-  if (search && count && navLinks.length) {
-    const corpus = navLinks.map((a) => ({
-      el: a,
-      text: a.textContent.toLowerCase(),
-      group: a.dataset.navGroup || '',
-    }));
-    search.addEventListener('input', () => {
-      const term = search.value.trim().toLowerCase();
-      let found = 0;
-      const visibleGroups = new Set();
-      for (const item of corpus) {
-        const match = !term || item.text.includes(term);
-        item.el.hidden = !match;
-        if (match) {
-          found++;
-          if (item.group) visibleGroups.add(item.group);
+  const ensureAllCollections = async () => {
+    const existing = window.NOTE_COLLECTIONS || {};
+    const missing = FOLDER_ORDER.filter((id) => !existing[id]);
+    if (missing.length) {
+      await Promise.all(missing.map((id) => loadScriptOnce(`${rootPrefix}${id}/nav.js`)));
+    }
+    return window.NOTE_COLLECTIONS || {};
+  };
+
+  const syncShelfCards = (collections) => {
+    for (const el of document.querySelectorAll('[data-collection]')) {
+      const id = el.dataset.collection;
+      const col = collections[id];
+      if (!col || !Array.isArray(col.groups)) continue;
+      const items = col.groups.flatMap((g) => g.items || []);
+      if (!items.length) continue;
+
+      const unit = col.unitLabel || (isEn ? 'items' : '篇');
+      const first = items[0];
+      const last = items[items.length - 1];
+
+      if (el.matches('a[data-collection-start]')) {
+        el.setAttribute('href', `${rootPrefix}${id}/${first.file}`);
+      }
+
+      const badgeEl = el.querySelector('[data-collection-badge]');
+      if (badgeEl) {
+        badgeEl.textContent = `${items.length} ${unit}`;
+      }
+
+      const countEl = el.querySelector('[data-collection-count]');
+      if (countEl) {
+        countEl.textContent = isEn ? `${items.length} ${unit}` : `已收录 ${items.length} ${unit}`;
+      }
+
+      const startLink = el.querySelector('[data-collection-start]');
+      if (startLink) startLink.setAttribute('href', `${rootPrefix}${id}/${first.file}`);
+
+      const titleLink = el.querySelector('[data-collection-title-link]');
+      if (titleLink) titleLink.setAttribute('href', `${rootPrefix}${id}/${first.file}`);
+
+      const latestLink = el.querySelector('[data-collection-latest-link]');
+      if (latestLink) {
+        latestLink.setAttribute('href', `${rootPrefix}${id}/${last.file}`);
+        latestLink.textContent = last.title;
+      }
+
+      const continueBtn = el.querySelector('[data-collection-continue]');
+      if (continueBtn) {
+        if (items.length > 1) {
+          continueBtn.setAttribute('href', `${rootPrefix}${id}/${last.file}`);
+          continueBtn.hidden = false;
+        } else {
+          continueBtn.hidden = true;
         }
       }
-      for (const gt of groupTitles) {
-        gt.hidden = Boolean(term && !visibleGroups.has(gt.dataset.navGroup));
+    }
+  };
+
+  const initNavigation = async () => {
+    const collections = await ensureAllCollections();
+    syncShelfCards(collections);
+
+    const orderedIds = [
+      ...FOLDER_ORDER.filter((id) => collections[id]),
+      ...Object.keys(collections).filter((id) => !FOLDER_ORDER.includes(id)),
+    ];
+
+    const segments = getPathSegments(location.pathname);
+    const currentFile = segments[segments.length - 1] || '';
+    const parentDir = segments[segments.length - 2] || '';
+
+    let activeFolderId = '';
+    if (!isShelfPage) {
+      if (parentDir && collections[parentDir]) {
+        activeFolderId = parentDir;
+      } else if (initialNavId && collections[initialNavId]) {
+        activeFolderId = initialNavId;
+      } else {
+        for (const id of orderedIds) {
+          const items = (collections[id].groups || []).flatMap((g) => g.items || []);
+          if (items.some((it) => fileNameOf(it.file) === currentFile)) {
+            activeFolderId = id;
+            break;
+          }
+        }
       }
-      count.textContent = term
-        ? isEn
-          ? `${found} matching items`
-          : `${found} 个匹配项`
-        : '';
-    });
-  }
+    }
 
-  for (const a of navLinks) {
-    a.addEventListener('click', () => {
-      if (narrowLayout.matches && menu) menu.open = false;
-    });
-  }
+    const navEl = document.getElementById('sidebar-nav') || document.getElementById('shelf-nav');
+    const searchInput = document.getElementById('chapter-search');
+    const countEl = document.getElementById('search-count');
 
-  // ── 4. 右侧 Hover 悬浮页内大纲（自动提取 section.lesson-section > h3） ────
+    if (searchInput) {
+      searchInput.placeholder = isEn ? 'Search notes or folders' : '查找笔记或目录';
+    }
+
+    if (navEl && orderedIds.length) {
+      navEl.setAttribute('aria-label', isEn ? 'Notes directory' : '笔记文件夹目录');
+      const frag = document.createDocumentFragment();
+
+      const homeLink = document.createElement('a');
+      homeLink.className = 'chapter-link nav-home-link';
+      homeLink.href = homeHref;
+      homeLink.append(
+        createIcon(
+          '0 0 24 24',
+          '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'
+        ),
+        document.createTextNode(isEn ? 'Overview' : '书架总览')
+      );
+      if (isShelfPage) {
+        homeLink.classList.add('active');
+        homeLink.setAttribute('aria-current', 'page');
+      }
+      homeLink.addEventListener('click', () => {
+        if (narrowLayout.matches && menu) menu.open = false;
+      });
+      frag.append(homeLink);
+
+      const sectionLabel = document.createElement('div');
+      sectionLabel.className = 'nav-section-label';
+      sectionLabel.textContent = isEn ? 'FOLDERS' : '笔记目录';
+      frag.append(sectionLabel);
+
+      const folderEntries = [];
+
+      for (const folderId of orderedIds) {
+        const col = collections[folderId];
+        const items = (col.groups || []).flatMap((g) => g.items || []);
+        if (!items.length) continue;
+
+        const hasActive = !isShelfPage && activeFolderId === folderId;
+        const folderEl = document.createElement('div');
+        folderEl.className = 'nav-folder';
+        folderEl.dataset.folder = folderId;
+        if (hasActive) folderEl.classList.add('has-active', 'is-open');
+
+        const panelId = `nav-folder-${folderId}`;
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'nav-folder-toggle';
+        toggleBtn.setAttribute('aria-expanded', String(hasActive));
+        toggleBtn.setAttribute('aria-controls', panelId);
+
+        const chevron = createIcon('0 0 16 16', '<path d="m6 4 4 4-4 4"/>', 'nav-folder-chevron');
+        const folderIcon = createIcon(
+          '0 0 16 16',
+          '<path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z"/>',
+          'nav-folder-icon'
+        );
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'nav-folder-name';
+        nameSpan.textContent = folderId;
+
+        const subSpan = document.createElement('span');
+        subSpan.className = 'nav-folder-sub';
+        subSpan.textContent = col.folderLabel || col.title || '';
+
+        const badge = document.createElement('span');
+        badge.className = 'chapter-badge';
+        badge.textContent = String(items.length);
+
+        toggleBtn.append(chevron, folderIcon, nameSpan, subSpan, badge);
+
+        const panel = document.createElement('div');
+        panel.className = 'nav-folder-panel';
+        panel.id = panelId;
+        panel.inert = !hasActive;
+
+        const panelInner = document.createElement('div');
+        panelInner.className = 'nav-folder-panel-inner';
+
+        const itemsBox = document.createElement('div');
+        itemsBox.className = 'nav-folder-items';
+
+        const itemEntries = [];
+        for (const item of items) {
+          const link = document.createElement('a');
+          link.className = 'chapter-link nav-folder-item';
+          link.href = `${rootPrefix}${folderId}/${item.file}`;
+          link.dataset.navFile = item.file;
+          link.textContent = item.title;
+          if (hasActive && fileNameOf(item.file) === currentFile) {
+            link.classList.add('active');
+            link.setAttribute('aria-current', 'page');
+          }
+          link.addEventListener('click', () => {
+            if (narrowLayout.matches && menu) menu.open = false;
+          });
+          itemsBox.append(link);
+          itemEntries.push({
+            el: link,
+            text: `${item.title} ${item.file}`.toLowerCase(),
+          });
+        }
+
+        panelInner.append(itemsBox);
+        panel.append(panelInner);
+        folderEl.append(toggleBtn, panel);
+        frag.append(folderEl);
+
+        const entry = {
+          id: folderId,
+          el: folderEl,
+          toggleBtn,
+          badgeEl: badge,
+          panelEl: panel,
+          isOpen: hasActive,
+          manualOpen: hasActive,
+          folderText: `${folderId} ${col.folderLabel || ''} ${col.title || ''} ${col.subtitle || ''}`.toLowerCase(),
+          items: itemEntries,
+        };
+
+        const setFolderOpen = (open, updateManual = true) => {
+          entry.isOpen = open;
+          if (updateManual) entry.manualOpen = open;
+          folderEl.classList.toggle('is-open', open);
+          toggleBtn.setAttribute('aria-expanded', String(open));
+          panel.inert = !open;
+        };
+        entry.setOpen = setFolderOpen;
+
+        toggleBtn.addEventListener('click', () => {
+          setFolderOpen(!entry.isOpen, true);
+        });
+
+        folderEntries.push(entry);
+      }
+
+      navEl.replaceChildren(frag);
+
+      // 左侧跨目录搜索过滤（搜索时自动展开命中文件夹，清空后恢复原折叠状态）
+      if (searchInput && countEl) {
+        searchInput.addEventListener('input', () => {
+          const term = searchInput.value.trim().toLowerCase();
+          if (!term) {
+            for (const entry of folderEntries) {
+              entry.el.hidden = false;
+              entry.badgeEl.textContent = String(entry.items.length);
+              entry.setOpen(entry.manualOpen, false);
+              for (const item of entry.items) item.el.hidden = false;
+            }
+            countEl.textContent = '';
+            return;
+          }
+
+          let found = 0;
+          for (const entry of folderEntries) {
+            const folderMatched = entry.folderText.includes(term);
+            let folderHits = 0;
+            for (const item of entry.items) {
+              const matched = folderMatched || item.text.includes(term);
+              item.el.hidden = !matched;
+              if (matched) {
+                folderHits++;
+                found++;
+              }
+            }
+            entry.el.hidden = folderHits === 0;
+            entry.badgeEl.textContent = String(folderHits);
+            entry.setOpen(folderHits > 0, false);
+          }
+
+          countEl.textContent = isEn ? `${found} matching items` : `${found} 个匹配项`;
+        });
+      }
+    }
+
+    // 底部上一章 / 回到顶部 / 下一章（同目录内线性串联）
+    const activeCol = !isShelfPage && activeFolderId ? collections[activeFolderId] : null;
+    const chapterNavEl = document.getElementById('chapter-nav') || document.querySelector('nav.chapter-nav');
+    if (activeCol && chapterNavEl) {
+      const flatItems = (activeCol.groups || []).flatMap((g) => g.items || []);
+      if (flatItems.length) {
+        const idx = flatItems.findIndex((it) => fileNameOf(it.file) === currentFile);
+        const navFrag = document.createDocumentFragment();
+
+        const prevLink = document.createElement('a');
+        if (idx > 0) {
+          const prev = flatItems[idx - 1];
+          prevLink.href = `${rootPrefix}${activeFolderId}/${prev.file}`;
+          prevLink.textContent = `← ${activeCol.unitLabel === '章' ? '上一章' : '上一篇'}：${prev.title}`;
+        } else {
+          prevLink.href = `${rootPrefix}index.html`;
+          prevLink.textContent = activeCol.homeLabel || '← 返回笔记总书架';
+        }
+        navFrag.append(prevLink);
+
+        const topLink = document.createElement('a');
+        topLink.href = '#top';
+        topLink.textContent = isEn ? 'Back to top ↑' : '回到本页顶部 ↑';
+        topLink.addEventListener('click', (e) => {
+          e.preventDefault();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+        navFrag.append(topLink);
+
+        if (idx >= 0 && idx < flatItems.length - 1) {
+          const next = flatItems[idx + 1];
+          const nextLink = document.createElement('a');
+          nextLink.href = `${rootPrefix}${activeFolderId}/${next.file}`;
+          nextLink.textContent = `${activeCol.unitLabel === '章' ? '下一章' : '下一篇'}：${next.title} →`;
+          navFrag.append(nextLink);
+        } else if (activeCol.upcoming) {
+          const upcoming = document.createElement('span');
+          upcoming.className = 'chapter-nav-muted';
+          upcoming.textContent = `待更新：${activeCol.upcoming}`;
+          navFrag.append(upcoming);
+        }
+
+        chapterNavEl.replaceChildren(navFrag);
+      }
+    }
+  };
+
+  void initNavigation();
+
+  // ── 3. 右侧 Hover 悬浮页内大纲（自动提取 section.lesson-section > h3） ────
   const lessonSections = [...document.querySelectorAll('section.lesson-section[id]')]
     .map((el) => {
       const h3 = el.querySelector(':scope > h3');
@@ -404,7 +692,7 @@
     else computeActive();
   }
 
-  // ── 5. 架构图弹窗放大查看 ──────────────────────────────────────────────────
+  // ── 4. 架构图弹窗放大查看 ──────────────────────────────────────────────────
   const dialog = document.getElementById('diagram-view');
   const canvas = document.getElementById('diagram-canvas');
   if (dialog && canvas) {
@@ -453,7 +741,7 @@
     }
   }
 
-  // ── 6. 离线轻量语法高亮与代码一键复制 ──────────────────────────────────────
+  // ── 5. 离线轻量语法高亮与代码一键复制 ──────────────────────────────────────
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const TOKEN_RE =
     /(\/\/[^\n]*|#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(@[A-Za-z_][\w.]*)|\b(func|var|const|type|struct|interface|package|import|from|class|def|async|await|return|if|else|elif|for|in|range|with|as|try|except|raise|pass|defer|go|select|case|default|lambda|not|and|or|is)\b|\b(None|True|False|nil|true|false|self|error|string|int|bool|dict|list|bytes|float|HTTP)\b|\b([A-Z][A-Za-z0-9_]*)\b(?=\s*[\({.:,\]]|\s|$)|\b([A-Za-z_]\w*)(?=\s*\()|\b(\d+(?:\.\d+)?)\b/g;

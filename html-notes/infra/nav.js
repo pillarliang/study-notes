@@ -1,6 +1,7 @@
 (() => {
   const nav = {
     id: 'infra',
+    folderLabel: '基础设施',
     title: 'Infra 基础设施',
     subtitle: '分布式编排 · 限流容错 · 生产架构',
     homeHref: '../index.html',
