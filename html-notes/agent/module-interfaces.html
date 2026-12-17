@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Interfaces：用户交互入口与实时通信协议 · Study Notes</title>
+<script src="../assets/boot.js"></script>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
+<script src="../assets/tutorial.js" defer></script>
+</head>
+<body>
+<div class="layout"><aside class="sidebar">
+    <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+          <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+<main class="content"><div class="reading"><p class="reading-rule"><a href="overview.html#overview">← 教程总目录</a></p><article class="chapter" id="module-interfaces"><header class="chapter-header"><span class="kind">模块原理与方案</span><h2>Interfaces：用户交互入口与实时通信协议</h2></header>
+
+<section class="lesson-section" id="module-interfaces-p1-panel-A"><h3>1. 问题起点：为什么 Agent 入口不能当成普通 Web API？</h3><div class="lesson-body"><div class="am-md">
+<p>传统的 Web 接口是“请求-响应”模式：客户端发送 HTTP POST，几百毫秒内服务器返回 JSON，连接随即关闭。如果直接把这种模式套用在 Agent 系统上，会遇到三个核心瓶颈：</p>
+<ul>
+<li><strong>瓶颈 1：长时间运行如同黑盒</strong>：Agent 往往需要数秒乃至数分钟来连续规划、请求模型与执行多次工具。如果客户端只能干等单次请求结束，期间没有任何中间进度，用户极易误以为卡死而反复刷新或重发，导致后端重复创建高开销任务。</li>
+<li><strong>瓶颈 2：中途无法暂停等待人工决策（Human-in-the-loop）</strong>：当 Agent 遇到高危工具调用（如删除生产表、修改关键配置）或任务目标存在歧义时，必须挂起并向用户索要确认或补充信息。单向阻塞请求无法在中途反向发起交互。</li>
+<li><strong>瓶颈 3：无法实时纠偏与主动打断</strong>：当用户看到模型思路跑偏、陷入死循环或正在做无意义搜索时，需要立刻叫停或中途插话纠偏。如果缺少独立控制通道，前端哪怕关闭了页面，后端仍在继续消耗 Token 与工具配额。</li>
+</ul>
+<p>因此，Interfaces 层的核心职责可以归结为四点：<strong>多端复用同一执行核心、执行过程实时可见、支持运行中人机协同控制、断线重连后不丢进度且不重跑</strong>。</p>
+</div></div></section>
+
+<section class="lesson-section" id="module-interfaces-interaction"><h3>2. 核心架构：四层解耦与读写双路径</h3><div class="lesson-body"><div class="am-md">
+<p>为了让终端 CLI、Web 网页、IDE 插件和第三方机器人共用同一套底层 Agent 能力，入口与执行核心必须严格拆分为四层：</p>
+<ul>
+<li><strong>展示层（Presentation Layer）</strong>：终端界面、Web 前端或 IDE 面板。只负责采集用户输入与渲染结构化事件，<strong>严禁在展示层直接调用模型或做工具权限判断</strong>。</li>
+<li><strong>通信与协议适配层（Transport &amp; Adapters）</strong>：CLI 参数解析、HTTP/SSE 路由、WebSocket 网关或 stdio JSON-RPC 管道。负责连接生命周期、鉴权、心跳保活、游标续传与帧编解码。</li>
+<li><strong>调度与应用层（Application Service / Task Manager）</strong>：接收规范化的业务请求（任务文本、会话 ID、审批结果、取消信号），负责注入工作区与 Policy 依赖、定位历史会话，并管理同步调用、后台协程或队列 Worker 的运行生命周期。</li>
+<li><strong>执行核心（Runner Loop）</strong>：纯粹的 Agent Loop 中枢。推进模型调用、工具分发与状态持久化；对外只通过事件通道广播生命周期脉冲，并响应审批、插队与取消信号。</li>
+</ul>
+<p>在多入口架构中，“提交运行”与“只读查询”必须从物理路径上彻底分离：</p>
+<ul>
+<li><strong>提交运行路径</strong>：展示层采集任务 → 通信层校验并去重 → 应用服务注入工作区与 Policy → 启动 Runner 循环 → State 持久化记录 → 通信层实时推送事件流。</li>
+<li><strong>只读查询路径</strong>：展示层请求会话列表或历史详情 → 直接读取持久化存储（JSONL 或数据库）并原样返回 → <strong>绝对不触发模型调用，也绝对不执行任何工具</strong>。</li>
+<li><strong>错误分层返回</strong>：如实区分“请求参数非法（400 校验错误）”、“工具执行失败（受控回执已交回模型）”与“系统异常（500 崩溃）”，绝不把空结果或失败伪装成成功。</li>
+</ul>
+<figure class="am-diagram"><img class="lesson-svg" src="../assets/agent/diagrams/diagram-interfaces-layered-architecture.svg" width="960" height="540" alt="Interfaces 四层解耦架构与读写双路径" loading="lazy"><figcaption>Interfaces 四层解耦架构：运行与人机交互经应用层进入 Runner，只读查询直达持久化存储且不触发执行。</figcaption></figure>
+<p><strong>初始化与运行期分离原则</strong>：模型密钥、工作区路径与 Policy 规则在服务启动或任务初始化时由后端注入；运行期消息只传递纯业务载荷（任务描述、会话 ID、审批结果等），前端的按钮状态绝不能作为后端权限的判定来源。</p>
+</div></div></section>
+
+<section class="lesson-section" id="module-interfaces-p1-panel-C"><h3>3. 后端怎么跑这个循环？执行承载与任务调度的四种演进形态</h3><div class="lesson-body"><div class="am-md">
+<p>假设用户提交了一个耗时 3 分钟的任务：“扫描整个项目，修改 5 处配置并跑完测试”。后端在把这条请求交给 Runner 之后，需要独立解决两件事：</p>
+<ol>
+<li><strong>后厨怎么排班做菜（执行承载与任务调度）</strong>：这个要连续调模型、调工具跑几分钟的循环，放在哪个进程里跑？发版重启或机器挂掉时怎么办？</li>
+<li><strong>服务员怎么给顾客报进度（通信传输协议）</strong>：任务跑起来之后，前端怎么实时收到输出，又怎么把审批和停止指令传回来？（后文第 4 节展开）</li>
+</ol>
+<p>这两件事互相独立、可以自由组合。下面沿着一个 Agent 从“本地命令行脚本”长到“多用户生产平台”的过程，看每一种后端承载方式是怎样解决上一阶段的痛点、又会在哪里撞墙的。</p>
+
+<h4>A. 单次同步执行（原地卡住，跑完再返回）</h4>
+<p>这是最直接的写法：主进程直接调用 Runner 函数，一路同步跑到结束（Run-to-completion）。以刚才的任务为例：</p>
+<ul>
+<li><strong>用户</strong>：在命令行提交“扫描项目并修改配置”。</li>
+<li><strong>主进程</strong>：原地阻塞等待，一直卡在 Runner 的“调模型 → 调工具”循环里。</li>
+<li><strong>Runner</strong>：连续跑完所有步骤，拿到最终答复。</li>
+<li><strong>主进程</strong>：一次性打印结果并退出。</li>
+</ul>
+<p>这种写法在命令行或自动化脚本里很干净，但一旦直接套成网页接口，立刻会遇到两个硬伤：</p>
+<ul>
+<li><strong>网页极易超时</strong>：浏览器和反向代理网关通常 30–60 秒收不到响应就会断开连接，3 分钟的任务会直接报 504 超时。</li>
+<li><strong>中途无法对话</strong>：主进程卡在循环里不接收外部输入，遇到“删除文件”这类高危动作时，根本没法暂停等你点“允许/拒绝”。</li>
+</ul>
+<p><strong>适用场景</strong>：不需要中途人工干预的一次性命令行任务、定时批处理脚本、CI/CD 自动化流水线。</p>
+
+<h4>B. 进程内后台任务（先发号牌，扔进同进程后台慢慢跑）</h4>
+<p>为了不再卡死网页连接，最自然的改法是<strong>把“接单”和“干活”拆成两步</strong>：收到请求先立刻发一张排队号牌 <code>run_id</code>，再把 Runner 循环扔进当前 Web 进程自己的后台异步协程里慢慢跑（例如 Python 的 <code>asyncio.create_task</code>）：</p>
+<ul>
+<li><strong>前端</strong>：发送 <code>POST /runs</code> 提交任务。</li>
+<li><strong>Web 进程</strong>：立刻返回 <code>run_id</code> 结束本次请求，同时在进程内起一个后台协程去跑 Runner。</li>
+<li><strong>后台协程</strong>：边跑边把进度推给前端；遇到高危工具时把自己挂起，等前端传回审批结果后再唤醒继续。</li>
+</ul>
+<p>这样超时和中途审批都解决了，但很快会撞上下一堵墙——<strong>所有在途任务和协程状态都只活在当前这一个 Web 进程的内存里</strong>：</p>
+<ul>
+<li><strong>进程重启即清零</strong>：一旦发版重启服务，或者进程意外崩溃，内存里正在跑的所有任务瞬间消失。</li>
+<li><strong>多台机器互相找不到</strong>：流量变大后部署了 2 台 Web 服务器，任务跑在机器 1 的内存里；用户点“同意删除”的请求被负载均衡转到机器 2 时，机器 2 根本找不到这个任务。</li>
+</ul>
+<p><strong>适用场景</strong>：本地 Web UI、单实例轻量服务（如单机 FastAPI / Starlette），以及<strong>交互式终端 CLI / TUI</strong>（如 Claude Code、Codex CLI——它们同样是在单个本地常驻进程里靠事件循环与异步协程驱动 Runner，因此支持打字机流式输出、挂起等待 <code>[Y/n]</code> 审批和按 <code>Ctrl+C</code> 打断，详见 <a href="#module-interfaces-tui-diff">第 5 节终端 TUI 延伸辨析</a>）。这种形态架构最简单、开发调试成本最低。</p>
+
+<h4>C. 持久任务队列 + 独立 Worker（把“接待前台”和“干活后厨”彻底拆开）</h4>
+<p>要扛住发版重启、机器宕机和多机水平扩容，就不能让 Web 进程自己扛着 Runner 跑。生产系统的通用解法是把进程拆成两拨，中间放一块不会丢数据的“持久订单墙”（最常见的是消息队列，如 Redis + Celery / BullMQ、RabbitMQ；如果还需要引擎帮你托管长流程状态，也会用到 Temporal 这类工作流引擎）：</p>
+<ul>
+<li><strong>Web 进程（专职接待前台）</strong>：收到请求后，先把任务写进持久化队列，立刻返回 <code>run_id</code>；之后哪怕 Web 进程重启，订单依然安全躺在队列里。</li>
+<li><strong>独立 Worker 进程（专职后厨干活）</strong>：独立常驻进程，从队列领取任务并运行 Runner，把最新状态与事件写回共享存储或消息总线，这样任意一台 Web 机器都能对外推送进度。</li>
+</ul>
+<p>在工程落地时，上游调度侧与干活的 Agent 进程之间常见两种接法（本质只是“谁主动找谁”）：</p>
+<ul>
+<li><strong>Worker 主动拉取（队列消费模式）</strong>：Agent 进程常驻并监听队列，有新任务就领走执行，并定时上报心跳；一旦某台 Worker 宕机失联，系统发现超时后会自动把任务转交给另一台活着的 Worker 接盘（在 Celery / RabbitMQ 里就是普通队列消费者；若使用 Temporal，则对应其 Activity Worker）。</li>
+<li><strong>上游派活 + 异步回传（HTTP 202 + 回调/唤醒）</strong>：当 Agent 本身是独立微服务时，上游业务系统或编排器直接发 HTTP 请求触发任务，Agent 先秒回 <code>202 Accepted</code>（表示“已接单，别干等”），随后在后台异步跑循环，完成后再通过 Webhook 回调把结果送回上游（在 Temporal 里这一步叫向挂起的工作流发送 Signal 唤醒信号）；发版停机时配合容器优雅关停，等当前原子步骤安全落盘后再退出。</li>
+</ul>
+<p><strong>为什么小项目不要一上来就上这套架构？</strong> 因为拆成多台机器协作后，必须额外补齐四类分布式收尾工作：</p>
+<ul>
+<li><strong>租约心跳</strong>：Worker 必须定时向调度中心“报平安”，否则系统分不清它是正在慢跑还是已经崩溃。</li>
+<li><strong>幂等去重</strong>：旧 Worker 失联、新 Worker 接手重试时，必须防止同一个写文件或发消息动作被执行两遍。</li>
+<li><strong>跨进程取消</strong>：用户在 Web 机器 A 点了“停止”，取消信号必须能跨机器路由到正在干活的 Worker 机器 B。</li>
+<li><strong>外部副作用核对</strong>：故障重启后恢复执行前，要先核对崩溃前是否已经改动过外部文件或扣过费（详见 <a href="module-state.html#module-state">State</a> 与 <a href="module-recovery.html#module-recovery">Recovery</a>）。</li>
+</ul>
+<p><strong>适用场景</strong>：多用户企业平台、耗时数十分钟的深度研究或多素材汇总任务、需要水平扩容与故障自动接管的生产系统。</p>
+
+<h4>D. 外部托管 Agent 运行时（不自建后厨，直接外包给云平台）</h4>
+<p>上面 A、B、C 都是团队自己维护 Runner 循环和调度器。如果团队只想专注前端业务交互，也可以直接调用云端全托管平台（如 Dify、Coze、LangGraph Cloud 或云厂商 Agent Runtime），由对方负责推进循环、裁剪上下文和运行工具沙箱，业务后端只转发请求并渲染标准事件流。</p>
+<p>省去运维的背后，有两个必须提前权衡的代价：</p>
+<ul>
+<li><strong>双重状态分叉（Split-Brain）</strong>：云端平台存了一份会话记录，你自己的业务数据库为了做列表展示、权限校验或计费通常也要留存一份；一旦中途网络抖动丢了回调，两边记的账极易对不上。</li>
+<li><strong>黑盒不可控与厂商锁定</strong>：很难深度定制上下文裁剪策略，也无法在工具执行前一瞬间插入自己本地的细粒度 Policy 权限拦截，后续迁移成本高。</li>
+</ul>
+<p><strong>适用场景</strong>：快速验证产品原型、无复杂私有权限治理要求、主要聚焦前端体验的轻量应用。</p>
+
+<figure class="am-diagram"><img class="lesson-svg" src="../assets/agent/diagrams/diagram-interfaces-execution-hosting.svg" width="960" height="520" alt="Agent 后端执行承载与任务调度四种方案演进对比" loading="lazy"><figcaption>四种后端执行承载方案对照：从单进程同步阻塞，到进程内后台协程，再到前后端解耦的持久队列与独立 Worker，以及外部云端托管。</figcaption></figure>
+
+<p><strong>四种承载方案选型速查：</strong></p>
+<div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>承载方案</th>
+<th>一句话理解</th>
+<th>中途人机审批</th>
+<th>重启不丢任务</th>
+<th>多机水平扩容</th>
+<th>典型适用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>A. 单次同步执行</strong></td>
+<td>原地卡住跑完再返回</td>
+<td>不支持</td>
+<td>进程停即中断</td>
+<td>单次进程</td>
+<td>CLI 一次性命令、CI/CD 脚本</td>
+</tr>
+<tr>
+<td><strong>B. 进程内后台任务</strong></td>
+<td>先发 <code>run_id</code>，同进程协程跑</td>
+<td>支持</td>
+<td>内存任务会丢失</td>
+<td>单机内存隔离</td>
+<td>本地 Web UI、交互式 CLI / TUI、单机轻量服务</td>
+</tr>
+<tr>
+<td><strong>C. 持久队列 + Worker</strong></td>
+<td>订单落盘，独立 Worker 领活干</td>
+<td>支持</td>
+<td>持久可接管</td>
+<td>支持水平扩容</td>
+<td>多用户生产平台、长耗时任务</td>
+</tr>
+<tr>
+<td><strong>D. 外部托管运行时</strong></td>
+<td>外包给现成云端平台</td>
+<td>视平台能力而定</td>
+<td>由云平台托管</td>
+<td>由云平台托管</td>
+<td>快速原型、无私有权限拦截需求</td>
+</tr>
+</tbody></table></div>
+</div></div></section>
+
+<section class="lesson-section" id="module-interfaces-p1-panel-D"><h3>4. 传输协议选型：本地通道、HTTP 轮询、SSE + 控制端点，还是 WebSocket？</h3><div class="lesson-body"><div class="am-md">
+<p>任务跑起来之后，客户端如何像打字机一样实时看到进度，又如何在中途把“同意删文件”“插队纠偏”“立即停止”传回给后端？按“是否跨网络”与“双向频率”，主流有四种通道方案：</p>
+<div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>通信方案</th>
+<th>通道特征</th>
+<th>适合场景</th>
+<th>局限与核心代价</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>方案 0：本地通道（进程内事件 / <code>stdio JSON-RPC</code>）</strong></td>
+<td>不走网络：同进程内直接订阅事件回调，或父子进程经标准输入输出（<code>stdin</code> / <code>stdout</code>）按行双向收发 JSON</td>
+<td>交互式终端 CLI / TUI（如 Claude Code）、IDE 插件驱动本地无头 Agent 进程</td>
+<td>仅限客户端与 Agent 跑在同一台机器上，无法跨网络直接给远程浏览器用</td>
+</tr>
+<tr>
+<td><strong>方案 1：HTTP 定时轮询</strong></td>
+<td>单向拉取：客户端每隔 1–2 秒发一次 GET，反复追问“有新进度吗”</td>
+<td>极简只读面板、严禁长连接的封闭内网环境</td>
+<td>存在固定延迟，空轮询浪费服务端资源，做不出流畅的打字机流式体验</td>
+</tr>
+<tr>
+<td><strong>方案 2：POST + SSE + 控制端点</strong></td>
+<td>服务端单向持续推流 + 独立 HTTP POST 发控制指令</td>
+<td>绝大多数 Web Agent、企业内网产品、需要平滑扩缩容的云端服务</td>
+<td>推流与控制分属不同 HTTP 请求，不适合实时语音或毫秒级高频双向帧交互</td>
+</tr>
+<tr>
+<td><strong>方案 3：WebSocket 全双工</strong></td>
+<td>单条持久 TCP 长连接：同一条通道里双向收发结构化 JSON 帧</td>
+<td>Agent IDE、语音/Realtime 实时交互、高频多端协同编辑会话</td>
+<td>需自建心跳保活、断线重连状态机、有状态网关粘性路由或 Pub/Sub 转发</td>
+</tr>
+</tbody></table></div>
+
+<h4>重点拆解一：方案 2「POST + SSE + 控制端点」是怎么配合工作的？</h4>
+<p>很多读者第一次看到 <strong>SSE（Server-Sent Events）</strong> 会以为它是一套复杂的新协议。其实它非常简单：<strong>SSE 就是一条“服务端持续往浏览器吐数据、暂时不挂断的普通 HTTP GET 响应”</strong>。</p>
+<p>你可以把它类比成<strong>“听收音机广播 + 打电话发指令”</strong>：收音机（SSE）是<strong>单向</strong>的，只能服务端源源不断往客户端广播进度，你不能对着收音机说话；所以当用户要点“批准删除”或“停止”时，前端就再发一条普通的 HTTP POST 请求（也就是所谓“控制端点”）把指令告诉服务端。完整交互只有四步：</p>
+<ul>
+<li><strong>第 1 步（提交任务）</strong>：前端发 <code>POST /runs</code>，后端受理并立刻返回 <code>202 Accepted</code> 和排队号牌 <code>run_id</code>。</li>
+<li><strong>第 2 步（收听广播）</strong>：前端拿着 <code>run_id</code> 建立 <code>GET /runs/{id}/events</code> 这条 SSE 长连接；后端每生成几个字或执行完一个工具，就顺着响应不断推送 <code>model_delta</code>、<code>tool_call_started</code>、<code>approval_required</code>。</li>
+<li><strong>第 3 步（另发指令）</strong>：前端收到审批事件弹窗后，用户点“同意”或“停止”，前端另发一条普通的 <code>POST /runs/{id}/actions</code> 把决定传给后端；与此同时，原来的 SSE 广播不断开，继续推送后续进度直到任务结束。</li>
+<li><strong>第 4 步（断线补读）</strong>：如果网络闪断，浏览器原生的 <code>EventSource</code> 自动重连时会在请求头带上 <code>Last-Event-ID: 42</code>（告诉后端“我上次看到第 42 条”），后端直接从第 43 条开始补发。</li>
+</ul>
+
+<h4>重点拆解二：方案 3「WebSocket 全双工」是怎么工作的？代价在哪？</h4>
+<p>如果说方案 2 是“听广播 + 另打电话”，那么 <strong>WebSocket 全双工</strong>就是<strong>“直接拨通一通一直不挂断的对讲机”</strong>。客户端与服务端握手建立好<strong>一条持久 TCP 长连接</strong>后，服务端推下来的进度和客户端发上去的控制指令，全都在这一条线里双向收发，不再另发 HTTP POST：</p>
+<ul>
+<li><strong>第 1 步（建立长连接）</strong>：前端发起 WebSocket 握手连上 <code>wss://.../ws</code>，保持常连。</li>
+<li><strong>第 2 步（同通道提交任务）</strong>：前端直接在这条连接里发一帧 JSON <code>{"type": "run_submit", ...}</code>。</li>
+<li><strong>第 3 步（同通道实时推流）</strong>：服务端顺着<strong>同一条连接</strong>持续推回 <code>model_delta</code>、<code>tool_call_started</code>、<code>approval_required</code> 等 JSON 帧。</li>
+<li><strong>第 4 步（同通道反向控制）</strong>：用户点“同意”或“停止”时，前端顺着<strong>同一条连接</strong>直接发回 <code>{"type": "approval_response", ...}</code> 或 <code>{"type": "abort_run", ...}</code>。</li>
+</ul>
+<p>听起来 WebSocket“一条线全包”更优雅，但工程落地时要自己扛下两笔额外运维成本：</p>
+<ul>
+<li><strong>保活与重连必须自己写</strong>：企业代理、防火墙或网关常会静默掐断长时间无流量的 WebSocket 连接，因此必须自己实现定时 Ping/Pong 心跳包，以及断线重连后手动上报游标（<code>resume_stream</code>）补帧的状态机。</li>
+<li><strong>多机部署必须处理有状态连接</strong>：用户的 WebSocket 连接死死绑在网关机器 1 上，但真正跑任务的 Worker 可能在机器 2；后端必须搭一层消息总线（Pub/Sub）或网关粘性路由，才能把事件准确转回机器 1 的那条连接。</li>
+</ul>
+
+<p><strong>务实的工程选型：为什么多数 Web Agent 默认先选方案 2，什么时候再切方案 3？</strong></p>
+<ul>
+<li><strong>人机协同本质是低频上行</strong>：高危审批、补充回答、点击停止都是几秒到几分钟才发生一次的人工操作，用独立的 <code>POST /runs/{id}/actions</code> 提交完全足够，延迟差异人眼几乎无感。</li>
+<li><strong>基础设施兼容性与运维成本低</strong>：SSE 基于标准 HTTP/1.1 或 HTTP/2，天然穿透企业代理、防火墙与 CDN，直接复用现有 HTTP 登录鉴权体系，且浏览器内置的 <code>Last-Event-ID</code> 天生支持游标续传。</li>
+<li><strong>何时切换到 WebSocket？</strong> 当业务需要<strong>高频双向实时信令</strong>（如实时语音打断、IDE 内持续同步编辑器光标/文件变更、高频协同控制），或希望所有控制与事件严格统一在单通道帧协议内时，WebSocket 才是更优解。</li>
+</ul>
+<p>无论实时运行选方案 2 还是方案 3，静态历史与会话列表查询都建议统一走普通 <strong>RESTful GET 接口</strong>，与实时运行通道彻底解耦。</p>
+<figure class="am-diagram"><img class="lesson-svg" src="../assets/agent/diagrams/diagram-interfaces-transport-comparison.svg" width="960" height="510" alt="实时传输方案对比：POST + SSE + 控制端点 vs WebSocket 全双工" loading="lazy"><figcaption>两种主流 Web 实时方案对照：左侧以 HTTP + SSE + 控制端点降低运维复杂度，右侧以 WebSocket 承载单通道全双工交互。</figcaption></figure>
+</div></div></section>
+
+<section class="lesson-section" id="module-interfaces-hitl"><h3>5. 运行期人机协同与双向控制流程</h3><div class="lesson-body"><div class="am-md">
+<p><strong>先分清归属：本节不属于某一个特定方案，而是跑在传输通道之上的通用业务交互协议。</strong>只要后端不是第 3 节的“A. 单次同步阻塞”，无论底层选哪一种双向通道，运行期都应支持下面四类交互——区别只在于下文示意的 JSON 载荷分别走哪条管道：</p>
+<ul>
+<li><strong>采用第 4 节方案 2（POST + SSE + 控制端点）</strong>：下文的 <code>服务端 → 客户端</code> 通过 <strong>SSE 事件流</strong>推送；<code>客户端 → 服务端</code> 通过独立 <code>POST /runs/{id}/actions</code> 的请求体提交。</li>
+<li><strong>采用第 4 节方案 3（WebSocket 全双工）</strong>：<code>服务端 → 客户端</code> 与 <code>客户端 → 服务端</code> 都在<strong>同一条 WebSocket 长连接</strong>内直接收发。</li>
+<li><strong>采用第 4 节方案 0（本地 CLI / TUI 或 <code>stdio JSON-RPC</code>）</strong>：<code>服务端 → 客户端</code> 对应渲染到终端界面或写入 <code>stdout</code>；<code>客户端 → 服务端</code> 对应终端按键（如 <code>y/n</code>、<code>Ctrl+C</code>）或写入 <code>stdin</code> 的 JSON 帧（见本节末尾的终端 TUI 延伸辨析）。</li>
+</ul>
+
+<h4>场景一：高危工具的人机审批（Human-in-the-loop Approval）</h4>
+<p>当 Policy 判定某操作超出自动放行范围（如删除文件、修改生产配置）时，Runner 挂起等待人工裁决：</p>
+<ul>
+<li><strong>Runner</strong>：检测到 <code>delete_file</code> 需要审批，发出审批事件并挂起当前执行协程。</li>
+<li><strong>服务端 → 客户端</strong>：推送 <code>{"type": "approval_required", "action_id": "act_981", "tool": "delete_file", "params": {"path": "main.py"}}</code>。</li>
+<li><strong>用户</strong>：在前端查看具体参数与影响范围后，选择拒绝并填写原因。</li>
+<li><strong>客户端 → 服务端</strong>：回传 <code>{"type": "approval_response", "action_id": "act_981", "approved": false, "reason": "保留原文件，改为新建副本"}</code>。</li>
+<li><strong>Runner</strong>：唤醒协程，生成受拒回执 <code>ToolResult(error="用户拒绝操作：保留原文件，改为新建副本")</code> 交回模型，由模型调整方案。</li>
+</ul>
+
+<h4>场景二：运行中向用户澄清需求（Ask User / Clarification）</h4>
+<p>当任务存在业务歧义或缺少必要决策条件时，模型主动调用交互工具向用户确认（注意：密码、密钥等敏感凭证应通过独立安全渠道注入，不应经由对话上下文和工具回执传递）：</p>
+<ul>
+<li><strong>模型</strong>：调用 <code>ask_user(prompt="本次配置更新仅作用于测试环境，还是同步更新预发模板？")</code>。</li>
+<li><strong>服务端 → 客户端</strong>：推送 <code>{"type": "user_input_requested", "question_id": "q_204", "prompt": "本次配置更新仅作用于测试环境，还是同步更新预发模板？"}</code>。</li>
+<li><strong>用户</strong>：在输入框中回复具体选择并提交。</li>
+<li><strong>客户端 → 服务端</strong>：回传 <code>{"type": "user_input_response", "question_id": "q_204", "answer": "仅更新测试环境，保持预发模板不变"}</code>。</li>
+<li><strong>Runner</strong>：将用户回答作为 <code>ToolResult</code> 返回给模型，继续后续步骤。</li>
+</ul>
+
+<h4>场景三：用户主动打断（User Abort / Interrupt）</h4>
+<p>当用户发现模型方向跑偏或误触不期望的流程时，点击“停止”按钮：</p>
+<ul>
+<li><strong>客户端 → 服务端</strong>：发送 <code>{"type": "abort_run", "run_id": "run_001"}</code>。</li>
+<li><strong>服务端</strong>：立即返回“已受理取消”，并向对应 Run 触发取消信号（如 <code>asyncio.Event</code> / <code>AbortController</code>），前端切换为“正在安全停止…”。</li>
+<li><strong>Runner</strong>：中止进行中的模型流与可中断工具，安全收尾不可强杀步骤，并将已产生副作用与取消状态落盘。</li>
+<li><strong>服务端 → 客户端</strong>：确认 Runner 真正退出后，推送终态 <code>{"type": "run_cancelled", "run_id": "run_001"}</code>，前端切回空闲状态（底层取消传播与边界处置见第 7 节 C 与 <a href="module-tools.html#module-tools-cancellation">Tools 取消信号传播</a>）。</li>
+</ul>
+
+<h4 id="module-interfaces-steering">场景四：运行中插队与追问（Mid-run Steering &amp; Follow-up）</h4>
+<p>在多步工具执行过程中，用户往往不是想彻底中止任务，而是想<strong>中途纠偏</strong>或<strong>追加收尾要求</strong>。入口层应明确区分两类输入，而不是粗暴锁死输入框：</p>
+<ul>
+<li><strong>模式 A：立即插队（Steering，纠偏当前方向）</strong>：
+  <ul>
+  <li><strong>客户端 → 服务端</strong>：发送 <code>{"type": "steer_run", "run_id": "run_001", "content": "先别改 b.py，改成排查 c.py"}</code>。</li>
+  <li><strong>Runner 处理</strong>：不强杀当前原子步骤，而是将消息压入 <code>steering_queue</code>；当前单步完成后，跳过同批未执行的剩余工具（并补齐合法回执），立即把纠偏消息注入上下文发起下一轮推理，同时广播 <code>steering_injected</code>（详见 <a href="module-loop.html#module-loop-steering">Loop 运行中插队机制</a>）。</li>
+  </ul>
+</li>
+<li><strong>模式 B：排入下轮（Follow-up，不打断当前收尾）</strong>：
+  <ul>
+  <li><strong>客户端 → 服务端</strong>：发送 <code>{"type": "enqueue_followup", "run_id": "run_001", "content": "改完后顺便补一份变更摘要"}</code>。</li>
+  <li><strong>Runner 处理</strong>：暂存至 <code>follow_up_queue</code> 并广播 <code>followup_enqueued</code>，不干扰正在收尾的工具链；待当前 Turn 正常落盘后，自动携带最新历史开启新一轮 Loop。</li>
+  </ul>
+</li>
+</ul>
+
+<h4 id="module-interfaces-tui-diff">延伸辨析：同为终端 CLI，为什么 Claude Code 这类工具能做实时交互？</h4>
+<p>很多人会疑惑：<em>“命令行程序不都是执行完才退出的吗？为什么 Claude Code、Codex CLI、Aider 或 pi 跑在终端里，却能做到打字机流式输出、实时 [Y/n] 高危审批，还能按 Ctrl+C 立刻打断？”</em></p>
+<p>关键在于 <strong>CLI 有两种截然不同的形态</strong>：</p>
+<ul>
+<li><strong>形态 1：单次批处理命令（One-shot CLI）</strong>：例如 <code>python -m learn_agent "检查工作区文件"</code>。主线程同步阻塞直到任务结束，不持续监听终端输入，适合脚本与流水线集成。</li>
+<li><strong>形态 2：交互式终端应用（Interactive TUI / REPL）</strong>：进程常驻并由事件循环驱动，在终端标准输入输出（stdio）上实现了与 Web 实时协议完全同构的三大机制：
+  <ol>
+    <li><strong>stdout 流式渲染</strong>：监听模型 Delta，通过 ANSI 转义序列实时重绘打字机输出、折叠思考区与工具进度卡片。</li>
+    <li><strong>Raw Mode 原始按键审批</strong>：遇到高危操作时挂起协程，将终端切入原始模式监听方向键或 <code>y/n</code>，确认后再恢复并唤醒 Runner。</li>
+    <li><strong>操作系统信号打断</strong>：捕获 <code>SIGINT</code>（Ctrl+C）并转化为底层 <code>AbortController</code> / 取消信号，安全中止模型流与子进程。</li>
+  </ol>
+</li>
+</ul>
+<p><strong>架构启示</strong>：终端 TUI 与 Web 浏览器只是不同的<strong>展示层外壳</strong>，底层共享同一套<strong>“事件流推送 + 异步挂起/唤醒 + 真实取消信号”</strong>协议。成熟工具（如 pi、Claude Code、Codex）甚至直接让 TUI、IDE 插件和 Web 客户端通过 stdio JSON-RPC 或结构化事件流驱动同一个无头核心（Headless Core）。</p>
+</div></div></section>
+
+<section class="lesson-section" id="module-interfaces-events"><h3>6. 事件流边界与统一帧协议设计</h3><div class="lesson-body"><div class="am-md">
+
+<h4 id="module-interfaces-data-dimensions">6.1 核心概念辨析：为什么 Event 不能替代 Session、State 或 Checkpoint？</h4>
+<p>在设计通信协议时，最容易犯的错误是把发给前端的“事件流（Event）”直接当成底层会话记录或崩溃恢复依据。系统里这四个概念处于完全不同的维度，服务于不同受众：</p>
+<div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>概念名称</th>
+<th>所属维度与本质</th>
+<th>主要受众</th>
+<th>存储位置与生命周期</th>
+<th>核心回答的问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Event（事件流）</strong></td>
+<td><strong>通信与观测维度</strong><br>运行时不可变的瞬态广播脉冲</td>
+<td>展示层（Web / TUI）<br>链路追踪系统</td>
+<td>内存环形缓冲区或短期事件表，可按需裁剪</td>
+<td><em>“刚才这几毫秒内，系统产生了什么可见进展？”</em></td>
+</tr>
+<tr>
+<td><strong>Session（会话记录）</strong></td>
+<td><strong>人机交互维度</strong><br>逻辑对话与业务 Turn 脉络</td>
+<td>人类用户（回溯历史）<br>模型（组装下轮上下文）</td>
+<td>持久化存储（JSONL / 数据库），长期留存</td>
+<td><em>“我和模型之前聊了什么、达成过什么结论？”</em></td>
+</tr>
+<tr>
+<td><strong>State（运行时状态）</strong></td>
+<td><strong>执行中枢维度</strong><br>单次 Run 共享的工作内存</td>
+<td>Runner 调度器<br>工具节点与子 Agent</td>
+<td>进程内存对象，仅在单次 Run 期间存活</td>
+<td><em>“当前拿到了哪些中间数据？下一步依赖什么参数？”</em></td>
+</tr>
+<tr>
+<td><strong>Checkpoint（检查点）</strong></td>
+<td><strong>容灾恢复维度</strong><br>关键执行节点的物理冷冻快照</td>
+<td>崩溃恢复引擎<br>外部副作用核对器</td>
+<td>持久化磁盘/存储，在关键副作用前落盘</td>
+<td><em>“若进程此刻猝死，重启后从哪一步继续才不重复扣费或覆盖文件？”</em></td>
+</tr>
+</tbody></table></div>
+
+<h4 id="module-interfaces-dataflow-map">6.2 全景数据流：事件流与持久化存储如何分工协同？</h4>
+<p>从全景视角看，Interfaces 层的事件流只负责<strong>向外实时投射执行进展、向内承接人工控制信号</strong>，并不直接替代持久化事实源：</p>
+<figure class="am-diagram"><img class="lesson-svg" src="../assets/agent/diagrams/system-dataflow-architecture.svg" width="960" height="780" alt="全景系统数据流架构：Event、State、Checkpoint 与 Session 协同流转" loading="lazy"><figcaption>全景系统数据流架构：通信层只消费瞬态 Event 流与只读历史查询，执行状态、检查点与会话日志在后端各司其职。</figcaption></figure>
+<ul>
+<li><strong>运行前加载</strong>：<a href="module-context.html#module-context">Context Manager</a> 聚合历史 Session 与长期记忆，组装本次任务的初始工作内存 State。</li>
+<li><strong>运行中广播与挂起</strong>：Runner 驱动模型与工具推进时，通过通信层实时向外推送瞬态 Event（Token Delta、工具起止、审批请求）；人工审批或插队信号沿原链路回写至 State 唤醒循环。</li>
+<li><strong>关键点落盘与收尾</strong>：外部副作用前的容灾快照交由 <a href="module-recovery.html#module-recovery">Checkpoint</a> 负责，Turn 结束后的完整问答与工具回执正式写入 <a href="module-state.html#module-state">SessionLog</a>，供后续只读查询与下轮对话复用。</li>
+</ul>
+
+<h4 id="module-interfaces-event-levels">6.3 两级事件流与统一帧协议契约</h4>
+<p>通信通道上推送的下行事件流，应清晰区分两个层级：</p>
+<ul>
+<li><strong>层级 1：模型 Token 增量流（Token Streaming）</strong>：模型生成的逐字增量文本（<code>model_delta</code>、<code>thought_delta</code>），仅用于前端流式渲染，本身不改变后端业务状态。</li>
+<li><strong>层级 2：Harness 生命周期事件流（Step / Lifecycle Events）</strong>：反映真实的执行状态迁移（任务启停、工具调用起止、审批挂起、插队生效），驱动前端卡片与交互状态切换。</li>
+</ul>
+
+<p>所有上下行消息统一使用 <code>type</code> 标识帧类型；下行事件统一携带单调递增的 <code>event_id</code> 以便游标续传与去重：</p>
+<figure class="am-codeblock"><figcaption class="am-code-head"><span class="am-code-title"></span><span class="am-code-lang">json</span></figcaption><pre class="am-code"><code data-lang="json">{
+  "event_id": 104,
+  "run_id": "run_20261031_001",
+  "session_id": "sess_default",
+  "timestamp": 1793433600.123,
+  "type": "tool_call_started",
+  "payload": {
+    "tool_call_id": "call_abc123",
+    "tool_name": "search_text",
+    "arguments": {"keyword": "Policy"}
+  }
+}</code></pre></figure>
+
+<p><strong>下行事件帧规范（Server → Client）：</strong></p>
+<div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>事件类型（<code>type</code>）</th>
+<th>触发时机</th>
+<th>前端展现与行为</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>run_started</code></td>
+<td>Runner 校验通过并正式启动任务</td>
+<td>切入运行态、展示停止按钮（输入框切换为插队或排入下轮模式）</td>
+</tr>
+<tr>
+<td><code>thought_delta</code></td>
+<td>收到模型的思维链增量片段</td>
+<td>在可折叠的“思考中”区块内流式追加</td>
+</tr>
+<tr>
+<td><code>model_delta</code></td>
+<td>收到模型的正式回答文本片段</td>
+<td>打字机追加渲染当前回复段落</td>
+</tr>
+<tr>
+<td><code>tool_call_started</code></td>
+<td>模型发出工具调用且即将执行</td>
+<td>展示“正在执行工具”卡片及脱敏后的入参</td>
+</tr>
+<tr>
+<td><code>tool_call_completed</code></td>
+<td>工具执行结束并返回真实回执</td>
+<td>更新卡片为成功/失败态，提供折叠查看输出</td>
+</tr>
+<tr>
+<td><code>approval_required</code></td>
+<td>高危动作被 Policy 拦截，等待人工裁决</td>
+<td>弹出审批卡片，高亮操作内容与允许/拒绝按钮</td>
+</tr>
+<tr>
+<td><code>user_input_requested</code></td>
+<td>模型主动发起业务澄清提问</td>
+<td>渲染内联提问卡片，引导用户回复并提交</td>
+</tr>
+<tr>
+<td><code>steering_injected</code></td>
+<td>Runner 在步骤间隙消费了用户插队指令</td>
+<td>标记被跳过的待执行工具，在时间线展示已生效的纠偏内容</td>
+</tr>
+<tr>
+<td><code>followup_enqueued</code></td>
+<td>服务端收到并缓存了下一轮追问消息</td>
+<td>在队列栏展示待执行的后续消息，支持执行前撤回</td>
+</tr>
+<tr>
+<td><code>run_completed</code></td>
+<td>模型给出最终答复且不再调用工具</td>
+<td>切回空闲态，展示耗时、Token 用量与最终状态</td>
+</tr>
+<tr>
+<td><code>run_cancelled</code></td>
+<td>取消信号生效且 Runner 确认安全退出</td>
+<td>停止进度指示，如实标注已生效副作用与已取消终态</td>
+</tr>
+<tr>
+<td><code>run_error</code></td>
+<td>模型报错、预算耗尽或系统异常终止</td>
+<td>明确提示错误原因与是否可重试，绝不静默吞错</td>
+</tr>
+</tbody></table></div>
+
+<p><strong>上行控制帧规范（Client → Server，WebSocket 帧或等价的 REST Action 请求体）：</strong></p>
+<div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>控制类型（<code>type</code>）</th>
+<th>关键字段</th>
+<th>服务端动作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>run_submit</code></td>
+<td><code>client_request_id</code>, <code>session_id</code>, <code>content</code></td>
+<td>幂等去重后创建或复用 <code>run_id</code>，启动执行循环</td>
+</tr>
+<tr>
+<td><code>resume_stream</code></td>
+<td><code>run_id</code>, <code>after_event_id</code></td>
+<td>回放 <code>event_id &gt; after_event_id</code> 的遗漏事件并切回实时订阅</td>
+</tr>
+<tr>
+<td><code>approval_response</code></td>
+<td><code>run_id</code>, <code>action_id</code>, <code>approved</code>, <code>reason</code></td>
+<td>校验动作匹配后唤醒挂起的审批协程</td>
+</tr>
+<tr>
+<td><code>user_input_response</code></td>
+<td><code>run_id</code>, <code>question_id</code>, <code>answer</code></td>
+<td>将用户回复包装为工具回执交回 Runner</td>
+</tr>
+<tr>
+<td><code>steer_run</code></td>
+<td><code>run_id</code>, <code>content</code></td>
+<td>压入 <code>steering_queue</code>，在当前单步结束后立即纠偏</td>
+</tr>
+<tr>
+<td><code>enqueue_followup</code></td>
+<td><code>run_id</code>, <code>content</code></td>
+<td>压入 <code>follow_up_queue</code>，待本轮结束后自动续跑</td>
+</tr>
+<tr>
+<td><code>abort_run</code></td>
+<td><code>run_id</code></td>
+<td>立刻返回已受理，并向 Runner 与工具链广播取消信号</td>
+</tr>
+</tbody></table></div>
+</div></div></section>
+
+<section class="lesson-section" id="module-interfaces-p1-panel-F"><h3>7. 生产级边界处理：续传、幂等、取消、背压与多端订阅</h3><div class="lesson-body"><div class="am-md">
+
+<h4>A. 断线重连与游标补读（Event Cursor）</h4>
+<p>锁屏、切换网络或刷新页面会导致长连接断开，此时绝不能重连后重新提交任务：</p>
+<ul>
+<li><strong>单调递增游标</strong>：服务端为每个 Run 的事件分配严格递增的 <code>event_id</code>（1, 2, 3…），并保留短期事件日志或环形缓冲区。</li>
+<li><strong>携带游标补读</strong>：SSE 断线重连时自动带上 <code>Last-Event-ID</code> 请求头；WebSocket 重连首帧发送 <code>{"type": "resume_stream", "run_id": "run_001", "after_event_id": 42}</code>。服务端先补发 <code>event_id &gt; 42</code> 的遗漏事件，再无缝衔接实时推流。</li>
+<li><strong>前端幂等去重</strong>：客户端按 <code>event_id</code> 集合去重，防止重传导致页面渲染重复气泡或卡片。</li>
+</ul>
+
+<h4>B. 防止重复提交（Client Request ID）</h4>
+<p>网络卡顿或用户连点提交按钮时，无保护的接口会并发拉起两个一模一样的 Agent 任务：</p>
+<ul>
+<li><strong>客户端生成幂等键</strong>：每次发起新任务时生成唯一 UUID 作为 <code>client_request_id</code> 随请求发送。</li>
+<li><strong>服务端锁与复用</strong>：服务端以 <code>client_request_id</code> 加锁判重；若同一请求已创建或正在运行，直接返回已有 <code>run_id</code> 并绑定到当前订阅流，绝不启动第二个 Runner。</li>
+</ul>
+
+<h4>C. 连接断开 ≠ 取消任务，以及真实取消传播</h4>
+<p>生产系统必须严格区分“网络断连 / 页面关闭”、“已受理取消”和“执行真正停止”三种状态：</p>
+<ul>
+<li><strong>断连默认不杀任务</strong>：用户刷新浏览器、合上笔记本或手机切后台导致连接断开时，后端 Run 默认应继续执行并持续写入事件日志，等客户端重连后按游标补齐——只有收到显式的 <code>abort_run</code> 指令才触发取消。</li>
+<li><strong>取消信号全链路传播</strong>：收到 <code>abort_run</code> 后，取消管道沿“模型流式生成 → 工具调度队列 → 工具底层执行”逐层下传（细则详见 <a href="module-tools.html#module-tools-cancellation">Tools 取消信号传播</a>）。</li>
+<li><strong>原子操作安全收尾与协议闭合</strong>：对不可强杀的原子写操作（如刷盘写入、数据库事务提交），等待当前单步安全完成后再退出；对同批次未派发的剩余工具调用补齐取消回执以维持消息协议完整，并在 Runner 彻底退出后才推送 <code>run_cancelled</code> 终态，绝不伪造停止成功。</li>
+</ul>
+
+<h4>D. 高频流式背压与事件合批（Backpressure &amp; Batching）</h4>
+<p>大模型每秒可能输出几十上百个 Token Delta，命令类工具也可能瞬间刷出数万行日志。如果逐字发帧且不做限流，慢客户端会拖垮服务端内存或让浏览器主线程卡死：</p>
+<ul>
+<li><strong>时间窗合批（Coalescing）</strong>：对高频 <code>model_delta</code> / <code>thought_delta</code> 按 30–50ms 时间窗合并成一帧发送，大幅降低网络包与前端重排开销，且不影响打字机观感。</li>
+<li><strong>有界发送队列与降级重同步</strong>：每个订阅连接维护有界内存队列；当慢客户端队列写满时，优先丢弃或合并瞬态 Delta，极端情况下主动断开该慢连接，促使其重连后按持久化游标拉取最新快照，绝不阻塞底层 Runner 执行。</li>
+</ul>
+
+<h4>E. 多标签页订阅与同会话并发互斥（Multi-tab Fan-out &amp; Session Lock）</h4>
+<p>真实用户经常在浏览器开多个标签页，或在手机与桌面端同时查看同一个会话：</p>
+<ul>
+<li><strong>事件总线扇出广播</strong>：Runner 不直接持有单个 Socket，而是向 <code>run_id</code> 对应的 Pub/Sub 频道发布事件；任意数量的客户端连接均可同时订阅同一 Run，且审批结果生效后立即同步广播给所有已连接终端，避免重复弹窗。</li>
+<li><strong>同会话单活约束</strong>：对同一 <code>session_id</code> 加写锁，明确规定在已有活跃 Run 时如何处理新提交——要么显式拒绝（409 Conflict），要么按规则转为运行中插队（<code>steer_run</code>）或排入下轮（<code>enqueue_followup</code>），杜绝两个 Runner 同时改写同一会话历史。</li>
+</ul>
+</div></div></section>
+
+<section class="lesson-section" id="module-interfaces-p1-panel-E"><h3>8. 开源系统与行业协议如何组织多入口？</h3><div class="lesson-body"><div class="am-md"><ul>
+<li><strong>pi（官方文档）</strong>：其 <a href="https://github.com/earendil-works/pi/blob/9d2ec7ffabe927bfad2214c1cee25b6632a78dcf/packages/coding-agent/docs/rpc.md">RPC 协议</a> 将 Agent 核心设计为无界面进程，CLI/TUI、Web 前端与编辑器插件均通过标准 JSON-RPC 与事件帧驱动，权限、状态与工具调度全部收口在核心层。</li>
+<li><strong>AgentScope Java（官方文档）</strong>：其 <a href="https://github.com/agentscope-ai/agentscope-java/blob/40a4a57ad79e82f8505572d3b195d0264ec7efcb/docs/v2/zh/docs/harness/architecture.md">架构设计</a> 显式区分同步请求、请求内流式事件管道与基于持久任务的异步交互，使不同入口共享同一套 Model 客户端、工具注册表与拦截器。</li>
+<li><strong>OpenAI Responses / Realtime API</strong>：在 HTTP 侧采用基于 SSE 的结构化语义事件流（区分文本增量、工具调用、挂起待办与终态），在低延迟语音与多模态交互侧提供全双工 WebSocket Realtime 协议，正体现了“常规 Web 用 SSE、高频双向用 WebSocket”的分层思路。</li>
+<li><strong>ACP（Agent Client Protocol）与无头流模式（如 Claude Code <code>stream-json</code>）</strong>：越来越多编码 Agent 将“执行核心”封装为标准 stdio / JSON-RPC 服务，让终端 TUI、Zed/VS Code 等编辑器客户端通过统一事件流协议接入，彻底消除每个界面各写一套 Agent Loop 的割裂。</li>
+</ul>
+</div></div></section>
+
+<section class="lesson-section" id="module-interfaces-p1-panel-G"><h3>9. 渐进演进路径与期望达到的效果</h3><div class="lesson-body"><div class="am-md">
+<p>从零搭建 Agent 入口时，不必一开始就堆齐 WebSocket 网关与分布式队列，可以按真实使用需求分三步平滑演进：</p>
+<ol>
+<li><strong>第一步：同步 CLI 与只读会话查询</strong>：通过 <code>run_task()</code> 跑通任务提交与会话续接，同时提供独立的只读命令（如 <code>--list-sessions</code>、<code>--show-session ID</code>）核对本地会话记录，从第一天起就把“运行路径”与“只读查询路径”彻底分开（实践入口见 <a href="stage-1.html#stage-1">阶段 1</a> 与 <a href="stage-3.html#stage-3">阶段 3</a>）。</li>
+<li><strong>第二步：异步 Web 入口与实时事件流</strong>：保持底层 Runner 与 Policy 不变，在外层增加「<code>POST /runs</code> + SSE 事件流 + 控制端点」或 WebSocket 网关，接入断线游标补读、幂等请求 ID、高危审批与取消信号（扩展练习见 <a href="stage-8.html#stage-8">阶段 8</a>）。</li>
+<li><strong>第三步：生产级并发与长任务承载</strong>：当任务耗时跨分钟或面向多用户时，将进程内后台协程平滑替换为持久化队列 / Worker 与 Pub/Sub 事件总线，补齐背压合批、多端订阅与同会话并发互斥。</li>
+</ol>
+
+<h4 id="module-interfaces-p2-panel-A">期望达到的效果</h4>
+<ul>
+<li><strong>多端行为完全一致</strong>：从 CLI、TUI 或 Web 浏览器提交相同任务，底层复用同一套 Runner、工具集与 Policy 权限拦截。</li>
+<li><strong>查询操作绝对只读</strong>：查看会话列表、加载历史详情或刷新页面只读取持久化记录，绝不触发新的模型请求或工具执行。</li>
+<li><strong>人机协同顺畅闭环</strong>：高危工具审批、业务澄清提问与运行中插队/追问可实时流转，不破坏底层工具回执配对。</li>
+<li><strong>断线游标精确补齐</strong>：网络抖动或刷新页面后携带最后 <code>event_id</code> 重连，补齐断连期间遗漏的事件，不丢帧也不重复渲染。</li>
+<li><strong>重复提交安全幂等</strong>：携带相同 <code>client_request_id</code> 重复提交时直接复用已有 <code>run_id</code>，绝不启动第二个并发执行循环。</li>
+<li><strong>停止指令真实生效</strong>：区分“页面断连”与“主动取消”；收到停止指令后安全中止循环并记录已生效副作用，直到 Runner 真正退出才下发终态事件。</li>
+</ul>
+</div></div></section><nav class="chapter-nav" id="chapter-nav" aria-label="页面导航"></nav></article><footer class="footer"><p>直接维护本页 HTML；通用原理与阶段实践通过链接关联。</p></footer></div></main></div>
+</body></html>

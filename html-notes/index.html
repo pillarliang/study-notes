@@ -8,6 +8,7 @@
   <script src="assets/boot.js"></script>
   <link rel="stylesheet" href="assets/tutorial.css">
   <script src="go/nav.js" defer></script>
+  <script src="agent/nav.js" defer></script>
   <script src="infra/nav.js" defer></script>
   <script src="work/nav.js" defer></script>
   <script src="reading/nav.js" defer></script>
@@ -36,7 +37,7 @@
         <header class="shelf-hero" id="overview">
           <p class="eyebrow">STUDY NOTES · HTML 知识库</p>
           <h1>个人技术笔记书架</h1>
-          <p>左侧按 <code>go</code> / <code>infra</code> / <code>work</code> / <code>reading</code> 四个目录统一导航，支持随时收起或展开；点击文件夹展开目录内容，点击具体条目即可在右侧阅读，右侧悬浮大纲负责本页小节定位。双击本地 HTML 即可离线阅读，无需构建。</p>
+          <p>左侧按 <code>go</code> / <code>agent</code> / <code>infra</code> / <code>work</code> / <code>reading</code> 五个目录统一导航，支持随时收起或展开；点击文件夹展开目录内容，点击具体条目即可在右侧阅读，右侧悬浮大纲负责本页小节定位。双击本地 HTML 即可离线阅读，无需构建。</p>
         </header>
 
         <section class="shelf-section" aria-labelledby="active-shelf-title">
@@ -57,6 +58,20 @@
               <div class="shelf-card-actions">
                 <a class="shelf-btn shelf-btn--primary" data-collection-start href="go/ch01-setting-up-go-environment.html">从第 1 章开始 →</a>
                 <a class="shelf-btn shelf-btn--ghost" data-collection-continue href="go/ch03-composite-types.html">直达最新章节</a>
+              </div>
+            </article>
+
+            <article class="shelf-card" data-collection="agent">
+              <div class="shelf-card-top">
+                <span class="shelf-tag shelf-tag--agent">AGENT · HARNESS</span>
+                <span class="shelf-count" data-collection-count>已收录 32 篇</span>
+              </div>
+              <h3><a data-collection-title-link href="agent/overview.html">Agent · Learn Agent 通用 Harness 架构与实现</a></h3>
+              <p class="shelf-card-desc">从 Loop、Model、Tools、Policy、State、Context、Interfaces 七个核心模块讲起，再到恢复、观测、评测、记忆、扩展与多 Agent 编排；附开源实现对比、前沿文献解读与阶段 0–8 实践档案。</p>
+              <div class="shelf-card-latest">最新更新：<a data-collection-latest-link href="agent/stage-8.html">阶段 8：按需求增加入口、扩展与编排</a></div>
+              <div class="shelf-card-actions">
+                <a class="shelf-btn shelf-btn--primary" data-collection-start href="agent/overview.html">从总目录开始 →</a>
+                <a class="shelf-btn shelf-btn--ghost" data-collection-continue href="agent/stage-8.html">直达最后一篇</a>
               </div>
             </article>
 

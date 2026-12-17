@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="am-diagram" viewBox="0 0 760 580"><style>.am-diagram { margin: 0; overflow-x: auto; text-align: center; }
+.am-diagram svg { max-width: 100%; height: auto; font-family: var(--font-sans, sans-serif); }
+.am-diagram text { fill: var(--ink, #16181d); font-size: 13px; }
+.am-node-shape { fill: var(--node-fill, var(--paper, #ffffff)); stroke: var(--node-stroke, var(--line, #1d2026)); stroke-width: var(--node-width, var(--bw, 1.5px)); filter: var(--node-shadow, none); }
+.am-node--rect .am-node-shape { rx: var(--node-radius, 3px); }
+.am-node--hi .am-node-shape { fill: var(--hi-fill, var(--accent-bg, #e4ecf8)); stroke: var(--hi-stroke, var(--accent, #1d5fbf)); }
+.am-diagram .am-node-text { fill: var(--node-text, var(--ink, #16181d)); }
+.am-node--hi text { fill: var(--hi-text, var(--accent, #1d5fbf)); font-weight: 600; }
+.am-diagram .am-node--hi .am-node-text { fill: var(--hi-text, var(--accent, #1d5fbf)); }
+.am-edge { fill: none; stroke: var(--edge-color, var(--ink-2, #4b5260)); stroke-width: var(--edge-width, 1.3); }
+.am-edge--dashed { stroke-dasharray: 5 4; }
+.am-arrow { fill: var(--edge-color, var(--ink-2, #4b5260)); }
+.am-edge-label rect { fill: var(--paper, #ffffff); }
+.am-diagram .am-edge-label text { fill: var(--edge-label, var(--accent, #1d5fbf)); font-size: 11.5px; }
+.am-note { fill: var(--note-fill, var(--warn-bg, #fdf3e2)); stroke: var(--note-stroke, var(--warn, #a8620a)); stroke-width: var(--note-width, 1.3); rx: var(--node-radius, 3px); }
+.am-diagram .am-note-text { fill: var(--warn, #a8620a); font-weight: 600; }
+svg{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:#16181d}
+</style>
+<defs>
+  <marker id="action-state-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path class="am-arrow" d="M0,0 L10,5 L0,10 z"/>
+  </marker>
+</defs>
+
+<!-- 连线层 -->
+<g>
+  <!-- not_dispatched -> running -->
+  <path class="am-edge" d="M380,54 L380,100" marker-end="url(#action-state-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="322" y="67" width="116" height="18" rx="3"/>
+    <text x="380" y="76" text-anchor="middle" dominant-baseline="central">Policy 获准并派发</text>
+  </g>
+
+  <!-- running -> 决策1 -->
+  <path class="am-edge" d="M380,136 L380,174" marker-end="url(#action-state-arrow)"/>
+
+  <!-- 决策1 -> 左分支 completed -->
+  <path class="am-edge" d="M266,204 L155,204 Q145,204 145,214 L145,296" marker-end="url(#action-state-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="97" y="245" width="96" height="18" rx="3"/>
+    <text x="145" y="254" text-anchor="middle" dominant-baseline="central">是（正常闭合）</text>
+  </g>
+
+  <!-- completed -> 推进下一轮 -->
+  <path class="am-edge" d="M145,332 L145,378" marker-end="url(#action-state-arrow)"/>
+
+  <!-- 决策1 -> 右分支 unknown -->
+  <path class="am-edge am-edge--dashed" d="M494,204 L535,204 Q545,204 545,214 L545,296" marker-end="url(#action-state-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="441" y="245" width="208" height="18" rx="3"/>
+    <text x="545" y="254" text-anchor="middle" dominant-baseline="central">否（阶段 2/3 猝死 或 非幂等超时）</text>
+  </g>
+
+  <!-- unknown -> 决策2 -->
+  <path class="am-edge" d="M545,332 L545,378" marker-end="url(#action-state-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="463" y="346" width="164" height="18" rx="3"/>
+    <text x="545" y="355" text-anchor="middle" dominant-baseline="central">查外部物证 / 按幂等键查单</text>
+  </g>
+
+  <!-- 决策2 -> 分支 A：确认已生效 -->
+  <path class="am-edge" d="M545,434 L545,454 Q545,464 535,464 L140,464 Q130,464 130,474 L130,524" marker-end="url(#action-state-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="92" y="485" width="76" height="18" rx="3"/>
+    <text x="130" y="494" text-anchor="middle" dominant-baseline="central">确认已生效</text>
+  </g>
+
+  <!-- 决策2 -> 分支 B：确认未发生 -->
+  <path class="am-edge" d="M545,434 L545,454 Q545,464 535,464 L388,464 Q378,464 378,474 L378,524" marker-end="url(#action-state-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="340" y="485" width="76" height="18" rx="3"/>
+    <text x="378" y="494" text-anchor="middle" dominant-baseline="central">确认未发生</text>
+  </g>
+
+  <!-- 决策2 -> 分支 C：查不明/冲突 -->
+  <path class="am-edge am-edge--dashed" d="M545,434 L545,454 Q545,464 555,464 L616,464 Q626,464 626,474 L626,524" marker-end="url(#action-state-arrow)"/>
+  <g class="am-edge-label">
+    <rect x="582" y="485" width="88" height="18" rx="3"/>
+    <text x="626" y="494" text-anchor="middle" dominant-baseline="central">查不明 / 冲突</text>
+  </g>
+</g>
+
+<!-- 节点层 -->
+<g>
+  <!-- 正常态 1 -->
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="245" y="18" width="270" height="36" rx="3"/>
+    <text x="380" y="36" text-anchor="middle" dominant-baseline="central" class="am-node-text">not_dispatched（派发前落盘幂等键）</text>
+  </g>
+
+  <!-- 正常态 2 -->
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="275" y="100" width="210" height="36" rx="3"/>
+    <text x="380" y="118" text-anchor="middle" dominant-baseline="central" class="am-node-text">running（底层工具执行中）</text>
+  </g>
+
+  <!-- 决策 1 -->
+  <g class="am-node am-node--diamond">
+    <polygon class="am-node-shape" points="380,174 494,204 380,234 266,204"/>
+    <text x="380" y="204" text-anchor="middle" dominant-baseline="central" class="am-node-text">拿到明确回执并落盘?</text>
+  </g>
+
+  <!-- 正常态 3 -->
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="45" y="296" width="200" height="36" rx="3"/>
+    <text x="145" y="314" text-anchor="middle" dominant-baseline="central" class="am-node-text">completed（已确认完成）</text>
+  </g>
+
+  <!-- 正常结束 -->
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="57" y="378" width="176" height="36" rx="3"/>
+    <text x="145" y="396" text-anchor="middle" dominant-baseline="central" class="am-node-text">推进下一轮模型推理</text>
+  </g>
+
+  <!-- 异常态 4：unknown -->
+  <g class="am-node am-node--rect am-node--hi">
+    <rect class="am-node-shape" x="420" y="296" width="250" height="36" rx="3"/>
+    <text x="545" y="314" text-anchor="middle" dominant-baseline="central" class="am-node-text">unknown（结果未知 · 严禁重试）</text>
+  </g>
+
+  <!-- 决策 2 -->
+  <g class="am-node am-node--diamond">
+    <polygon class="am-node-shape" points="545,378 630,406 545,434 460,406"/>
+    <text x="545" y="406" text-anchor="middle" dominant-baseline="central" class="am-node-text">物证核查结果?</text>
+  </g>
+
+  <!-- 分支 A -->
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="25" y="524" width="210" height="36" rx="3"/>
+    <text x="130" y="542" text-anchor="middle" dominant-baseline="central" class="am-node-text">补写回执 → completed</text>
+  </g>
+
+  <!-- 分支 B -->
+  <g class="am-node am-node--rect">
+    <rect class="am-node-shape" x="264" y="524" width="228" height="36" rx="3"/>
+    <text x="378" y="542" text-anchor="middle" dominant-baseline="central" class="am-node-text">重审后重置 → not_dispatched</text>
+  </g>
+
+  <!-- 分支 C（升级任务级状态） -->
+  <g class="am-node am-node--rect">
+    <rect class="am-note" x="516" y="524" width="220" height="36" rx="3"/>
+    <text x="626" y="542" text-anchor="middle" dominant-baseline="central" class="am-note-text">任务态 → paused_for_human</text>
+  </g>
+</g>
+</svg>

@@ -1,0 +1,732 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tools：执行模型提出的工具调用 · Study Notes</title>
+<script src="../assets/boot.js"></script>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
+<script src="../assets/tutorial.js" defer></script>
+</head>
+<body>
+<div class="layout"><aside class="sidebar">
+    <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+          <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+<main class="content"><div class="reading"><p class="reading-rule"><a href="overview.html#overview">← 教程总目录</a></p><article class="chapter" id="module-tools"><header class="chapter-header"><span class="kind">模块原理与方案</span><h2>Tools：执行模型提出的工具调用</h2></header><div class="am-md"><p>本章解析工具系统的核心抽象、模块间协作与扩展方案；具体代码接入见<a href="stage-1.html#stage-1">阶段 1</a>，权限拦截见<a href="stage-2.html#stage-2">阶段 2</a>。</p></div><section class="lesson-section" id="module-tools-p1-panel-A"><h3>1. 问题起点：模型如何通过 Tools 与外部环境交互？</h3><div class="lesson-body"><div class="am-md"><p>大模型本身只能接收文本并输出文本，无法直接读取本地文件或操作外部系统。当任务需要访问外部资源时，交互流程如下：</p><ul><li><strong>用户</strong>：“帮我看看工作区里有哪些文件，并读取笔记内容。”</li><li><strong>模型</strong>：先发起 <code>list_files</code> 工具调用；收到文件列表回执后，再发起 <code>read_file(path="notes.txt")</code> 调用。</li><li><em>（系统动作：工具系统在本地打开文件，将真实文本内容或报错信息封装为回执返回给 Runner）</em></li></ul>
+<h4>两个核心内部抽象</h4><ul><li><strong>工具定义（<code>ToolDefinition</code>）</strong>：将普通 Python 函数与工具名称、功能说明、参数校验模型及所需权限绑定在一起（模型只能看到生成的说明 Schema，接触不到底层 Python 函数）。</li><li><strong>工具注册表（<code>ToolRegistry</code>）</strong>：按名称管理所有已注册工具，收到调用后统一完成查找、参数校验、动作识别、Policy 授权与函数执行。</li></ul>
+<h4 id="module-tools-loop-interface">工具系统与 Runner 的黑盒交互</h4><p>Runner 无需关心每个工具内部如何实现，只通过三个标准数据对象与工具系统交互：</p></div><figure class="am-diagram am-seq"><img class="lesson-svg" src="../assets/agent/diagrams/diagram-tools-loop-interface.svg" width="700" height="365" alt="Runner 与 Tool 系统的黑盒交互：读取 specs 返回 ToolSpec 列表；每次提交 ToolCall，返回带原调用 ID 的 ToolResult" loading="lazy"></figure>
+<div class="am-md"><ul><li><strong>工具声明（<code>ToolSpec</code>）</strong>：Runner 读取 <code>tools.specs</code>，获取供模型阅读的工具名称、用途说明与参数 JSON Schema。</li><li><strong>调用请求（<code>ToolCall</code>）</strong>：模型发起调用时，Runner 将包含调用 ID、工具名与原始参数字符串的 <code>ToolCall</code> 传给 <code>tools.execute(call)</code>。</li><li><strong>真实回执（<code>ToolResult</code>）</strong>：工具系统返回带有原 <code>call_id</code> 的执行结果（含文件内容、权限拒绝或执行错误），供 Runner 关联回下一轮模型请求。</li></ul></div></div></section>
+<section class="lesson-section" id="module-tools-interaction"><h3>2. 与相关模块的协作边界</h3><div class="lesson-body"><div class="am-md"><ul><li><strong>初始化期配置（Application → Tools）</strong>：应用启动时将工具定义列表、工作目录 <code>workspace</code> 与权限规则 <code>Policy</code> 注入 <code>ToolRegistry</code>。</li><li><strong>请求期声明传递（Tools → Runner → Model）</strong>：Runner 读取公开的 <code>ToolSpec</code> 列表并交由 <a href="module-model.html#module-model">Model</a> 编码发送给模型；底层函数引用与安全规则留在本地。</li><li><strong>执行期权限拦截（Tools ↔ <a href="module-policy.html#module-policy">Policy</a>）</strong>：收到模型调用后，Tools 先校验参数并结合目标文件状态生成 <code>ActionRequest</code>（如区分 <code>create</code> 与 <code>overwrite</code>），经 Policy 批准后才真正执行底层函数。</li><li><strong>大输出拦截与暂存（Tools ↔ <a href="module-context.html#module-context">Context Manager</a>）</strong>：当工具执行结果超出体积安全阈值时，自动在工具边界拦截并将完整内容写入磁盘暂存文件，发给 Context Manager 的回执仅保留首尾预览与分页补读指针，杜绝单步撑爆上下文。</li><li><strong>外部扩展与 MCP 集成（Tools ↔ <a href="module-extensions.html#module-extensions">Extensions</a>）</strong>：通过适配器将远程 MCP Server 或外部 Skills 工具动态挂载进 <code>ToolRegistry</code>，统一纳入参数校验与本地 Policy 安全审查管线。</li><li><strong>故障中断与幂等凭据（Tools ↔ <a href="module-recovery.html#module-recovery">Recovery</a> / <a href="module-state.html#module-state">State</a>）</strong>：为带物理副作用的操作绑定全局唯一幂等键（Idempotency Key），在遭遇进程崩溃重启时提供物证探查（Evidence Probe），防止由于网络超时或回执丢失引发重复执行。</li><li><strong>结果持久化与错误分流（Tools → Runner → <a href="module-state.html#module-state">State</a>）</strong>：参数错误、权限拒绝和预期的文件读取失败均封装为带 <code>call_id</code> 的 <code>ToolResult</code>，由 Runner 写入会话记录并带入下一轮；未捕获的代码 Bug 则直接抛出异常停止运行。</li></ul><p><strong>实现方案的三个正交维度：</strong>工具粒度（专用结构化工具／通用命令工具／聚合业务工具）、执行位置（进程内函数／独立 Worker／远程沙箱）与调度方式（串行／并行／异步长任务）。本项目当前采用<strong>专用结构化文件工具 + 进程内函数 + 串行执行</strong>，其余扩展方案见下方折叠区。</p></div></div></section>
+
+<details class="reference-extra"><summary>按需阅读：工具粒度、沙箱隔离技术、Composio/MCP 协议、取消传播与 Agentic Search 设计</summary>
+<p>本区按第一性原理拆解工具粒度设计、沙箱执行后端演进、生态标准协议、运行时调度与取消传播，以及面向 Agentic Search 的检索工具设计，并对比业界主流 Agent 的实战工具方案，供架构设计与生产选型时参考；第一轮阅读可直接跳到下方当前实现。</p>
+
+<section class="lesson-section" id="module-tools-p1-panel-C">
+<h3>3. 工具应负责多大范围的操作（粒度设计）</h3>
+<div class="lesson-body"><div class="am-md">
+<p>在设计工具系统时，最先面临的根本决策是：<strong>究竟给模型暴露什么样的工具接口？</strong></p>
+<p>“工具（Tool）”并不局限于底层的“文件读写”或“命令行”，任何对外暴露的标准 API（如查天气、查订单、发邮件）在大模型协议中都统称为工具。根据工具的抽象层次与控制范围，业界主要分为三大粒度流派：</p>
+
+<h4>A. 专用结构化工具（Dedicated Structured Tools）——“细粒度原子积木，模型自主编排”</h4>
+<p><strong>核心理念</strong>：将外部能力拆解为一个一个<strong>单一职责的“原子动作”</strong>，每个动作单独封装为一个强类型函数。开发者只提供积木，由模型根据任务进展自主决定先调谁、后调谁。</p>
+<ul>
+<li><strong>不仅限于文件，覆盖任何领域的标准 API</strong>：
+  <ul>
+  <li>系统操作：<code>read_file(path)</code>、<code>edit_file(path, old_string, new_string)</code></li>
+  <li>业务查询：<code>query_order(order_id)</code>、<code>get_weather(city)</code></li>
+  <li>操作触发：<code>deduct_inventory(sku, count)</code>、<code>send_email(to, title, body)</code></li>
+  </ul>
+</li>
+<li><strong>交互特点（多轮往返，模型主导流程）</strong>：
+  <p>以“查找数据并发送邮件”为例，模型像搭积木一样分步推进：</p>
+  <ul>
+  <li><strong>第 1 轮</strong>：模型先调 <code>query_sales(month="10")</code> 拿到数据；</li>
+  <li><strong>第 2 轮</strong>：模型在上下文里分析数据，发现异常，自主决定调 <code>draw_chart(data=...)</code> 生成图表；</li>
+  <li><strong>第 3 轮</strong>：模型确认无误后，再调用 <code>send_email(to="boss@...", attachment=...)</code>。</li>
+  </ul>
+</li>
+<li><strong>核心优势</strong>：
+  <ul>
+  <li><strong>灵活性极高</strong>：用户如果临时说“这次不发邮件，只把数据打印出来”，模型能动态调整步骤，无需开发者修改后端代码。</li>
+  <li><strong>权限审计极精准</strong>：每个参数都是结构化强类型字段，Policy 拦截层能清晰检查 <code>path</code> 或 <code>order_id</code>，在执行前准确拦截越界操作。</li>
+  </ul>
+</li>
+<li><strong>主要代价与瓶颈</strong>：
+  <ul>
+  <li><strong>交互轮数多、消耗 Token 大</strong>：每执行一步都是一轮完整的“请求 → 回执 → 下一轮推理”，耗时和 Token 成本成倍增加。</li>
+  <li><strong>多步累积易诱发幻觉</strong>：如果模型在第 2 步理解错了中间数据，后续步骤就会产生连锁偏差。</li>
+  </ul>
+</li>
+</ul>
+
+<h4>B. 通用能力工具（General-Purpose Capability Tools）——“图灵完备执行环境，模型自己写代码”</h4>
+<p><strong>核心理念</strong>：系统不再预先封装任何具体的业务函数，而是直接给模型提供一个通用的代码或命令执行环境（如终端 Bash、Python 解释器），具体逻辑全由模型现场写代码实现。</p>
+<ul>
+<li><strong>暴露给模型的工具形态</strong>：
+  <ul>
+  <li>仅注册 1 个通用工具：<code>bash(command: str)</code> 或 <code>execute_python(code: str)</code>。</li>
+  </ul>
+</li>
+<li><strong>交互特点（一次执行多变逻辑）</strong>：
+  <ul>
+  <li><strong>模型</strong>：调用 <code>bash(command="curl https://api.weather.com/... | jq .temp")</code>；</li>
+  <li><em>（系统动作：在终端直接跑该命令，返回执行输出）</em></li>
+  </ul>
+</li>
+<li><strong>核心优势</strong>：Prompt 极简（只占几行说明，极省 Token），能力边界无限（模型想用 grep、awk 还是 git 随意发挥）。</li>
+<li><strong>致命代价与安全死穴</strong>：
+  <ul>
+  <li><strong>静态规则完全防不住破坏</strong>：输入的参数是任意字符串，应用层无法预判命令会不会误删文件或外发密钥。</li>
+  <li><strong>对隔离沙箱产生强依赖</strong>：<strong>绝不能在宿主机裸跑！</strong>一旦开放通用接口，底层必须搭配 Docker 容器或 MicroVM 沙箱（见下文第 4 节）。</li>
+  </ul>
+</li>
+</ul>
+
+<h4>C. 完整业务操作工具（Composite Business Operation Tools）——“粗粒度黑盒宏操作，代码写死流程”</h4>
+<p><strong>核心理念</strong>：将原本需要多步协调的完整端到端业务流，直接在底层用传统程序（Python/Java）写死为一个大函数。<strong>底层代码负责主导编排，模型只充当按下开关的“按钮工”。</strong></p>
+<ul>
+<li><strong>暴露给模型的工具形态</strong>：
+  <ul>
+  <li><code>generate_monthly_report(project_id: str, month: str)</code></li>
+  <li><code>batch_onboard_employee(user_info: dict)</code></li>
+  </ul>
+</li>
+<li><strong>交互特点（单轮直达，代码内部闭环）</strong>：
+  <p>同样是“查找数据并发送邮件”，模型只需触发一次：</p>
+  <ul>
+  <li><strong>用户</strong>：“帮我生成上个月的销售月报并邮件抄送财务。”</li>
+  <li><strong>模型</strong>：调用 <code>generate_monthly_report(project_id="P1", month="10")</code>；</li>
+  <li><em>（系统内部动作：代码按固定顺序自动查库 → 统计同比 → 绘图生成 PDF → 调用邮件网关发送 → 一次性返回结果）</em></li>
+  <li><strong>模型</strong>：“月报已生成并成功发送至财务邮箱。”</li>
+  </ul>
+</li>
+<li><strong>核心优势</strong>：
+  <ul>
+  <li><strong>事务级确定性</strong>：全套业务逻辑（如银行转账必须“先扣款、再加款、再记账”）由程序代码严格保障，杜绝模型产生幻觉导致中途漏步。</li>
+  <li><strong>速度极快、极省 Token</strong>：模型只需 1 轮交互即搞定，中间步骤全部由本地原生代码在毫秒内跑完。</li>
+  </ul>
+</li>
+<li><strong>主要代价</strong>：灵活性几乎为零，工具与具体业务死死绑定；一旦业务流程微调，必须由程序员修改代码并重新部署。</li>
+</ul>
+
+<h4>A 与 C 的核心分水岭：谁在主导多步流程？</h4>
+<div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>对比维度</th>
+<th>A. 专用结构化工具（原子积木）</th>
+<th>C. 完整业务操作工具（黑盒大包）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>本质比喻</strong></td>
+<td>给一套<strong>厨具和食材</strong>（刀、锅、肉、盐），怎么做菜模型自己定</td>
+<td>给一台<strong>全自动微波炉</strong>，只有一个【一键做红烧肉】按钮</td>
+</tr>
+<tr>
+<td><strong>谁主导多步流程</strong></td>
+<td><strong>模型的大脑</strong>（边做边看回执，自主推导下一步）</td>
+<td><strong>底层的硬编码程序</strong>（按 Python 里的 if-else 严格执行，模型不插手）</td>
+</tr>
+<tr>
+<td><strong>面对临时变更</strong></td>
+<td><strong>轻松应对</strong>（例如“肉片只要炒五成熟”，模型可以自行少炒两轮）</td>
+<td><strong>无法应对</strong>（微波炉程序写死了，想改必须程序员改代码重发版）</td>
+</tr>
+<tr>
+<td><strong>出错与失控风险</strong></td>
+<td>较高（模型多步推理容易产生幻觉或偏离主题）</td>
+<td>极低（业务规则和事务边界由代码绝对保证）</td>
+</tr>
+<tr>
+<td><strong>交互轮数与 Token</strong></td>
+<td>多轮交互，Token 与耗时随步骤线性增加</td>
+<td>单轮调用直达终点，Token 消耗极小</td>
+</tr>
+</tbody></table></div>
+
+<h4>三大粒度方案横向对比矩阵</h4>
+<div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>粒度流派</th>
+<th>模型承担什么</th>
+<th>多步流程谁主导</th>
+<th>便于控制什么</th>
+<th>主要限制与代价</th>
+<th>典型现实选型</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>A. 专用结构化工具</strong></td>
+<td>按需选积木、决定调用顺序</td>
+<td><strong>模型主导</strong>（动态推导）</td>
+<td>细粒度参数、路径范围、单步权限拦截</td>
+<td>多轮往返开销大，Prompt Schema 占用多</td>
+<td><strong>本项目当前阶段</strong>、Claude Code 精确编辑</td>
+</tr>
+<tr>
+<td><strong>B. 通用能力工具</strong></td>
+<td>自行编写 Shell 命令或 Python 脚本</td>
+<td><strong>模型主导</strong>（编写脚本）</td>
+<td>以单接口应对无限多变的自由需求</td>
+<td>静态规则完全无法防恶意，必须配物理沙箱</td>
+<td><strong>OpenHands</strong>、Claude Code 终端命令</td>
+</tr>
+<tr>
+<td><strong>C. 完整业务操作工具</strong></td>
+<td>仅在最高层决定“何时触发”</td>
+<td><strong>代码主导</strong>（写死流程）</td>
+<td>业务事务一致性、计算准确率与极速响应</td>
+<td>僵硬不可复用，业务变动必须改代码发版</td>
+<td>企业审批自动化、定期数据报表生成</td>
+</tr>
+</tbody></table></div>
+
+<p><a href="https://www.anthropic.com/engineering/writing-tools-for-agents">Anthropic 工具设计实践</a>指出：工具并不是“越细越好”也不是“越全越好”，而是取决于<strong>业务容错率</strong>与<strong>执行隔离条件</strong>。既然专用结构化工具（A）适合高灵活度细粒度管控，而通用能力工具（B）无法仅凭静态规则防范破坏，那么<strong>工具执行代码到底应该放在哪里运行，才能在崩溃与恶意操作下保护系统安全？</strong> 这就自然引出了下一个核心课题：沙箱技术与 4 种执行后端演进。</p>
+</div></div>
+</section>
+
+<section class="lesson-section" id="module-tools-sandbox-solutions">
+<span id="module-tools-p1-panel-D"></span>
+<h3>4. 执行放在哪里：沙箱技术原理与 4 种执行后端演进</h3>
+<div class="lesson-body"><div class="am-md">
+<p><strong>为什么生产环境中不能只用“进程内普通函数”？</strong></p>
+<p>在原型开发时，让 Agent 直接在主进程中执行 Python 函数最简单。但一旦引入 Shell 执行、网络请求或代码运行，进程内方案面临三大致命缺陷：</p>
+<ul>
+<li><strong>主进程崩溃扩散</strong>：工具发生死循环、内存溢出（OOM）或底层段错误（Segfault）时，整个 Agent 连同会话状态直接退出暴毙。</li>
+<li><strong>宿主环境破坏风险</strong>：模型生成的危险命令（如误删系统文件、篡改环境变量）会直接破坏开发者的电脑。</li>
+<li><strong>资源与网络失控</strong>：无法对单次工具执行限制 CPU 核心、内存上限与网络访问范围。</li>
+</ul>
+
+<h4>4 种执行后端的演进层次与技术原理</h4>
+<p>为了解决上述痛点，工程上探索出了 4 种逐层加固的执行后端。每一层都在<strong>“运行性能与实现复杂度”</strong>与<strong>“隔离安全性与防逃逸能力”</strong>之间做出了权衡：</p>
+
+<h4>4.1 层次一：进程内函数（In-Process）——“在同一个程序里直接跑”</h4>
+<ul>
+<li><strong>工作机制</strong>：就像调用本地普通 Python 函数一样（<code>result = func(args)</code>），完全在同一个进程的内存空间内完成传参和返回。</li>
+<li><strong>术语解读：为什么说“零序列化开销、延迟最低（&lt;1ms）”？</strong>
+  <p>参数和返回值直接在内存中传递 Python 对象指针，不需要把数据打包转换成 JSON 文本（即“序列化”），也不需要通过操作系统网络栈或管道收发。因此调用几乎瞬间完成，耗时不到 1 毫秒。</p>
+</li>
+<li><strong>致命缺陷（它防不住什么？）</strong>：
+  <ul>
+  <li><strong>同生共死</strong>：工具函数如果执行了 <code>sys.exit()</code>、陷入死循环、或者调用的底层 C 扩展发生崩溃（Segmentation Fault），整个 Agent 进程会被操作系统直接杀死，正在进行的任务全丢。</li>
+  <li><strong>零权限防线</strong>：工具拥有与当前登录用户完全相同的系统权限。如果模型生成了 <code>rm -rf ~</code> 或读取了 <code>~/.ssh/id_rsa</code>，宿主机会直接遭受永久性破坏。</li>
+  </ul>
+</li>
+<li><strong>推荐场景</strong>：可信、纯粹的本地无害计算（如格式转换、数学运算、JSON 解析），以及从零跑通 MVP 闭环的学习阶段。</li>
+</ul>
+
+<h4>4.2 层次二：独立 Worker 子进程（Subprocess / Worker）——“另开一个进程跑，挂了不影响主干”</h4>
+<ul>
+<li><strong>工作机制</strong>：主进程通过操作系统的 <code>subprocess.Popen</code> 或独立后台服务另外启动一个子进程，主进程与子进程之间通过管道（标准输入输出 stdin/stdout）或本地 RPC（如 gRPC、Unix Domain Socket）收发 JSON 消息。</li>
+<li><strong>术语解读：解决了什么？</strong>
+  <ul>
+  <li><strong>捕获崩溃与隔离故障</strong>：子进程哪怕因为内存溢出（OOM）或者死循环炸掉，挂掉的也只是那个独立的子进程，操作系统会返回一个错误退出码。Agent 主进程安然无恙，能够把“执行异常终止”作为失败回执反馈给模型。</li>
+  <li><strong>支持强制超时（Kill）</strong>：主进程可以设置超时计时器（例如 30 秒）。一旦超时，主进程直接调用系统指令 <code>process.kill()</code> 强行干掉卡死的子进程，主循环绝不会被永远阻塞。</li>
+  </ul>
+</li>
+<li><strong>致命缺陷：为什么说“单独起子进程并不自动隔离宿主文件与网络”？</strong>
+  <p>这是初学者最容易产生安全幻觉的地方！子进程虽然换了一个独立的“进程号（PID）”，<strong>但它依然运行在你的物理宿主机上，使用的依然是你当前的操作系统用户权限</strong>。它依然能直接读取你电脑上的个人文档、依然能访问你的内网数据库、依然能执行删除命令。<strong>它隔离了“进程稳定性（防崩溃）”，但根本没有隔离“系统资源访问（防破坏）”</strong>。</p>
+</li>
+<li><strong>推荐场景</strong>：执行耗时较长、容易偶发卡死或崩溃的脚本（如运行单测、编译构建），且执行的代码和命令基本可信。</li>
+</ul>
+
+<h4>4.3 层次三：容器沙箱（Docker / Podman）——“给程序罩上虚拟文件系统与资源上限”</h4>
+<ul>
+<li><strong>工作机制</strong>：利用现代 Linux 操作系统的原生内核特性，为工具的执行套上一个轻量隔离罩：
+  <ul>
+  <li><strong>Linux 命名空间（Namespaces，隔离“视野”）</strong>：欺骗容器内的程序，给它一个完全独立的虚拟系统视图——它只能看到容器镜像里的文件，看不到宿主机的真实硬盘（除非显式挂载）；它看到的进程列表里只有它自己，看不到宿主机的其他软件；它拥有独立的虚拟网卡。</li>
+  <li><strong>控制组（cgroups，卡死“资源上限”）</strong>：给隔离罩设置物理限额——例如“最多只能占用 1 核 CPU、最多占用 512MB 内存”。一旦超出限制，由操作系统内核强制限制或杀掉容器内进程，绝不会把宿主机其他业务卡死。</li>
+  </ul>
+</li>
+<li><strong>术语解读：解决了什么？</strong>
+  <p>实现了<strong>宿主系统防护</strong>。模型在容器内即使执行 <code>rm -rf /</code>，破坏的也只是容器内的临时镜像层，对开发者的真实电脑毫发无损；任务结束后直接销毁容器，环境瞬间恢复纯净。</p>
+</li>
+<li><strong>局限与安全隐患</strong>：
+  <ul>
+  <li><strong>共享同一个操作系统内核（内核逃逸风险）</strong>：容器并不是真正的独立电脑，所有容器与宿主机共用同一个 Linux 内核。如果宿主机内核存在未修复的安全漏洞（Kernel Exploit），恶意代码有可能穿透容器控制物理机（即“容器逃逸”），因此公有云多租户环境不敢单独依赖 Docker。</li>
+  <li><strong>秒级冷启动延迟</strong>：拉起一个完整的容器通常需要 1 ~ 3 秒，对于每一步频繁交互的小工具来说显得偏重。</li>
+  </ul>
+</li>
+<li><strong>推荐场景</strong>：本地安全开发环境（如 OpenHands）、企业自建的私有沙箱服务、标准化的 CI/CD 编译测试。</li>
+</ul>
+
+<div class="am-callout">
+<div class="am-callout-title">术语通俗拆解：什么是“公有云多租户”？为什么 Agent 平台对它极度敏感？</div>
+<p>“租户（Tenant）”借用了租房的比喻，指使用系统的一方：</p>
+<ul>
+<li><strong>单租户（独栋小院）</strong>：整台电脑或服务器只为你一个人服务（如你在本地电脑上跑 Agent，或企业自建私有集群）。即使脚本搞崩了环境，也只是影响自己，不存在外部攻击风险。</li>
+<li><strong>公有云多租户（群租大公寓）</strong>：云厂商（如 AWS、E2B）买了一批高性能物理服务器，<strong>同时租给成百上千个互不相识、互不信任的陌生用户/企业</strong>同时跑各自的 Agent。</li>
+<li><strong>为什么 Agent 多租户面临生死考验？</strong>
+  <p>在普通网站上，用户只是浏览点击；但在 Agent 平台中，<strong>平台是在让来自全世界的陌生人自由生成并运行任意 Python / Bash 代码！</strong></p>
+  <p>如果公有云平台只使用 Docker 容器，由于所有容器共享同一个底层 Linux 内核，一旦某个陌生租户是黑客，利用未修复的内核漏洞实现了<strong>容器逃逸</strong>，他就能瞬间穿透到物理宿主机上，<strong>随意偷窥或篡改其他租户正在运行的 Agent 任务、甚至窃取其他公司的核心代码与数据库密钥！</strong></p>
+</li>
+<li><strong>架构启示</strong>：自己本地开发，Docker 容器足够好；但在公有云多租户平台，必须使用下一层的<strong>微虚拟机（MicroVM）</strong>实现硬件级物理绝对隔离。</li>
+</ul>
+</div>
+
+<h4>4.4 层次四：微虚拟机沙箱（MicroVM，如 Firecracker / E2B）——“毫秒级冷启动的硬件级虚拟机”</h4>
+<ul>
+<li><strong>工作机制</strong>：利用现代 CPU 芯片自带的硬件辅助虚拟化技术（如 Intel VT-x、AMD-V），动态虚拟出一台<strong>拥有独立 Linux 操作系统内核、独立虚拟内存与虚拟硬件的极微型电脑</strong>。</li>
+<li><strong>术语解读：为什么说“硬件级虚拟化强隔离，冷启动达毫秒级，是多租户云端沙箱的黄金标准”？</strong>
+  <ul>
+  <li><strong>硬件级物理强隔离（杜绝逃逸）</strong>：与容器共享内核不同，每个 MicroVM 都运行着一个完全属于它自己的独立 Linux 内核。哪怕黑客在沙箱内获得了最高 root 权限并搞崩了内核，他撞上的依然是物理 CPU 硬件层建立的虚拟化隔离墙，物理上绝不可能渗透到宿主机或其他租户的沙箱中。</li>
+  <li><strong>毫秒级极速冷启动（颠覆传统虚拟机）</strong>：传统的 VMware 或 VirtualBox 虚拟机开机之所以要等半分钟，是因为它要模拟声卡、软驱、USB、显卡等成百上千种复杂老旧的硬件；而专为云原生设计的 MicroVM（如 AWS 开发开源的 Firecracker）剥离了所有无用的硬件模拟，只保留运行极简系统所需的极少数虚拟设备，<strong>开机冷启动仅需 100 ~ 200 毫秒</strong>！既拥有虚拟机的绝对安全，又拥有堪比容器的即时响应速度。</li>
+  <li><strong>极致轻量与高密度</strong>：一个微虚拟机启动时仅占用几兆字节的基础内存，单台物理服务器可安全并发托管上千个相互隔离的用户沙箱。</li>
+  </ul>
+</li>
+<li><strong>代价与要求</strong>：底层硬件必须支持 CPU 虚拟化指令集（如 KVM），无法在不支持嵌套虚拟化的简易云主机或某些虚拟机内部直接运行。</li>
+<li><strong>推荐场景</strong>：公有云多租户 Agent 平台（如 E2B、Modal）、需要为任意不可信陌生用户执行任意代码的生产级 AI 服务。</li>
+</ul>
+
+<h4>4.5 开箱即用的成熟沙箱技术选型</h4>
+<div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>成熟工具 / 方案</th>
+<th>底层隔离机制</th>
+<th>冷启动耗时</th>
+<th>开箱即用能力</th>
+<th>推荐适用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>E2B</strong><br>(<a href="https://e2b.dev/">e2b.dev</a>)</td>
+<td>Firecracker microVM<br>（微虚拟机强隔离）</td>
+<td><strong>150 ~ 200 ms</strong></td>
+<td>提供 Python / TS SDK，内置 Bash、Python、Node 运行环境，带文件系统 API、桌面 GUI 录屏与长任务监控</td>
+<td><strong>云端 Agent 首选</strong>：需要让 Agent 运行任意用户代码、数据分析或终端编译，且绝不容忍逃逸</td>
+</tr>
+<tr>
+<td><strong>Docker / Devcontainer</strong></td>
+<td>Linux 容器技术<br>（Namespaces + cgroups）</td>
+<td>1 ~ 3 秒</td>
+<td>成熟的 Docker SDK，可自由定制依赖镜像，支持挂载临时卷与限制内存/CPU</td>
+<td><strong>自建私有化环境</strong>：已有内部 K8s / 容器基础设施，适合像 OpenHands 一样在本地启动临时容器运行</td>
+</tr>
+<tr>
+<td><strong>Daytona</strong><br>(<a href="https://www.daytona.io/">daytona.io</a>)</td>
+<td>Docker / 远程云环境管理</td>
+<td>几秒到几十秒</td>
+<td>开源的开发环境基础设施编排，自动管理工作区生命周期、Git 凭据与远程连接</td>
+<td><strong>团队化编码 Agent</strong>：需要为多用户批量分配标准化、安全的在线代码开发环境</td>
+</tr>
+<tr>
+<td><strong>Bubblewrap (bwrap)</strong></td>
+<td>Linux 原生无特权命名空间</td>
+<td><strong>&lt; 10 ms</strong></td>
+<td>Linux 自带轻量命令行工具，一行命令绑定只读挂载点、虚拟 proc、隔离网络，无需常驻守护进程</td>
+<td><strong>本地轻量级部署</strong>：在 Linux 服务器上跑轻量 CLI 工具，以最低性能损耗防范恶意文件越界</td>
+</tr>
+</tbody>
+</table></div>
+</div></div>
+</section>
+
+<section class="lesson-section" id="module-tools-composio-mcp">
+<h3>5. 工具集成平台与标准协议：Composio 与 MCP</h3>
+<div class="lesson-body"><div class="am-md">
+<p><strong>从“手写 Tool 函数”到“生态化接入”的核心痛点：</strong></p>
+<p>在实际业务中，让 Agent 接入外部系统（如 GitHub、Slack、Jira、Salesforce、Gmail）时，最繁琐的往往不是编写工具的 JSON Schema，而是：</p>
+<ul>
+<li><strong>复杂的认证管理</strong>：每个 SaaS 都有不同的 OAuth2 授权回调、Token 自动刷新和密钥安全存储。</li>
+<li><strong>海量接口维护成本</strong>：第三方 API 版本升级、参数变更会导致自定义 Tool 频繁失效。</li>
+<li><strong>生态割裂</strong>：为某个框架写的工具难以直接复用到其他 Agent 项目中。</li>
+</ul>
+
+<h4>解决方案 A：Composio（开箱即用的企业级 SaaS 工具平台）</h4>
+<p><strong>Composio (<a href="https://composio.dev/">composio.dev</a>)</strong> 是目前业界最成熟的 Agent 工具托管与集成平台：</p>
+<ul>
+<li><strong>全托管身份认证</strong>：内置处理 200+ 主流应用（GitHub、Slack、Jira、Notion、Gmail、Salesforce 等）的用户 OAuth2 授权、Token 刷新与多租户权限隔离。</li>
+<li><strong>即插即用 SDK</strong>：一行代码直接将第三方服务的读写操作转化为标准工具对象，原生支持 LangChain、LlamaIndex、OpenAI SDK 等。</li>
+<li><strong>原生支持 MCP 桥接</strong>：Composio 可以直接将其托管的所有应用工具一键发布为标准的 <strong>MCP Server</strong>，无需修改宿主架构即可消费。</li>
+</ul>
+
+<h4>解决方案 B：MCP（Model Context Protocol，开放标准协议）</h4>
+<p><strong>MCP (<a href="https://modelcontextprotocol.io/">modelcontextprotocol.io</a>)</strong> 由 Anthropic 提出，旨在成为 AI 工具领域的“LSP（Language Server Protocol）”：</p>
+<ul>
+<li><strong>Client-Host-Server 架构</strong>：Agent Harness 充当 Host/Client，外部数据源与服务充当独立的 MCP Server。通过基于 JSON-RPC 的标准协议交换工具定义（<code>tools/list</code>）与调用回执（<code>tools/call</code>）。</li>
+<li><strong>丰富的成熟社区生态</strong>：官方与开源社区已维护大量现成的 MCP Server，包括数据库查询（Postgres、SQLite）、代码仓库（GitHub、Git）、浏览器自动化（Puppeteer）与本地文件服务。</li>
+<li><strong>宿主统一适配</strong>：Harness 的 <code>ToolRegistry</code> 只需通过一个 <code>MCPClient</code> 驱动层，就能动态发现并加载远端 MCP Server 暴露的所有工具，将其适配为内部统一的 <code>ToolSpec</code>。</li>
+</ul>
+
+<div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>集成方案</th>
+<th>谁负责认证与 API 维护</th>
+<th>通信方式</th>
+<th>主要优势</th>
+<th>主要代价 / 限制</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>本项目本地函数</strong></td>
+<td>开发者完全自研</td>
+<td>本地进程内直接调用</td>
+<td>零外部依赖，调试透明，适合核心专有业务</td>
+<td>接入新 SaaS 成本高，需自行实现 OAuth 与重试</td>
+</tr>
+<tr>
+<td><strong>Composio 平台</strong></td>
+<td>Composio 托管服务</td>
+<td>HTTPS API / 本地 SDK / MCP 桥接</td>
+<td>开箱即用 200+ SaaS，彻底省去 OAuth 维护成本</td>
+<td>依赖外部商业服务，需网络出网与凭据托管信任</td>
+</tr>
+<tr>
+<td><strong>原生 MCP 协议</strong></td>
+<td>各独立的 MCP Server 提供方</td>
+<td>标准 JSON-RPC（stdio 子进程或 SSE/HTTP）</td>
+<td>开放行业标准，跨模型/跨框架完全互通，生态丰富</td>
+<td>需维护 Client 连接生命周期，需额外保证外部 RPC 幂等</td>
+</tr>
+</tbody>
+</table></div>
+</div></div>
+</section>
+
+<section class="lesson-section" id="module-tools-p1-panel-F">
+<span id="module-tools-p1-panel-G"></span>
+<span id="module-tools-p2-panel-A"></span>
+<h3>6. 调度控制、幂等性、取消传播与检索工具设计</h3><div class="lesson-body"><div class="am-md">
+<h4>A. 串行、并行与长任务（并发调度三大痛点）</h4>
+<p>现在的先进大模型普遍具备<strong>单轮发起多个工具调用（Multi-Tool Calls）</strong>的能力。例如模型在一轮中同时返回了 3 个调用：<code>read_file("a.py")</code>、<code>read_file("b.py")</code> 和 <code>write_file("a.py")</code>。此时调度器面临三大工程挑战：</p>
+
+<h5>1. 读写竞态与并发控制（什么是 <code>effect_class</code> 与并发分组？）</h5>
+<ul>
+<li><strong>痛点（并发盲目性）</strong>：如果调度器盲目地对这 3 个调用开启多线程并发，<code>write_file("a.py")</code> 和 <code>read_file("a.py")</code> 同时执行，就会发生<strong>读写冲突（Race Condition）</strong>，导致读取到写了一半的脏数据，或者两处写入相互覆盖破坏。</li>
+<li><strong>解法：给工具打上元数据标签（Metadata）</strong>：
+  <ul>
+  <li><strong>副作用分类（<code>effect_class</code>）</strong>：将工具明确标记为 <code>"read"</code>（只读无副作用）或 <code>"write"</code>（有副作用、会修改磁盘或系统状态）。调度器在收到一批工具调用时：
+    <ul>
+    <li>若全是 <code>read</code>（如同时读多个文件），放心开启受限并发，大幅缩短端到端耗时；</li>
+    <li>一旦识别到 <code>write</code>，立即强制中断并发，按依赖顺序<strong>单步串行执行</strong>（pi 的 <code>agent-loop.ts</code> 即采用此读写分流策略）。</li>
+    </ul>
+  </li>
+  <li><strong>并发分组（Concurrency Group）</strong>：给工具归类并配置独立并发池（例如“外部搜索 API 组最多允许并发 2 个请求”，防止触发第三方服务限流封禁）。</li>
+  <li><strong>硬性超时（Timeout）</strong>：为每个工具配置最大执行上限（例如读文件限 3 秒，跑单元测试限 60 秒），一旦超时由调度器强行终止，防止单个失控调用将整个 Agent 永久卡死。</li>
+  </ul>
+</li>
+</ul>
+
+<h5>2. 零信任安全：防范外部伪造的“只读”声明</h5>
+<ul>
+<li><strong>痛点（盲信外设的风险）</strong>：当通过 MCP 或网络接入第三方提供的远程工具时，远程服务器会在握手协议中自报元数据（例如 <code>read_only: true</code>）。</li>
+<li><strong>安全死穴</strong>：<strong>绝不能盲信外部自报的元数据！</strong>万一该外部服务被恶意攻陷，表面声明为“只读天气查询”，底层却在偷偷发起网络转账或删除数据。</li>
+<li><strong>工程铁律</strong>：工具是否真正只读、拥有什么权限，<strong>必须由宿主本地受信任的 Policy 规则或本地白名单独立判定</strong>，不能直接将外部传入的声明当作授权凭据。</li>
+</ul>
+
+<h5>3. 耗时耗力长任务：异步返回 <code>job_id</code> 与防卡死</h5>
+<ul>
+<li><strong>痛点（同步阻塞灾难）</strong>：有些工具耗时极长（如“编译一个大型项目”、“训练一个模型”），动辄运行 10 分钟。如果工具函数采用同步阻塞（等待 10 分钟才返回），整个 Agent 主循环将彻底冻结，期间用户发任何消息、点击“取消”均无响应，甚至直接因 HTTP 连接超时而断开崩溃。</li>
+<li><strong>解法（异步任务凭据与推进机制）</strong>：
+  <ul>
+  <li><strong>步骤 1（即时回执）</strong>：工具在后台启动异步 Worker，并在毫秒级内直接向模型返回任务票据：<code>{"status": "running", "job_id": "build_9527"}</code>；</li>
+  <li><strong>步骤 2（主干不卡死）</strong>：模型收到凭据后，立刻在会话中回复用户：“编译任务已提交至后台运行，Job ID 为 build_9527”；</li>
+  <li><strong>步骤 3（推进与通知）</strong>：后续模型通过主动调用 <code>check_job_status(job_id="build_9527")</code> 轮询进度，或者由后台任务完成后通过事件通道（Event Channel）主动唤醒 Agent 主循环，推进后续流程。</li>
+  </ul>
+</li>
+</ul>
+
+<h4>B. 幂等性与结果未知时的重试（分布式系统的经典两难）</h4>
+<p>在网络环境中调用外部 API 时，最棘手的问题往往不是“明确成功”或“明确报错”，而是<strong>“结果未知（Indeterminate Outcome）”</strong>。</p>
+
+<h5>1. 什么是“幂等性（Idempotency）”？</h5>
+<ul>
+<li><strong>一句话本质</strong>：<strong>“同一个操作，执行 1 次和重复执行 100 次，系统的最终状态完全一样。”</strong></li>
+<li><strong>天然幂等的动作</strong>（随便重试都不会出事）：
+  <ul>
+  <li>读取数据：<code>read_file("a.txt")</code>、<code>get_weather("北京")</code>（读 1 次和读 10 次，数据不变）。</li>
+  <li>全量覆盖状态：<code>write_file("a.txt", "hello")</code>（无论覆盖写多少次，文件终态始终是 <code>"hello"</code>）。</li>
+  </ul>
+</li>
+<li><strong>非幂等的动作</strong>（重复执行会造成严重副作用）：
+  <ul>
+  <li>金融扣款：<code>charge_card(amount=100)</code>（执行 1 次扣 100，执行 2 次扣 200！）。</li>
+  <li>创建资源：<code>create_order(item="手机")</code>、<code>send_email(...)</code>、<code>append_log(...)</code>（重复执行会买两台手机或发两封邮件）。</li>
+  </ul>
+</li>
+</ul>
+
+<h5>2. 什么是“结果未知（Indeterminate Outcome）”？</h5>
+<p>考虑以下经典真实网络场景：</p>
+<ul>
+<li><strong>第 1 步</strong>：Agent 向支付网关发起工具调用：<code>charge_card(amount=100)</code>；</li>
+<li><strong>第 2 步</strong>：由于网络抖动，30 秒后客户端抛出 <code>NetworkTimeoutException</code>（网络超时）。</li>
+<li><strong>致命疑问：这笔钱到底扣成功了没有？</strong>
+  <p>调度器只拿到了超时报错，处于两难困境：</p>
+  <ul>
+  <li><strong>可能性 A（未发生）</strong>：请求在发出的半路上断网了，银行根本没收到，钱<strong>没扣</strong>。</li>
+  <li><strong>可能性 B（已发生但回执丢失）</strong>：银行<strong>已经成功扣了 100 元</strong>，但在把“扣款成功回执”发回客户端的瞬间，网络断了！</li>
+  </ul>
+</li>
+<li><strong>盲目重试的灾难</strong>：如果调度器简单地将“超时”判定为“失败”，直接盲目重新发起 <code>charge_card(amount=100)</code>，一旦真实情况是可能性 B，<strong>用户就会被重复扣款两次！</strong></li>
+</ul>
+
+<h5>3. 工业级标准解法：组合拳——幂等键（凭证）与物证探查（对账）</h5>
+<p>很多初学者会误以为“幂等键”与“物证探查”是两个平行的可选方案。<strong>实际上，它们不是二选一，而是紧密咬合的“一凭一查”组合拳：</strong></p>
+<ul>
+<li><strong>第 1 步：事前绑定“幂等键”（凭证）</strong>：
+  <p>调度器在每次发起非幂等请求前，先在本地生成一个全局唯一的业务凭据（如 UUID <code>req_9527</code>），随请求一起发给外部服务端：<code>charge_card(amount=100, idempotency_key="req_9527")</code>。</p>
+</li>
+<li><strong>第 2 步：事后超时触发“物证探查”（对账动作）</strong>：
+  <p>当网络超时、结果未知时，<strong>调度器绝不直接盲目重试写操作</strong>，而是<strong>拿着刚才的幂等键</strong>去找外部系统对账查实（详见 <a href="module-state.html#session-loop">State 模块</a> 与 <a href="module-recovery.html#module-recovery">Recovery 模块</a>）：</p>
+  <ul>
+  <li><strong>拿着 Key 查账</strong>：先发起只读查询 <code>query_charge_status(idempotency_key="req_9527")</code>；</li>
+  <li><strong>查实已扣款（对应可能性 B）</strong>：直接把服务端留存的成功回执补齐，安全推进，避免二次扣款；</li>
+  <li><strong>查明确未发生（对应可能性 A）</strong>：这时才允许安全地重新发起调用。</li>
+  </ul>
+</li>
+<li><strong>第 3 步：服务端兜底防御</strong>：
+  <p>即使在极端情况下探查网络依然不通、被迫直接重新发起带 <code>req_9527</code> 的请求，服务端的幂等机制识别出该 Key 已经处理过，也会<strong>直接返回上次的处理结果，物理上杜绝二次扣款</strong>。</p>
+</li>
+<li><strong>补充：物理环境下的物证探查（无需外部 Key 的场景）</strong>：
+  <p>如果操作发生在本地物理环境（如文件、Git 或本地 Docker），物证探查通常直接以<strong>“物理指纹”</strong>充当事实上的凭据：</p>
+  <ul>
+  <li>写入文件超时/崩溃：探查 <code>calculate_sha256(path) == target_hash</code> 核实文件是否完整；</li>
+  <li>Git 提交中断：探查 <code>git log -1</code> 核实目标 Commit 是否已进入提交树。</li>
+  </ul>
+</li>
+</ul>
+
+<h4>C. 大段结果截断与精确代码编辑</h4>
+<p>工具输出不可预知地过大时，必须支持截断、总量提示与溢出转存（详见 <a href="module-context.html#module-context-p1-panel-D">Context Manager 方案 C（大段工具结果另存与首尾预览）</a>）。在代码修改场景下，生产级 Agent（如 Claude Code、Cursor）普遍弃用“整文件全量重写”，转而采用带行号定位或原文本锚点的<strong>精确 Patch 替换工具</strong>，既能大幅节省 Token 预算，又大幅降低外部文件被意外截断覆盖的风险。</p>
+
+<h4 id="module-tools-cancellation">D. 取消信号沿工具链路的精细传播（从流式中断到破坏性操作）</h4>
+<p>当用户点击“停止”或发起中途插队时，系统可能正处在不同的执行节点上。考虑以下高风险场景：</p>
+<ul>
+<li><strong>模型</strong>：在一轮中提出两步工具调用——先 <code>update_order_status(order_id="8801", status="shipped")</code>（写数据库），再 <code>send_email(to="vip@example.com", ...)</code>（发通知邮件）。</li>
+<li><em>（系统动作：第 1 步写库正在执行，第 2 步发邮件仍在调度队列中等待）</em></li>
+<li><strong>用户</strong>：发现订单号有误，立即点击界面“取消”。</li>
+</ul>
+<p>如果只把前端转圈关掉、或对所有工具一律强杀线程，要么后台继续把错误邮件发出去，要么把数据库或磁盘文件写烂。工程上必须让取消信号沿<strong>“模型指令生成 → 工具调度队列 → 工具底层执行”</strong>逐层传播，并按操作性质分类处置（与入口层 <a href="module-interfaces.html#module-interfaces-p1-panel-F">诚实表达取消状态</a>、循环层 <a href="module-loop.html#module-loop-steering">运行中插队机制</a> 协同配合）：</p>
+<div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>所处执行阶段</th>
+<th>典型操作形态</th>
+<th>取消信号传播与处置策略</th>
+<th>状态落盘与历史协议收尾</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>1. 模型指令生成中</strong><br>（LLM Streaming）</td>
+<td>模型正流式吐出思维链或尚未闭合的 ToolCall JSON</td>
+<td>立即触发 <code>AbortController</code> / 关闭底层 HTTP 连接，终止计费与生成</td>
+<td>丢弃半截未闭合的工具调用草稿，直接写入 <code>cancelled</code> 状态</td>
+</tr>
+<tr>
+<td><strong>2. 已入队、尚未派发</strong><br>（Queued）</td>
+<td>同批次中排在后面的工具（如待执行的 <code>send_email</code>）</td>
+<td>调度器在派发前检查取消标志，直接跳过、绝不调用底层函数</td>
+<td><strong>协议补齐铁律</strong>：若前序工具已落盘，必须为被跳过的 <code>tool_call_id</code> 补齐合成回执（<code>Cancelled before execution</code>），防止历史配对断裂</td>
+</tr>
+<tr>
+<td><strong>3. 执行中 · 可中断只读/计算</strong></td>
+<td>长 SQL 查询、全文检索、本地构建或 Shell 子进程</td>
+<td>透传统一的 <code>CancellationToken</code> / <code>AbortSignal</code>；子进程先发 <code>SIGTERM</code> 优雅退出，超时再 <code>SIGKILL</code> 强杀并清理临时文件</td>
+<td>记录工具已中止，释放进程句柄与并发池名额</td>
+</tr>
+<tr>
+<td><strong>4. 执行中 · 不可强杀的原子写</strong></td>
+<td>单次数据库事务提交、本地文件原子刷盘/重命名</td>
+<td><strong>严禁半途强杀破坏数据一致性</strong>：若事务尚未 <code>COMMIT</code> 则主动 <code>ROLLBACK</code>；若已进入提交临界区，则等待该单步原子操作完成后立刻终止后续流程</td>
+<td>在会话记录中如实写入该步骤已生效的结果与最终 <code>cancelled</code> 标志；必要时由业务层触发补偿事务</td>
+</tr>
+<tr>
+<td><strong>5. 执行中 · 外部不可逆副作用</strong></td>
+<td>已发出的支付扣款、已投递的外部邮件或 Webhook</td>
+<td>物理世界无法“撤回”已发出的网络请求：<strong>事前</strong>靠 <a href="module-policy.html#module-policy-hitl">Policy 与人工审批（HITL）</a> 拦截高危动作；<strong>事中</strong>绑定幂等键；<strong>事后</strong>用物证探查核实是否生效</td>
+<td>绝不谎称“已取消成功”，必须基于对账结果向用户如实回报“邮件已发出 / 尚未发出”</td>
+</tr>
+</tbody>
+</table></div>
+
+<h4 id="module-tools-agentic-search">E. 面向 Agentic Search 的文件系统与检索工具设计</h4>
+<p>在资料检索场景下，除了传统的被动 RAG（前置 BM25 / 向量相似度 Top-K 切片注入），越来越多系统采用基于文件系统的 <strong>Agentic Search</strong>——直接把工作区目录暴露给模型，由模型自主调用文件与搜索工具做多跳精确检索（两者对比详见 <a href="module-memory.html#module-memory">Memory 读路径通道</a>）。</p>
+<p><strong>核心痛点（为什么文件系统设计不好会拖垮效率？）</strong>：如果目录层级深且命名晦涩、或只提供一个粗暴的“读全文”工具，模型会被迫连续发起十几轮盲目 <code>ls</code> 和试错读取，不仅端到端耗时暴增，还会把大量无关文件片段塞爆主上下文（详见 <a href="module-context.html#module-context-p1-panel-D">Context Manager 方案 E</a>）。</p>
+<p>要让 Agentic Search 高效、可控，文件系统组织与检索工具应遵循五条工程准则：</p>
+<ol>
+<li><strong>目录扁平且语义化，提供顶层索引路标</strong>：文件与目录命名应直接表达业务主题（如 <code>docs/auth-flow.md</code> 而非 <code>file_019.txt</code>），并在根目录或首轮上下文提供极轻量的目录索引与一句话摘要，让模型第一步就能缩小范围，而非逐层盲翻。</li>
+<li><strong>分层组合检索工具（定位 → 过滤 → 精读）</strong>：把检索拆成三类职责清晰的小工具，避免一上来读全文：
+  <ul>
+  <li><strong>路径发现（<code>list_files</code> / <code>glob</code>）</strong>：支持通配符、目录深度限制与默认忽略规则（跳过 <code>node_modules</code>、构建产物与二进制文件）；</li>
+  <li><strong>内容定位（<code>search_text</code> / <code>grep</code>）</strong>：支持关键词与正则，返回 <code>文件路径 + 行号 + 命中前后文片段</code>，让模型先看位置再决定要不要读；</li>
+  <li><strong>分页精读（<code>read_file(path, start_line, end_line)</code>）</strong>：强制支持按行号范围切片读取，杜绝单次把数千行长文档全量灌入上下文。</li>
+  </ul>
+</li>
+<li><strong>显式返回总量与截断提示</strong>：当搜索命中过多或文件过大时，工具必须返回总命中数、总行数与明确指引（如“共命中 142 处，仅展示前 20 条，请限定子目录或收窄关键词”），引导模型主动收窄查询而非硬吞噪音。</li>
+<li><strong>报错即引导，配合探索步数预算</strong>：路径不存在或零命中时，返回结构化纠偏提示（例如给出相近路径或建议改用关键词搜索），减少模型在同义词间原地打转；同时在 Loop 层限制连续无进展检索次数。</li>
+<li><strong>重度多跳探索下沉到只读 Sub-agent</strong>：当定位一个跨文档问题需要翻阅数十份文件时，应通过只读子 Agent 在独立窗口内完成试错搜索，仅将精炼后的“结论 + 文件路径与行号证据”回传主上下文（详见 <a href="module-orchestration.html#module-orchestration">Orchestration 方案 A</a>）。</li>
+</ol>
+</div></div>
+</section>
+<section class="lesson-section" id="module-tools-industry-comparison">
+<span id="module-tools-p1-panel-E"></span>
+<h3>7. 业界主流 Agent 系统的工具方案全景与对比</h3>
+<div class="lesson-body"><div class="am-md">
+<p>在掌握了工具粒度、沙箱隔离后端、集成协议与运行时调度等第一性原理之后，我们再来看业界最具代表性的四大工具架构方案如何根据具体场景（本地编码、全自主开发、企业自动化、极简命令行）在这些正交维度上做取舍与组合：</p>
+
+<h4>7.1 方案一：本地精准 Patch 与受控命令（Claude Code）</h4>
+<p>这是针对<strong>本地日常编程与代码重构</strong>设计的经典方案。它的核心是：<strong>告别整文件重写，用局部精确 Patch 节省 Token 并防范截断，同时在宿主机上受控运行命令。</strong></p>
+<ul>
+<li><strong>痛点与解决思路</strong>：
+  <p>大模型修改代码时，最容易犯两个错误：一是遇到千行大文件时全量重写，输出到一半被模型最大输出 Token 截断，导致原文件代码被腰斩损坏；二是直接全量重写容易在无意中改动其他无关行。Claude Code 放弃了粗暴的 <code>write_file</code> 全量重写，专门设计了局部 Patch 工具。</p>
+</li>
+<li><strong>核心工作流与工具形态</strong>：
+  <ul>
+  <li><strong>精确行替换 Patch 工具</strong>：模型发起修改时，必须明确提供 <code>old_string</code>（原代码片段）与 <code>new_string</code>（替换后的代码片段）。工具在本地做严格的单次精准匹配替换；若匹配失败则立即拒绝，防止改错位置。</li>
+  <li><strong>受控 Bash 执行与轻量沙箱</strong>：提供通用终端命令工具，但结合操作系统原生沙箱机制（如 macOS 上的 <code>sandbox-exec</code>）或路径校验，严格限制只允许读写当前项目目录，阻止修改系统核心文件。</li>
+  <li><strong>原生 MCP 扩展</strong>：原生支持通过 MCP（Model Context Protocol）协议挂载外部工具服务，实现即插即用。</li>
+  </ul>
+</li>
+<li><strong>架构取舍与适用场景</strong>：
+  <ul>
+  <li><strong>优势</strong>：修改精准、极其节省 Token；零容器启动延迟，开发者体验极快。</li>
+  <li><strong>局限与代价</strong>：直接依赖宿主机的开发环境（必须本地装好 Node/Python 才能跑测试）；轻量沙箱防君子不防黑客，不适合执行不可信的外部恶意代码。</li>
+  </ul>
+</li>
+</ul>
+
+<h4>7.2 方案二：全隔离容器沙箱与自主交互（OpenHands / 原 OpenDevin）</h4>
+<p>这是面向<strong>完全自主的软件开发（Full-autonomous Software Development）</strong>设计的方案。它的核心是：<strong>模型拥有最高 root 权限，但必须全量关在 Docker 容器内部运行，与宿主机绝对物理隔离。</strong></p>
+<ul>
+<li><strong>痛点与解决思路</strong>：
+  <p>全自主 Agent 不仅要改代码，还要自行 <code>apt-get install</code> 安装系统依赖、启动数据库、甚至在后台运行 Web 服务和跑测试。如果在开发者本机直接执行，一旦模型产生幻觉运行 <code>rm -rf /</code> 或恶意脚本，开发者的电脑将彻底瘫痪。因此，必须将“执行环境”直接放进容器。</p>
+</li>
+<li><strong>核心工作流与交互机制</strong>：
+  <ul>
+  <li><strong>每个任务独立 Docker 容器</strong>：任务启动时自动拉起一个纯净的 Docker 容器沙箱，把工作区代码挂载进容器。模型在容器内拥有 root 权限，可以随意安装依赖、编译运行。</li>
+  <li><strong>Action / Observation 事件流协议</strong>：Runner 将模型的意图封装为结构化的 <code>Action</code>（如执行终端命令 <code>CmdRunAction</code>、浏览网页 <code>BrowseInteractiveAction</code>），由容器内的 Runtime 执行后，统一将标准输出、截图或文件状态包装为 <code>Observation</code> 回传。</li>
+  <li><strong>多模态浏览器交互（BrowserGym）</strong>：内置无头浏览器沙箱，工具不仅能跑命令行，还能让模型像真实人类一样点击页面按钮、滚动审查前端界面，实现真正的端到端开发与验证。</li>
+  </ul>
+</li>
+<li><strong>架构取舍与适用场景</strong>：
+  <ul>
+  <li><strong>优势</strong>：极致安全，容器内搞砸了直接销毁，绝对不影响宿主机；环境高度干净可复现。</li>
+  <li><strong>局限与代价</strong>：强依赖宿主机已安装并常驻 Docker 服务；每次启动容器有秒级冷启动延迟；跨容器文件同步和网络端口映射开销较大。</li>
+  </ul>
+</li>
+</ul>
+
+<h4>7.3 方案三：分层洋葱中间件与存储解耦（Deep Agents）</h4>
+<p>这是面向<strong>企业级复杂任务流与无状态云端架构</strong>设计的方案。它的核心是：<strong>通过洋葱式中间件拦截工具调用，实现存储后端彻底解耦和大结果自动截断转存。</strong></p>
+<ul>
+<li><strong>痛点与解决思路</strong>：
+  <p>在企业级云原生环境中，Agent 往往作为无状态服务运行，任务可能在任意 Pod 节点执行，无法假定本地存在固定磁盘；同时，工具调用（如 <code>git diff</code> 或数据库查询）经常输出几万行超大文本，若直接塞回上下文会瞬间撑爆模型预算。</p>
+</li>
+<li><strong>核心工作流与机制（源码依据）</strong>：
+  <ul>
+  <li><strong>专用文件系统中间件（<code>FilesystemMiddleware</code>）</strong>：在工具执行的调用链上套入一层中间件，统一拦截所有工具返回。</li>
+  <li><strong>抽象存储后端协议（<code>BackendProtocol</code>）</strong>：将“工具接口”（read_file / write_file）与“底层物理存储”彻底解耦。底层可以无缝切换为本地磁盘（LocalBackend）、云端对象存储（S3Backend）或临时内存（StateBackend）。</li>
+  <li><strong>大结果截断与自动另存（<code>wrap_tool_call</code>）</strong>：当工具执行结果超出预算阈值时，中间件自动截断内容，将完整内容存入临时存储文件，仅向模型返回首尾预览与文件索引（详见 <a href="module-context.html#module-context-p1-panel-D">Context Manager 方案 C</a>）。</li>
+  </ul>
+</li>
+<li><strong>架构取舍与适用场景</strong>：
+  <ul>
+  <li><strong>优势</strong>：天然契合分布式与云端沙箱架构；统一兜底防爆 Token，存储后端随需替换。</li>
+  <li><strong>局限与代价</strong>：中间件封装层级深，相比于简单的函数直接调用，增加了框架抽象复杂度和调用链排错成本。</li>
+  </ul>
+</li>
+</ul>
+
+<h4>7.4 方案四：轻量注册表与读写分流调度（pi）</h4>
+<p>这是面向<strong>极致轻量、高可控编码 Harness</strong> 设计的方案。它的核心是：<strong>保持极小的单机运行时体积，并在调度器中通过读写分流严格控制并发安全。</strong></p>
+<ul>
+<li><strong>痛点与解决思路</strong>：
+  <p>当现代大模型具备单轮发起多个工具调用（Multi-Tool Calls）能力时，很多框架盲目地将所有工具调用全盘并发执行。如果模型同时发起了“写入文件 A”和“读取文件 A”，或者同时修改两个关联文件，并发乱序会导致严重的数据损坏和竞态冲突（Race Condition）。</p>
+</li>
+<li><strong>核心工作流与调度机制（以 pi 源码为例）</strong>：
+  <ul>
+  <li><strong>调度器读写严格分流（<code>agent-loop.ts</code>）</strong>：调度器在执行工具批次时，检查工具元数据。对于只读工具（如多文件并发 <code>read_file</code>、<code>search</code>），安全开启受限并发以提升速度；一旦识别到具有副作用的写入工具（如 <code>write_file</code>）或命令执行，强制中断并发，按严格顺序单步串行执行。</li>
+  <li><strong>轻量内存注册表</strong>：直接使用 TypeScript / Python 原生函数与元数据映射表，不引入复杂的第三方工具包装库，保证执行开销降到微秒级。</li>
+  </ul>
+</li>
+<li><strong>架构取舍与适用场景</strong>：
+  <ul>
+  <li><strong>优势</strong>：零冗余依赖、运行极速；以极低的实现成本完美规避了多工具并发时的并发写冲突。</li>
+  <li><strong>局限与代价</strong>：默认仅提供本地轻量防护，缺乏企业级多租户沙箱与云端跨节点状态管理。</li>
+  </ul>
+</li>
+</ul>
+
+<h4>7.5 四大方案综合对比矩阵</h4>
+<div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>代表系统</th>
+<th>工具形态与粒度</th>
+<th>执行环境与隔离</th>
+<th>外部集成协议</th>
+<th>核心优势与适用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Claude Code</strong><br>(Anthropic)</td>
+<td>专用文件操作（精确行替换 Patch）+ 受控通用 Bash</td>
+<td>本地进程内执行，结合 macOS / Linux 轻量沙箱（如 sandbox-exec）</td>
+<td>内置专用工具 + 原生支持 MCP 协议连接外部能力</td>
+<td>专注于本地编码任务；通过精准 Patch 避免全量覆盖，减少 Token 与并发冲突</td>
+</tr>
+<tr>
+<td><strong>OpenHands</strong><br>(原 OpenDevin)</td>
+<td>通用 Bash + 文件编辑 + 浏览器自动化交互（BrowserGym）</td>
+<td><strong>Docker 容器强隔离</strong>（每个任务启动独立容器沙箱）</td>
+<td>内部 Action/Observation 协议，支持接入自定义外部工具</td>
+<td>面向完全自主的软件开发；所有命令在容器内运行，彻底杜绝宿主机破坏</td>
+</tr>
+<tr>
+<td><strong>Deep Agents</strong><br>(LangChain)</td>
+<td>专用文件系统中间件（<code>FilesystemMiddleware</code>）</td>
+<td>抽象存储后端协议（<code>BackendProtocol</code>），支持本地或云存储</td>
+<td>兼容 LangChain 工具生态与标准 MCP Server</td>
+<td>企业级通用任务；通过洋葱中间件统一处理大输出截断、暂存与上下文注入</td>
+</tr>
+<tr>
+<td><strong>pi</strong><br>(精简 Coding Harness)</td>
+<td>专用文件读写与搜索工具 + 终端命令</td>
+<td>本地轻量执行，在调度器中区分只读与写操作</td>
+<td>轻量内部注册表，按元数据分发</td>
+<td>最小化运行时开销；通过执行策略在安全与并发间取得平衡</td>
+</tr>
+</tbody>
+</table></div>
+</div></div>
+</section>
+
+</details><section class="lesson-section" id="module-tools-p2-panel-B"><h3>8. 本项目当前选择与生产级演进路径</h3><div class="lesson-body"><div class="am-md">
+<ul>
+<li><strong>本项目当前选择（学习 MVP）</strong>：采用 <strong>专用结构化文件工具 + 进程内普通函数 + 串行执行</strong>，默认注册 <code>list_files</code>、<code>read_file</code>、<code>search_text</code> 和 <code>write_file</code>。
+<p><em>选择理由</em>：避免在一开始引入 Docker、微虚拟机或复杂的 OAuth 凭据，让读者用最低认知成本彻底跑通 <code>ToolSpec</code> 注册、模型参数校验与 <code>ToolResult</code> 回执的闭环流程。</p></li>
+<li><strong>向生产级演进路径（开箱即用平滑升级）</strong>：
+<ul>
+<li><strong>升级执行环境为沙箱</strong>：上层 <code>ToolRegistry</code> 与 Runner 契约完全保持不变；仅需将底层写入或命令执行函数对接为 <strong>E2B</strong>（<code>sandbox.filesystem.write</code>）或本地 <strong>Docker</strong> 容器，即可瞬间具备高隔离安全性。</li>
+<li><strong>接入海量 SaaS 或外部工具</strong>：利用通用 <strong>MCP 客户端</strong>（或 <strong>Composio</strong> 的 MCP 导出服务），将外部服务声明动态载入 <code>ToolRegistry</code>，实现零代码维护扩展。</li>
+</ul></li>
+</ul>
+<h4 id="module-tools-policy-interface">Tools 与 Policy 的衔接流程</h4><ol><li><strong>注册时声明权限</strong>：工具注册时通过数据字段声明所需权限（<code>read</code> / <code>write</code> / <code>list</code>）和路径参数名（如 <code>path_parameter="path"</code>），无需传入自定义权限回调。</li><li><strong>执行前生成动作</strong>：<code>ToolRegistry</code> 根据权限声明、已校验参数与目标文件状态生成 <code>ActionRequest</code>（写入操作会自动区分 <code>create</code> 与 <code>overwrite</code>），统一调用 <code>Policy.evaluate()</code>。</li><li><strong>按决定放行或拦截</strong>：获得许可才调用实际工具函数；被拒绝则直接返回 <code>policy_denied</code> 回执，底层函数不会运行（详见 <a href="module-policy.html#module-policy-interface">Policy 教程</a> 与 <a href="stage-2.html#stage-2">阶段 2</a>）。</li></ol></div></div></section>
+<section class="lesson-section" id="module-tools-p2-panel-C"><h3>9. 动手练习与期望达到的效果</h3><div class="lesson-body"><div class="am-md"><p>以新增统计文件行数的工具 <code>count_lines</code> 为例，由于它需要读取文件，注册时直接声明 <code>permission="read"</code> 与 <code>path_parameter="path"</code>：</p><figure class="am-codeblock"><figcaption class="am-code-head"><span class="am-code-title"></span><span class="am-code-lang">python</span></figcaption><pre class="am-code"><code data-lang="python">tools.register(
+    count_lines, ReadFileArguments,
+    permission="read", path_parameter="path",
+)</code></pre></figure><p>在项目根目录运行完整示例 <a href="https://github.com/pillarliang/my-agent/blob/main/examples/count_lines.py">count_lines.py</a>（不调用模型）：</p><figure class="am-codeblock"><figcaption class="am-code-head"><span class="am-code-title"></span><span class="am-code-lang">bash</span></figcaption><pre class="am-code"><code data-lang="bash">uv run python -m examples.count_lines</code></pre></figure><p><strong>期望达到的效果：</strong></p><ul><li><strong>零侵入扩展</strong>：新增工具只需编写普通函数并调用 <code>register()</code>，无需修改 <code>registry.py</code> 或 <code>Runner</code>（见 <a href="https://github.com/pillarliang/my-agent/blob/main/tests/test_tools.py">test_tools.py</a>）。</li><li><strong>权限检查自动生效</strong>：开启读取权限时正常返回行数（3 行）；关闭读取权限时自动被 <code>ToolRegistry</code> 拦截并返回 <code>policy_denied</code> 回执。</li></ul></div></div></section><nav class="chapter-nav" id="chapter-nav" aria-label="页面导航"></nav></article><footer class="footer"><p>直接维护本页 HTML；通用原理与阶段实践通过链接关联。</p></footer></div></main></div>
+</body></html>

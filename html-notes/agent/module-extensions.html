@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Extensions：接入 Skills、Hooks 和外部工具 · Study Notes</title>
+<script src="../assets/boot.js"></script>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
+<script src="../assets/tutorial.js" defer></script>
+</head>
+<body>
+<div class="layout"><aside class="sidebar">
+    <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+          <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+<main class="content"><div class="reading"><p class="reading-rule"><a href="overview.html#overview">← 教程总目录</a></p><article class="chapter" id="module-extensions"><header class="chapter-header"><span class="kind">模块原理与方案</span><h2>Extensions：接入 Skills、Hooks 和外部工具</h2></header><section class="lesson-section" id="module-extensions-p1-panel-A"><h3>1. 问题起点：为什么不同的扩展机制不能混成同一种“插件函数”？</h3><div class="lesson-body"><div class="am-md"><p>当系统需要扩展能力时，常见的五种机制职责截然不同：</p>
+<ul>
+<li><strong>Skill（技能方法）</strong>：提供特定任务的步骤指南与参考资料，按需加载到模型输入（Context）中。</li>
+<li><strong>Hook（生命周期回调）</strong>：在运行开始、工具调用前后等固定节点触发观测或拦截逻辑。</li>
+<li><strong>Middleware（中间件）</strong>：包裹模型请求或工具调用，用于统一转换输入、处理重试或记录日志。</li>
+<li><strong>MCP（Model Context Protocol）</strong>：通过标准协议连接外部工具服务、资源与 Prompt 模板。</li>
+<li><strong>Plugin（插件包）</strong>：将上述 Skills、Hooks 和工具声明打包，统一管理版本、校验与分发。</li>
+</ul>
+<p><strong>核心安全边界：发现或加载扩展，绝不等于自动授予执行权限。</strong></p>
+</div>
+<figure class="am-diagram am-flow"><img class="lesson-svg" src="../assets/agent/diagrams/diagram-module-extensions-1-panel-A-1.svg" width="573" height="306" alt="流程图：扩展包与配置、核对元数据与版本、按需加载 Skill 正文、Context 中的方法与资料、注册生命周期回调、Loop、模型与工具调用、注册工具适配器、参数校验、授权与执行" loading="lazy"></figure>
+</div>
+</section>
+<section class="lesson-section" id="module-extensions-interaction"><h3>2. 模块协作：各类扩展分别接入哪个核心模块？</h3><div class="lesson-body"><div class="am-md"><ul>
+<li><strong>Skills → Context Manager（加载期纯文本，运行期借道 Tools）</strong>：方法说明与参考资料交给 <a href="module-context.html#module-context">Context Manager</a> 按需选入本轮输入，加载器本身不注册新工具，也不直接执行文内引用的脚本。模型读懂指南后，若需要执行外部动作，仍须通过现有工具（如 <code>bash</code> 执行 Skill 附带的 CLI/脚本，或调用已挂载的 MCP 工具）发起 <code>ToolCall</code>，重新经过 <a href="module-tools.html#module-tools">Tools</a> 与 <a href="module-policy.html#module-policy">Policy</a>。</li>
+<li><strong>Hooks / Middleware → Runner</strong>：生命周期回调注册到 <a href="module-loop.html#module-loop">Runner</a> 的指定步骤；若回调改写了工具参数，必须重新经过参数校验与 <a href="module-policy.html#module-policy">Policy</a> 授权。</li>
+<li><strong>MCP 外部工具 → Tools</strong>：由 <a href="module-tools.html#module-tools">Tools</a> 适配为内部统一的 <code>ToolSpec</code>，执行前同样必须通过 Policy 权限检查。</li>
+<li><strong>失败隔离策略</strong>：普通观测类回调失败可按约定降级告警；但用于拦截危险动作的控制类回调一旦失败，必须拒绝执行动作（Fail-closed）。</li>
+</ul><figure class="am-diagram am-flow"><img class="lesson-svg" src="../assets/agent/diagrams/module-extensions-collaboration.svg" width="940" height="585" alt="扩展加载器内部的三类扩展（Skills、Hooks/Middleware、MCP 外部工具）分别指向 Context Manager、Runner 与 Tools；运行期模型读完 Skill 指南后，仍须通过现有工具发起 ToolCall 回到 Tools 与 Policy 权限检查。" loading="lazy"><figcaption>加载期三类扩展各归其位：Skills ➔ Context Manager、Hooks/Middleware ➔ Runner、MCP 外部工具 ➔ Tools；运行期模型按 Skill 指南发起的工具调用（虚线闭环）依然统一汇入 Tools 与 Policy。</figcaption></figure></div></div></section>
+
+<section class="lesson-section" id="module-extensions-p1-panel-C"><h3>3. Skills 的 3 种加载方案对比</h3><div class="lesson-body"><div class="am-md"><h4>A. 全量正文常驻</h4>
+<ul>
+<li><strong>做法</strong>：启动时读取所有 Skill 全文，每轮都拼入系统指令。</li>
+<li><strong>适用场景</strong>：方法极少、极短且固定的系统；一旦方法库增长，会严重挤占上下文窗口并引发规则冲突。</li>
+</ul>
+<h4>B. 元数据发现 + 正文按需加载（推荐基线）</h4>
+<ul>
+<li><strong>做法</strong>：平时只加载各 Skill 的名称与简短描述（Metadata）；当匹配当前任务或由用户/模型显式激活时，才在长度限制内读取正文（参考 <a href="https://agentskills.io/specification">Agent Skills 规范</a>）。</li>
+<li><strong>适用场景</strong>：中小型方法库，既大幅节省常驻 Token，又能清晰记录本轮激活了哪个版本的 Skill。</li>
+</ul>
+<h4>C. 检索驱动的方法库</h4>
+<ul>
+<li><strong>做法</strong>：针对大型方法库，先按任务检索候选 Skill，再核对适用条件、版本与依赖后加载。</li>
+<li><strong>适用场景</strong>：海量领域技能库；需额外维护检索索引，并防止高度相似的方法给出矛盾指令。</li>
+</ul>
+</div>
+<div class="example-box am-md">
+<h4>实战拆解：飞书 / 钉钉这类 Skill 是怎么和 Tools 协作的？</h4>
+<p>很多读者看到“Skills 只接入 Context Manager”会产生疑问：日常用到的<strong>飞书 Skill、钉钉 Skill</strong> 明明能查文档、发群消息，它们难道不碰 <code>Tools</code> 模块吗？</p>
+<p>答案是<strong>会接触，但不是由 Skill 直接注册新工具，而是由模型在运行期借道已有工具完成执行</strong>。以一个典型的本地飞书 Skill 为例，目录结构通常如下：</p>
+<figure class="am-codeblock"><figcaption class="am-code-head"><span class="am-code-title"></span><span class="am-code-lang">text</span></figcaption><pre class="am-code"><code data-lang="text">skills/feishu/
+  SKILL.md          头部写 name 与 description；正文说明如何调用 CLI 发消息或读文档
+  scripts/
+    feishu_cli.py   真正请求飞书接口的命令行脚本（或调用已安装的 lark-cli）
+</code></pre></figure>
+<p>此时宿主的 <code>ToolRegistry</code> 里<strong>并没有</strong>专门的 <code>feishu_send_msg</code> 工具，只有通用的 <code>read_file</code> 和 <code>bash</code>（命令行工具）。完整执行分为 3 步：</p>
+<ol>
+<li><strong>对话开始前（只放目录，不碰 Tools）</strong>：
+  <ul>
+  <li><em>（系统动作）</em>：<code>Context Manager</code> 扫描 <code>skills/</code>，仅把每个 Skill 的 <code>name</code> 与 <code>description</code> 注入提示词（如“<code>feishu</code>：读写飞书文档、发送飞书群消息，说明书见 <code>skills/feishu/SKILL.md</code>”），正文暂不加载。</li>
+  </ul>
+</li>
+<li><strong>第 1 轮（模型按需翻说明书）</strong>：
+  <ul>
+  <li><strong>用户</strong>：“帮我在研发群发一条飞书消息：今天 5 点开会。”</li>
+  <li><strong>模型</strong>：从目录中发现 <code>feishu</code> 匹配任务，先调用内置工具 <code>read_file("skills/feishu/SKILL.md")</code>（部分框架封装为 <code>load_skill</code>）读取详细用法。</li>
+  <li><em>（系统动作）</em>：返回 <code>SKILL.md</code> 正文，里面写明命令格式：<code>python skills/feishu/scripts/feishu_cli.py send --group &lt;群名&gt; --text &lt;内容&gt;</code>。</li>
+  </ul>
+</li>
+<li><strong>第 2 轮（模型借道 Tools 跑 CLI）</strong>：
+  <ul>
+  <li><strong>模型</strong>：看懂说明后，调用宿主已有的通用工具 <code>bash("python skills/feishu/scripts/feishu_cli.py send --group '研发群' --text '今天 5 点开会'")</code>。</li>
+  <li><em>（系统动作）</em>：此次调用正常经过 <code>Runner → Tools → Policy</code> 权限审查与执行，拿到飞书接口的真实回执后交还模型。</li>
+  <li><strong>模型</strong>：根据成功回执回复用户：“已在研发群发送消息。”</li>
+  </ul>
+</li>
+</ol>
+<div class="am-callout">
+<div class="am-callout-title">一眼区分：同样叫“飞书 / 钉钉接入”，纯 Skill 与 MCP 的边界在哪里？</div>
+<ul>
+<li><strong>纯 Skill（CLI / 脚本方式）</strong>：<code>Tools</code> 里只有通用的 <code>bash</code>；Skill 负责在 <code>Context</code> 中<strong>教模型敲什么命令</strong>，执行时间接借道 <code>Tools</code>。</li>
+<li><strong>MCP + Skill 组合（Plugin 形态）</strong>：若接入飞书/钉钉 MCP Server，则 MCP 负责向 <code>Tools</code> <strong>直接注册专用函数</strong>（如 <code>feishu_send_msg</code>）并托管 OAuth 鉴权；配套的 Skill 则留在 <code>Context</code> 中，负责教模型业务流程与约束（如“发群消息前先查 <code>chat_id</code>、发全员通知前必须先让用户确认”）。</li>
+</ul>
+</div>
+</div></div>
+</section>
+<section class="lesson-section" id="module-extensions-p1-panel-D"><h3>4. Hooks 与中间件的 3 种实现方式</h3><div class="lesson-body"><div class="am-md"><h4>A. 进程内函数回调</h4>
+<ul>
+<li><strong>做法</strong>：在 <code>run.start</code>、<code>model.before</code>、<code>tool.before</code>、<code>tool.after</code> 等节点直接调用进程内注册的 Python 函数。</li>
+<li><strong>优缺点</strong>：类型清晰、延迟极低，适合可信内置逻辑；但与主程序共享内存与权限，回调阻塞会直接卡住主循环。</li>
+</ul>
+<h4>B. 进程外事件协议（子进程 Hook）</h4>
+<ul>
+<li><strong>做法</strong>：通过 <code>stdin</code> 传入事件 JSON，<code>stdout</code> 返回控制决定，<code>stderr</code> 输出诊断日志，配合超时与退出码管理。</li>
+<li><strong>优缺点</strong>：语言无关、进程隔离、易于强制超时终止；适合接入外部检查脚本。</li>
+</ul>
+<h4>C. 包裹调用的中间件（Middleware）</h4>
+<ul>
+<li><strong>做法</strong>：按洋葱模型（外层前处理 → 内层前处理 → 实际调用 → 内层后处理 → 外层后处理）包裹模型或工具调用。</li>
+<li><strong>注意事项</strong>：执行顺序直接决定结果——例如若把重试中间件包在非幂等写工具外层，会导致重复写入；若先计算 Token 预算再由内层中间件注入工具定义，会导致预算漏算。</li>
+</ul>
+<div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>扩展机制</th>
+<th>适用场景</th>
+<th>核心收益</th>
+<th>主要实现代价</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>进程内回调</td>
+<td>可信、轻量的内部事件处理</td>
+<td>简单直接、零序列化开销</td>
+<td>共享内存与权限，异常易波及主进程</td>
+</tr>
+<tr>
+<td>进程外 Hook</td>
+<td>外部语言脚本、需独立超时控制</td>
+<td>进程隔离、易于限制输出与超时</td>
+<td>需维护 JSON 协议、退出码与子进程清理</td>
+</tr>
+<tr>
+<td>中间件（Middleware）</td>
+<td>跨调用复用的转换、日志与控制</td>
+<td>解耦横切关注点</td>
+<td>多层嵌套时调用顺序与副作用排查复杂</td>
+</tr>
+</tbody></table></div>
+</div></div>
+</section>
+<section class="lesson-section" id="module-extensions-p1-panel-E"><h3>5. MCP 外部工具应该接在哪里？</h3><div class="lesson-body"><div class="am-md"><p><strong>MCP：通过工具适配器接入统一执行管线（当前尚未接入）</strong></p>
+</div>
+<figure class="am-diagram am-flow"><img class="lesson-svg" src="../assets/agent/diagrams/diagram-module-extensions-1-panel-E-1.svg" width="786" height="151" alt="流程图：Runner、统一工具执行流程、本地工具适配器、MCP_Client、MCP_Server" loading="lazy"></figure>
+<div class="am-md"><ul>
+<li><strong>统一适配为内部契约</strong>：连接 MCP Server 发现工具后，将其转换为内部统一的 <code>ToolSpec</code>，并在同一次 Run 中锁定版本（参考 <a href="https://modelcontextprotocol.io/specification/2025-11-25/architecture">MCP 2025-11-25 架构</a>）。</li>
+<li><strong>复用校验与授权管线</strong>：模型发起的 MCP 工具调用，依然必须经过注册表的参数校验、Policy 权限检查、大小限制与错误分流；外部服务声称自己“只读”不能替代宿主的 Policy 授权。</li>
+<li><strong>连接生命周期管理</strong>：本地 <code>stdio</code> 子进程需限制传入的环境变量并负责进程回收；远程 HTTP 服务需管理鉴权、超时与断连报错。</li>
+</ul>
+</div></div>
+</section>
+<section class="lesson-section" id="module-extensions-p1-panel-F"><h3>6. 开源与工业界实现对照</h3><div class="lesson-body"><div class="am-md"><ul>
+<li><strong>Deep Agents（源码核对）</strong>：<a href="https://github.com/langchain-ai/deepagents/blob/97f856dcb08264ef78722a4687cab9133ec5fb7a/libs/deepagents/deepagents/middleware/skills.py">SkillsMiddleware</a> 将方法发现与请求注入分离，在 <a href="https://github.com/langchain-ai/deepagents/blob/97f856dcb08264ef78722a4687cab9133ec5fb7a/libs/deepagents/deepagents/graph.py">graph.py</a> 中按固定顺序装配中间件栈。</li>
+<li><strong>Claude Code（官方文档）</strong>：<a href="https://code.claude.com/docs/en/hooks">Hooks 说明</a>明确定义了工具调用前后等触发点，以及每个事件允许返回的有限控制决策。</li>
+<li><strong>pi（源码核对）</strong>：<a href="https://github.com/earendil-works/pi/blob/9d2ec7ffabe927bfad2214c1cee25b6632a78dcf/packages/coding-agent/src/core/agent-session.ts">agent-session.ts</a> 在上下文压缩前后提供明确的单步扩展回调，避免插件随意替换整个核心状态机。</li>
+<li><strong>AgentScope Java（官方文档）</strong>：<a href="https://github.com/agentscope-ai/agentscope-java/blob/40a4a57ad79e82f8505572d3b195d0264ec7efcb/docs/v2/zh/docs/harness/skill.md">Skill 装配</a>支持从工作区与仓库加载技能资料，将资料读取与运行组件配置解耦。</li>
+</ul>
+</div></div>
+</section>
+<section class="lesson-section" id="module-extensions-p1-panel-G"><h3>7. Plugin 插件包如何封装与升级？</h3><div class="lesson-body"><div class="am-md"><p>当需要同时分发 Skills、Hooks 和工具声明时，可用带清单文件（Manifest）的目录结构封装：</p>
+</div>
+<figure class="am-codeblock"><figcaption class="am-code-head"><span class="am-code-title"></span><span class="am-code-lang">text</span></figcaption><pre class="am-code"><code data-lang="text">plugin/
+  manifest.json       名称、版本、宿主接口版本、内容哈希
+  skills/             方法说明
+  hooks/              回调声明
+  tools/              工具或 MCP 连接声明
+</code></pre></figure>
+<div class="am-md"><ul>
+<li><strong>安装校验</strong>：检查路径是否越界、内容哈希是否匹配、宿主接口版本是否兼容。</li>
+<li><strong>运行期锁定版本</strong>：同一次 Run 执行期间固定使用同一插件版本，升级后从下一次 Run 生效，防止中途切换导致前后回执不一致。</li>
+</ul>
+</div></div>
+</section>
+<section class="lesson-section" id="module-extensions-p2-panel-A"><h3>8. 本项目当前实现与未实现范围</h3><div class="lesson-body"><div class="am-md"><ul>
+<li><strong>已实现（截至阶段 3：显式函数注册）</strong>：通过 <code>ToolRegistry.register()</code> 显式注册本地 Python 函数并声明权限需求（如 <code>examples/count_lines.py</code>，详见<a href="stage-1.html#stage-1">阶段 1</a>）。</li>
+<li><strong>未实现（留待<a href="stage-8.html#stage-8">阶段 8 按需扩展</a>）</strong>：Skill 目录扫描与按需注入、Hook 回调协议、Middleware 栈、MCP 客户端接入以及 Plugin 包管理。</li>
+</ul></div></div></section>
+<section class="lesson-section" id="module-extensions-p2-panel-B"><h3>9. 期望达到的效果（后续扩展接入练习）</h3><div class="lesson-body"><div class="am-md"><p>在后续阶段接入 Skill 按需加载与只读 MCP 工具时，应按以下标准验证：</p>
+<p><strong>期望达到的效果：</strong></p>
+<ul>
+<li><strong>未激活正文零注入</strong>：默认只加载 Skill 元数据，未激活的 Skill 正文绝不占用模型上下文预算。</li>
+<li><strong>加载不自动执行脚本</strong>：读取 Skill 正文时严格检查路径越界与大小上限，且绝不自动执行正文中提及的外部脚本。</li>
+<li><strong>MCP 异常可受控降级</strong>：当本地只读 MCP 服务断连、Schema 变更或返回超大结果时，适配器能准确拦截并转为结构化错误回执。</li>
+<li><strong>权限边界不被绕过</strong>：任何扩展（Skill、Hook 或 MCP）都无法绕过 Policy 执行未授权的写操作。</li>
+</ul>
+</div></div>
+</section><nav class="chapter-nav" id="chapter-nav" aria-label="页面导航"></nav></article><footer class="footer"><p>直接维护本页 HTML；通用原理与阶段实践通过链接关联。</p></footer></div></main></div>
+</body></html>

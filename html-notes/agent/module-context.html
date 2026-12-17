@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Context Manager：组织本次发给模型的内容 · Study Notes</title>
+<script src="../assets/boot.js"></script>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
+<script src="../assets/tutorial.js" defer></script>
+</head>
+<body>
+<div class="layout"><aside class="sidebar">
+    <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+          <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+<main class="content"><div class="reading"><p class="reading-rule"><a href="overview.html#overview">← 教程总目录</a></p><article class="chapter" id="module-context">
+<header class="chapter-header"><span class="kind">模块原理与方案 · 依据 pi / Codex / Deep Agents 源码</span><h2>Context Manager：组织本次发给模型的内容</h2></header>
+<section class="lesson-section" id="module-context-p1-panel-A"><h3>1. 问题起点与设计原则：为什么“保存了历史”不等于“每次全发给模型”？</h3><div class="lesson-body"><div class="am-md">
+<p>在多轮对话或长任务中，历史消息与工具返回结果会快速膨胀。考虑以下多步场景：</p>
+<ul>
+<li><strong>用户（第 1 轮）</strong>：“帮我写一份活动通知，用中文，时间统一写 UTC，定稿前先不要覆盖原文件。”</li>
+<li><em>（中间经历多轮文件读取、长日志排查与草稿调整，累积了数十条历史消息）</em></li>
+<li><strong>用户（当前轮）</strong>：“沿用前面的时间规则，把通知缩成两句。”</li>
+</ul>
+<p>此时，系统如果直接把持久化存储里的记录原样拼给模型，会立刻遇到两个问题：</p>
+<ul>
+<li><strong>全量重发会撑爆窗口并稀释重点</strong>：早已作废的草稿和大段工具输出会反复占用模型上下文窗口（Context Window），不仅拉高耗时与费用，还会触发输入超限报错，或把第 1 轮的“UTC 时间”要求淹没在噪音中。</li>
+<li><strong>盲目截断会丢失约束或破坏协议</strong>：如果简单截取“最近 K 条消息”，既可能把第 1 轮的核心要求删掉，又可能把一次工具调用（<code>ToolCall</code>）和它的执行回执（<code>ToolResult</code>）从中间切断，直接触发模型接口协议报错。</li>
+</ul>
+<p>因此，<strong>“存储层保存了多少历史（State / Transcript）”与“本次请求实际发给模型多少内容（Context）”必须彻底解耦为两个独立职责</strong>：</p>
+<ul>
+<li><strong>存储层（物理账本）</strong>：由数据库（SQLite / Postgres）或 JSONL 完整保存 <strong>100% 真实的原始物理记录（Full Fidelity Raw Events）</strong>，作为合规审计、排查问题与崩溃恢复（Recovery）的不变事实底稿，绝不因上下文超限而擅自修改或删除。</li>
+<li><strong>上下文窗口（运行时 L1 缓存）</strong>：单次发给大模型的 Context Window 是<strong>寸土寸金的高速缓存</strong>，绝不能无脑倾倒几万字的历史日志。</li>
+</ul>
+<p><strong>Context Manager（上下文管理器）</strong>正是连接物理账本与模型窗口的“守门员”：专门负责在每次调用模型前的最后一毫秒，依据输入预算对全量历史执行筛选、大输出截断（Spill）、滚动摘要与链式引用钩子装配，产出精炼高效的本轮请求。</p>
+<div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>数据对象</th>
+<th>保存什么内容</th>
+<th>由谁维护</th>
+<th>是否每轮全量发给模型</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>执行记录（Transcript / SessionLog）</td>
+<td>按严格顺序落盘的用户提问、模型完整响应、工具调用与真实回执</td>
+<td>会话与状态层（<a href="module-state.html#module-state">State</a>）</td>
+<td>否（作为完整审计与恢复依据保留在存储中）</td>
+</tr>
+<tr>
+<td>结构化任务状态（Task State）</td>
+<td>当前目标、已确认约束（如 UTC 规则）、待办与检查状态</td>
+<td>应用或任务状态层</td>
+<td>只发送当前生效的部分</td>
+</tr>
+<tr>
+<td>外部产物（Artifacts）</td>
+<td>工作区文件、长日志等真实数据产物</td>
+<td>文件系统与产物存储</td>
+<td>按需发送引用路径、摘要预览或相关片段</td>
+</tr>
+<tr>
+<td>长期记忆（Memory）</td>
+<td>跨会话复用的项目事实与用户偏好</td>
+<td>记忆模块（<a href="module-memory.html#module-memory">Memory</a>）</td>
+<td>按用户、项目等作用域筛选注入</td>
+</tr>
+<tr>
+<td>本轮上下文（Context）</td>
+<td>本次请求实际发送的系统指令、入选消息、参考片段与工具定义</td>
+<td><strong>Context Manager</strong></td>
+<td><strong>是（直接构成单次 <code>ModelRequest</code>）</strong></td>
+</tr>
+</tbody></table></div>
+<p>无论后续采用整块裁剪、结果另存还是历史摘要，Context Manager 都必须保证<strong>四条设计底线</strong>：</p>
+<ul>
+<li><strong>原始记录与模型输入分离（只读无副作用）</strong>：筛选、裁剪或压缩只生成“本次发给模型的输入视图”，绝不覆盖或删除会话存储中的完整历史记录。</li>
+<li><strong>调用与回执严格配对（协议完整性）</strong>：筛选后的消息序列中，每个 <code>ToolCall</code> 都必须与对应的 <code>ToolResult</code> 成对出现，绝不产生孤立的调用或回执。</li>
+<li><strong>全量编码口径核算预算</strong>：预算计算必须同时覆盖系统指令、入选历史、当前任务消息、工具 Schema、协议续接数据（<code>continuation</code>），并为模型回答预留输出空间（<code>max_output_tokens</code>）。</li>
+<li><strong>严守来源角色与权限边界</strong>：不同来源的数据进入上下文时必须保持原始角色（绝不把文件内容或旧消息提权为系统指令），历史中的旧授权也不改变当前 <a href="module-policy.html#module-policy">Policy</a> 的权限判断；若仅必需内容就已超出预算，必须在请求模型前明确报错停止，绝不静默丢弃必需约束。</li>
+</ul>
+</div></div>
+</section>
+<section class="lesson-section" id="module-context-interface"><h3>2. 黑盒交互与调用时机：谁发起、谁决定、谁执行？</h3><div class="lesson-body"><div class="am-md">
+<p>在运行循环中，Context Manager 作为纯逻辑决策模块接入在 <strong>Runner 每次调用 <code>Model.invoke()</code> 之前</strong>，与周边模块交换两项核心数据：</p>
+<ul>
+<li><strong>输入（候选材料与预算配置）</strong>：系统指令、<strong>长期记忆（<a href="module-memory.html#module-memory">Memory</a> 快照与项目规则）</strong>、按任务归组的候选历史块（<a href="module-state.html#module-state">State</a>）、当前任务已产生的提问／响应／回执、可用工具定义（<a href="module-tools.html#module-tools">Tools</a> Schema）以及输入 Token 预算。</li>
+<li><strong>输出（本轮请求视图或超限错误）</strong>：在预算内组装好的消息序列与<strong>选择决策清单</strong>（记录保留了哪些块、注入了哪些记忆、省略或压缩了哪些块、最终计量体积）；若仅固定必需内容已超出预算，则返回明确的无法构建原因。</li>
+</ul>
+<p>注意调用时机：<strong>不是只在收到用户提问时筛选一次，而是循环内每发起一次模型请求前都要重新复核</strong>。因为同一任务内部第 1 步调用工具读取文件后，返回的大段回执会立刻增大第 2 步请求模型的输入体积。</p>
+<figure class="am-diagram am-seq"><svg class="lesson-svg" viewBox="0 0 980 660" width="980" height="660" role="img" aria-label="通用交互：Runner 从 Memory 读取项目规则、从记录层取得已完成历史、从工具系统取得工具定义，在每步请求模型前交给 Context Manager 按预算筛选；拿到本轮输入后请求 Model，工具执行经 Policy 授权，真实回执追加保存后进入下一轮复核">
+<defs><marker id="context-interface-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.3">
+  <rect x="12" y="16" width="130" height="44" rx="8"/>
+  <rect x="160" y="16" width="120" height="44" rx="8"/>
+  <rect x="305" y="16" width="110" height="44" rx="8"/>
+  <rect x="440" y="16" width="150" height="44" rx="8"/>
+  <rect x="620" y="16" width="110" height="44" rx="8"/>
+  <rect x="760" y="16" width="140" height="44" rx="8"/>
+</g>
+<g fill="currentColor" text-anchor="middle" font-size="15">
+  <text x="77" y="44">工作区 / Memory</text>
+  <text x="220" y="44">会话／记录层</text>
+  <text x="360" y="44">Runner</text>
+  <text x="515" y="44">Context Manager</text>
+  <text x="675" y="44">Model</text>
+  <text x="830" y="44">Tools / Policy</text>
+</g>
+<g stroke="currentColor" opacity=".25" stroke-dasharray="5 5">
+  <path d="M77 60 V610 M220 60 V610 M360 60 V610 M515 60 V610 M675 60 V610 M830 60 V610"/>
+</g>
+<g fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#context-interface-arrow)">
+  <path d="M360 95 H77"/>
+  <path d="M360 165 H220"/>
+  <path d="M360 235 H830"/>
+  <path d="M360 310 H515"/>
+  <path d="M360 400 H675"/>
+  <path d="M360 480 H830"/>
+  <path d="M360 560 H220"/>
+</g>
+<g fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="6 4" marker-end="url(#context-interface-arrow)">
+  <path d="M77 130 H360"/>
+  <path d="M220 200 H360"/>
+  <path d="M830 270 H360"/>
+  <path d="M515 355 H360"/>
+  <path d="M675 440 H360"/>
+  <path d="M830 520 H360"/>
+</g>
+<g fill="currentColor" text-anchor="middle" font-size="14">
+  <text x="218" y="88">启动读取项目约定 MEMORY.md</text>
+  <text x="218" y="123">不可变 Memory 快照</text>
+  <text x="290" y="158">读取已完成历史块 (Turn)</text>
+  <text x="290" y="193">有序历史与任务归属</text>
+  <text x="595" y="228">取得可用工具的声明 (Specs)</text>
+  <text x="595" y="263">工具 Schema（不执行工具）</text>
+  <text x="437" y="298">系统指令、Memory、历史、</text>
+  <text x="437" y="314">当前消息、工具定义与输入预算</text>
+  <text x="437" y="345">本轮输入视图 + 选择决策清单</text>
+  <text x="437" y="361">（含记忆注入、裁剪折叠与体积核算）</text>
+  <text x="517" y="392">用筛选后的完整输入请求模型</text>
+  <text x="517" y="432">回答或工具调用（ModelResponse）</text>
+  <text x="595" y="472">提交动作 → Policy 授权 → 获准才执行</text>
+  <text x="595" y="512">真实回执 ToolResult（含拒绝与失败）</text>
+  <text x="290" y="552">追加保存本轮响应与回执</text>
+  <text x="290" y="568">（Memory 内容不向记录层重复灌入）</text>
+  <text x="480" y="635">实线：发起调用或追加记录；虚线：返回数据。每步请求模型前重新经 Context Manager 复核预算。</text>
+</g>
+</svg><figcaption>通用协作边界：Context Manager 综合裁决系统指令、Memory 记忆、历史记录与工具 Schema，只读筛选并组装本次输入，不直接修改会话存储，也不代管工具权限。</figcaption></figure>
+</div></div></section>
+<section class="lesson-section" id="module-context-p1-panel-B"><h3>3. 核心机制拆解：开源 Harness 如何解决三个共同问题？</h3><div class="lesson-body"><div class="am-md">
+<p>要把候选数据安全地变成单次模型请求，所有 Agent Harness 都必须依次解决三个具体问题：<strong>在哪里转换视图、怎样核算预算、从哪里安全切分</strong>。</p>
+</div>
+<figure class="am-diagram am-flow"><img class="lesson-svg" src="../assets/agent/diagrams/diagram-module-context-1-panel-B-1.svg" width="363" height="669" alt="流程图：当前要求与执行过程、收集候选内容、历史与资料及工具定义、核对来源与访问范围、选择必需与相关片段、预算不足时选择策略、编码与预算复核、能够发送?" loading="lazy"><figcaption>单次模型请求的输入构建流程：收集候选 → 区分必需与可选 → 预算内裁剪／压缩 → 编码复核后发送。</figcaption></figure>
+<div class="am-md">
+<h4>问题一：持久化记录如何转换成模型请求视图？</h4>
+<ul>
+<li><strong>pi（三步显式流水线）</strong>：将“存储记录 → 上下文消息 → 供应商协议”严格拆成三层。<a href="https://github.com/earendil-works/pi/blob/9d2ec7ffabe927bfad2214c1cee25b6632a78dcf/packages/agent/src/harness/session/context.ts">session/context.ts</a> 中的 <code>buildSessionContext</code> 先从 JSONL 条目树重建当前分支的消息；进入 <a href="https://github.com/earendil-works/pi/blob/9d2ec7ffabe927bfad2214c1cee25b6632a78dcf/packages/agent/src/agent-loop.ts">agent-loop.ts</a> 的 <code>streamAssistantResponse</code> 后，先调用 <code>transformContext</code> 在 Agent 消息层完成筛选或注入，最后调用 <code>convertToLlm</code> 编码为具体供应商的请求格式。</li>
+<li><strong>Codex（Rollout 重建与运行期上下文）</strong>：<a href="https://github.com/openai/codex/blob/9a8a85bc539325f2819dd0717f88b6ba6286495e/codex-rs/rollout/src/recorder.rs">RolloutRecorder</a> 将完整交互追加写入 JSONL；续接或请求时，由 <a href="https://github.com/openai/codex/blob/9a8a85bc539325f2819dd0717f88b6ba6286495e/codex-rs/thread-store/src/local/model_context.rs">model_context.rs</a>（<code>load_latest_model_context</code>）与 <a href="https://github.com/openai/codex/blob/9a8a85bc539325f2819dd0717f88b6ba6286495e/codex-rs/core/src/session/rollout_reconstruction.rs">rollout_reconstruction.rs</a> 根据回滚或压缩标记提取有效 <code>ResponseItem</code> 序列。</li>
+<li><strong>Deep Agents 与 AgentScope Java（请求前中间件拦截）</strong>：Deep Agents 在 <a href="https://github.com/langchain-ai/deepagents/blob/97f856dcb08264ef78722a4687cab9133ec5fb7a/libs/deepagents/deepagents/middleware/summarization.py">summarization.py</a> 的 <code>wrap_model_call</code> 中拦截模型调用并替换过长历史；AgentScope Java 在 <a href="https://github.com/agentscope-ai/agentscope-java/blob/40a4a57ad79e82f8505572d3b195d0264ec7efcb/agentscope-harness/src/main/java/io/agentscope/harness/agent/middleware/CompactionMiddleware.java">CompactionMiddleware.java</a> 中于请求前检查预算并调用压缩器。</li>
+</ul>
+<h4>问题二：如何计量体积并判断何时触发裁剪或压缩？</h4>
+<p>“只保留最近 5 轮对话”无法防止超限——单次读取大文件的回执就可能占满整个窗口。可靠的实现必须按 Token 口径核算，并为模型回答预留输出额度：</p>
+<p><code>可用输入预算 = 模型上下文窗口 (contextWindow) - 最大输出预留 (reserveTokens / max_output_tokens) - 安全余量</code></p>
+<ul>
+<li><strong>pi（窗口减去预留额度）</strong>：<a href="https://github.com/earendil-works/pi/blob/9d2ec7ffabe927bfad2214c1cee25b6632a78dcf/packages/agent/src/harness/compaction/compaction.ts">compaction.ts</a> 中的 <code>shouldCompact(contextTokens, contextWindow, settings)</code> 判断当前上下文 Token 是否超过 <code>contextWindow - settings.reserveTokens</code>，提前为本轮生成留出空间。</li>
+<li><strong>Deep Agents（按模型窗口比例自动计算阈值）</strong>：<a href="https://github.com/langchain-ai/deepagents/blob/97f856dcb08264ef78722a4687cab9133ec5fb7a/libs/deepagents/deepagents/middleware/summarization.py">summarization.py</a> 中的 <code>compute_summarization_defaults</code> 根据模型最大窗口自动设定触发压缩的 Token 阈值与尾部保留额度。</li>
+<li><strong>Codex（可配置压缩阈值）</strong>：在<a href="https://learn.chatgpt.com/docs/config-file/config-reference">配置参考</a>中公开上下文窗口与自动触发压缩的 Token 阈值。</li>
+</ul>
+<h4>问题三：从哪里下刀才不会切断工具调用与回执配对？</h4>
+<p>模型协议要求助手发出的每个 <code>ToolCall</code> 后面必须紧跟对应 <code>call_id</code> 的 <code>ToolResult</code>。如果按消息条数从中间一刀切断，留下一半回执或孤立调用，模型接口会直接拒绝请求：</p>
+<ul>
+<li><strong>pi（<code>findCutPoint</code> 避开工具回执边界）</strong>：<a href="https://github.com/earendil-works/pi/blob/9d2ec7ffabe927bfad2214c1cee25b6632a78dcf/packages/agent/src/harness/compaction/compaction.ts">compaction.ts</a> 从最新消息往前累计保留尾部（<code>keepRecentTokens</code>），在寻找切分点 <code>findCutPoint</code> 时明确规定<strong>切分起点绝不能是 <code>toolResult</code> 消息</strong>，必须对齐到完整的交互边界，将切分点之后的尾部作为 <code>retainedTail</code> 原样保留。</li>
+<li><strong>AgentScope Java（成对裁剪校验）</strong>：<a href="https://github.com/agentscope-ai/agentscope-java/blob/40a4a57ad79e82f8505572d3b195d0264ec7efcb/agentscope-harness/src/main/java/io/agentscope/harness/agent/memory/compaction/ConversationCompactor.java">ConversationCompactor.java</a> 在清理旧工具结果与压缩历史时，显式检查并保证工具调用与回执成对保留或成对移除。</li>
+<li><strong>本项目阶段 4 MVP（以已完成的完整 <code>Turn</code> 为最小裁剪单元）</strong>：直接复用阶段 3 已校验闭合的用户任务边界（<code>Turn</code>）。一个已完成的 <code>Turn</code> 完整包含“用户提问 → 全部工具调用与回执 → 最终回答”，按整块 <code>Turn</code> 保留或省略，天然不会拆散任何一组 <code>call_id</code>。</li>
+</ul>
+</div></div>
+</section>
+<section class="lesson-section" id="module-context-p1-panel-D"><h3>4. 可选方案对比：超出预算后的 7 种处理策略与演进脉络</h3><div class="lesson-body"><div class="am-md">
+<p>在上下文工程中，这 7 种策略并不是彼此孤立的功能清单，而是一条由<strong>真实业务痛点驱动的阶梯式演进脉络</strong>：前一种方案暴露出的致命缺陷，往往正是后一种方案被发明的根本原因：</p>
+<figure class="am-codeblock"><figcaption class="am-code-head"><span class="am-code-title"></span><span class="am-code-lang">text</span></figcaption><pre class="am-code"><code data-lang="text">A. 全量拼接 ──(线性超限)──> B. 确定性分块裁剪
+                             ├─(单步大回执撑爆)──> C. 大输出另存与预览
+                             └─(多步长链失忆)────> D. 历史摘要与折叠
+                                                       └─(静态资料挤占/探索试错噪音)──> E. 按需检索 ──> F. 子任务隔离 ──> G. 服务端原生加速</code></pre></figure>
+
+<h4>A. 全量历史拼接（对照基线）</h4>
+<ul>
+<li><strong>做法</strong>：按时间顺序发送全部已完成历史与当前消息，附上系统指令和工具定义（最基础的基线行为）。</li>
+<li><strong>适用场景</strong>：轮次少、工具输出短的简单对话，或作为排查“模型出错是否因为裁剪丢了信息”的对照基线。</li>
+<li><strong>代价与局限（线性膨胀与单步炸裂）</strong>：输入体积随轮次与工具调用线性膨胀；只要遇到一个上千行的大日志文件或超过 10 轮交互，就会瞬间打爆模型上下文上限（如 8k/32k 限制），直接触发 <code>ContextWindowExceeded</code> 报错停止。</li>
+<li><strong>演进方向</strong>：不能任由消息无约束堆积，必须引入确定性输入预算与切分边界，直接催生了 <strong>B. 按完整交互块确定性裁剪</strong>。</li>
+</ul>
+<h4>B. 按完整交互块确定性裁剪（阶段 4 MVP 首选）</h4>
+<ul>
+<li><strong>做法</strong>：锁定系统指令、显式标记的必需历史与当前任务消息，将其余已完成的历史任务（<code>Turn</code>）作为可选块；超出预算时从最旧的可选 <code>Turn</code> 开始整块省略，直到满足预算。</li>
+<li><strong>适用场景</strong>：多轮日常问答、阶段性独立任务，以及构建长任务机制前的基础预算防线。</li>
+<li><strong>收益</strong>：零额外模型调用、结果完全确定、块内交互原文 100% 保真，且以完整 <code>Turn</code> 为单位裁剪天然保证 <code>ToolCall</code> 与 <code>ToolResult</code> 不被切断。</li>
+<li><strong>代价与局限（长任务中的两大确定性死穴）</strong>：单纯按完整块硬裁剪，在面对真实复杂长任务时会暴露出两类致命失效，这直接构成了引入方案 C 与方案 D 的根本原因：
+  <ul>
+    <li><strong>死穴一：工具单次吐出巨量数据（单步撑爆当前轮）</strong>：
+      <ul>
+        <li><strong>用户</strong>：“分析 access.log 中最近的 5 个 500 报错根因。”</li>
+        <li><strong>模型</strong>：调用 <code>read_file(path="access.log")</code>。</li>
+        <li><em>（系统执行：日志文件有 10MB、20 万行文本，单条 ToolResult 估算超过 80,000 Token）</em></li>
+        <li><strong>失效表现</strong>：撑爆预算的是<strong>当前轮内正在生成的单个工具回执</strong>。此时即便把所有历史 Turn 全部裁光（哪怕历史被裁为 0 条），仅“当前用户提问 + 系统指令 + 单条超大回执”就已经突破预算上限，任务在单步内直接报错崩溃。</li>
+        <li><strong>演进方向</strong>：必须在工具回执进入模型前进行物理拦截与外置暂存，直接催生了 <strong>C. 大段工具结果另存与首尾预览（Offloading）</strong>。</li>
+      </ul>
+    </li>
+    <li><strong>死穴二：多步执行后硬裁剪导致目标遗忘（长链失忆与任务跑偏）</strong>：
+      <ul>
+        <li><strong>用户</strong>：“重构 auth 鉴权模块。必须严格兼容旧版 JWT 格式，最后输出重构文件清单。”</li>
+        <li><em>（模型连续执行了 16 轮文件检索、修改与单元测试）</em></li>
+        <li><em>（触发整块硬裁剪：前 8 轮交互被全量丢弃）</em></li>
+        <li><strong>模型</strong>：“重构已完成。”<em>（完全忘记了必须兼容旧版 JWT 格式的核心约束，也没有输出文件清单）</em></li>
+        <li><strong>失效表现</strong>：为了给不断增长的后续动作腾出空间，最早期包含用户全局目标、核心约束与验收标准的消息被粗暴移出上下文。模型在长链路后期彻底“失忆”并出现不可控跑偏。</li>
+        <li><strong>演进方向</strong>：不能对历史交互做全盘抛弃，而应将中间探查过程提炼折叠，同时将全局硬约束纳入保护区，直接催生了 <strong>D. 历史摘要 + 近期原文（Compaction / Summarization）</strong>。</li>
+      </ul>
+    </li>
+  </ul>
+</li>
+</ul>
+<h4>C. 大段工具结果另存与首尾预览（Offloading / Staging）</h4>
+<ul>
+<li><strong>做法</strong>：专门解决上述“死穴一（单步超大回执）”。在工具执行完毕向 Runner 返回时检查回执体积；若超过安全阈值（例如 3,000 字符或 1KB），自动将完整内容写入磁盘暂存文件（如 <code>.learn_agent/artifacts/tool_xxx.txt</code>）。发给模型的 <code>ToolResult</code> 仅保留【前 500 字符预览】+【后 500 字符预览】，并附带完整文件磁盘路径、大小元数据与定向分页补读指令（如 <code>read_file(path=..., offset=..., limit=...)</code>）。后续轮次中，落盘的大段参数也可同样替换为简短引用。</li>
+<li><strong>适用场景</strong>：频繁读取长文档、大代码文件、构建日志或批量检索结果的任务。</li>
+<li><strong>收益与优势</strong>：无需额外调用模型即可大幅削减单步体积膨胀，保证单次模型请求绝不突破窗口上限。</li>
+<li><strong>代价与局限（首尾盲区与多轮无效化）</strong>：
+  <ul>
+    <li><strong>盲区一：关键信息落入首尾之外（信息黑盒）</strong>：若日志的中间第 10 万行才是关键报错堆栈，首尾预览完全覆盖不到，模型只能通过额外的分页读取工具反复试探，大幅增加网络往返与思考步数。</li>
+    <li><strong>局限二：无法阻止多轮对话本身的累积</strong>：另存机制只在工具返回超大体积时触发；如果对话持续数十轮，每次工具调用哪怕只返回 100 字符，对话消息历史依然会累加撑爆窗口。</li>
+  </ul>
+</li>
+<li><strong>演进方向</strong>：大结果另存必须与 <strong>D. 历史摘要</strong> 配合使用；针对大文件检索，通常应推动向 <strong>E. 文本精准切片与按需检索（Grep / AST）</strong> 演进，避免一次性通读整文件。</li>
+</ul>
+<h4>D. 历史摘要 + 近期原文（Compaction / Summarization）</h4>
+<ul>
+<li><strong>做法</strong>：专门解决上述“死穴二（多步长链失忆）”。当已完成任务块累计占用超过上下文预算水位线（例如占用达总预算的 50% 或 75%）时，在安全切分点（如 <code>findCutPoint</code> 避开 <code>toolResult</code> 边界）触发压缩。将中间多轮“尝试、报错、探查、修正”的冗长工具交互折叠为一条结构化事实摘要（提炼当前总目标、已确认约束、关键发现与结论、失败尝试和文件指针），与“近期原文块（<code>retainedTail</code>）+ 当前任务消息”拼装为本轮请求。</li>
+<li><strong>绝对保护区（Inviolable Zones）与资料分离</strong>：
+  <ul>
+    <li><strong>保护核心指令与初衷</strong>：长任务摘要必须设立两道硬性保护底线：<strong>用户的首条原始自然语言 Prompt（包含目标方向、硬性约束与验收条件）</strong>以及<strong>最近一轮的交互原文（<code>retainedTail</code>）</strong>属于绝对受保区，绝不进行模糊折叠，确保模型始终不忘初衷。</li>
+    <li><strong>严禁外部静态大文件混入保护区</strong>：<strong>绝对保护区只保护用户的“提问指令”，绝不包含用户手动附带、勾选的大型外部静态资料或源码附件！</strong>若将动辄数千行的大文件直接内联并视为“不可裁剪的原始 Prompt”，系统在第 1 轮就会直接突破预算超限崩溃；即便第 1 轮勉强塞入，也会在后续数十轮中永久霸占 70%~80% 的宝贵窗口，导致整个任务因“窗口窒息”而瘫痪。用户选择的外部文件必须归入“参考资料与产物层（Artifacts）”，通过<strong>工作区路径引用由模型按需读取</strong>，或经由<strong>策略 E 进行动态切片检索</strong>，绝不享有永久常驻豁免权。</li>
+  </ul>
+</li>
+<li><strong>适用场景</strong>：跨数十轮持续演进同一复杂产物、包含多步探索与试错的长任务。</li>
+<li><strong>代价与局限（连续失真退化与静态资料挤占）</strong>：
+  <ul>
+    <li><strong>痛点一：连续递归压缩导致的细节失真（有损压缩退化）</strong>：当任务持续数十步、经历 3~4 次连续摘要后，早期的关键事实（如精确函数签名、端口号、正则表达式）极易在语言反复浓缩中被过度平滑或产生漂移，引发后续执行偏离。</li>
+    <li><strong>痛点二：外部静态规范常驻挤占动态窗口</strong>：摘要只能压缩“对话与工具历史”；但若项目包含数十份规范文档、API 手册或大量可用工具 Schema，这些静态参考在每轮请求中必须常驻，在对话发生前就吃掉了大半窗口。</li>
+  </ul>
+</li>
+<li><strong>演进方向</strong>：静态资料绝不能全量常驻，必须根据当前提问动态拉取，直接催生了 <strong>E. 按需检索与渐进加载（Retrieval / Progressive Disclosure）</strong>。</li>
+</ul>
+<h4>E. 按需检索与渐进加载（Retrieval / Progressive Disclosure）</h4>
+<ul>
+<li><strong>做法</strong>：初始上下文只放入简短目录、文档标题或技能（Skills）摘要，运行中按当前问题通过关键词（如全文检索 FTS）或向量检索动态拉取相关片段。</li>
+<li><strong>适用场景</strong>：项目参考资料、规范文档或扩展工具极多，但单轮只需用到其中极小一部分。</li>
+<li><strong>收益与优势</strong>：将静态资料占用的常驻 Token 压缩到极低水平，把宝贵的窗口额度留给当前任务思考。</li>
+<li><strong>代价与局限（检索漏检与主线程探索噪音）</strong>：
+  <ul>
+    <li><strong>痛点一：语义鸿沟与检索漏检（Retrieval Miss）</strong>：关键词或向量检索无法保证 100% 召回，若漏掉关键规范段落，模型会依据残缺背景盲目操作。</li>
+    <li><strong>痛点二：主线程试错探索过程污染主上下文</strong>：为了定位一个问题，Agent 在主循环中连续运行 20 次搜索、阅读 10 个无关代码片段，这些试错过程全塞在主线程上下文中，导致主上下文被大量检索垃圾噪音淹没，迅速耗尽窗口并分散模型注意力。</li>
+  </ul>
+</li>
+<li><strong>演进方向</strong>：将大量冗长、充满试错噪音的专项探查工作剥离出主窗口，交由拥有独立上下文的子任务执行，主 Agent 只接收精炼结论，直接催生了 <strong>F. 独立子任务窗口隔离（Sub-agent Isolation）</strong>。</li>
+</ul>
+<h4>F. 独立子任务窗口隔离（Sub-agent Isolation）</h4>
+<ul>
+<li><strong>做法</strong>：将耗费大量步数的代码搜索、日志排查或独立评审委派给拥有独立上下文窗口的子 Agent；主 Agent 只接收子任务最终提炼的结论与证据引用（详见 <a href="module-orchestration.html#module-orchestration">Orchestration</a>）。</li>
+<li><strong>适用场景</strong>：探索过程长、中间噪音多，但最终结论简短的子问题（如“在整个仓库搜索所有使用了废弃 API 的位置”）。</li>
+<li><strong>收益与优势</strong>：主任务上下文极其干净，主 Agent 的注意力聚焦于核心全局目标，彻底免受几十轮中间探索碎片干扰。</li>
+<li><strong>代价与局限（上下文断层与协调开销）</strong>：
+  <ul>
+    <li><strong>痛点：信息孤岛与上下文断层（Context Disconnect）</strong>：子 Agent 拥有干净独立的上下文，但也意味着它看不到主任务隐式获知的全局背景与用户偏好。若任务派发提示词不够完备，子 Agent 会南辕北辙；若子 Agent 汇报结论过于简略，主 Agent 无法核验底层真实证据。同时，多 Agent 协调会显著拉高耗时与调用成本。</li>
+  </ul>
+</li>
+<li><strong>演进方向</strong>：依赖严密的父子任务契约（明确的目标 Schema、证据要求与 Policy 权限继承，见编排模块）；特定模型生态中，服务商则尝试从底层提供 <strong>G. 供应商服务端原生压缩</strong> 来免去应用层设计复杂度的开销。</li>
+</ul>
+<h4>G. 供应商服务端原生压缩（Provider-Native Compaction）</h4>
+<ul>
+<li><strong>做法</strong>：调用模型服务商专有压缩端点（如 OpenAI Responses API 的 Compaction），由服务端返回不透明的压缩续接数据供下一轮传入。</li>
+<li><strong>适用场景</strong>：固定使用单一模型服务商、希望免去自建摘要 Prompt 的场景。</li>
+<li><strong>收益与优势</strong>：无需客户端编写切分与摘要逻辑，直接复用模型厂商训练有素的内部隐空间压缩。</li>
+<li><strong>代价与局限（黑盒锁定与跨模型断裂）</strong>：
+  <ul>
+    <li><strong>痛点：状态黑盒不可读、跨供应商不可迁移</strong>：服务端返回的是加密或私有的不透明续接数据（continuation blob）。开发者无法审计究竟丢弃了哪些上下文，无法纠正幻觉，更无法在不同模型供应商之间切换复用。</li>
+  </ul>
+</li>
+<li><strong>演进方向</strong>：原生压缩仅适合固定单一服务商的传输与显存加速；生产级系统的全局事实源（Source of Truth）必须始终锚定在本地由 State 与 Context Manager 统一管理的透明记录中。</li>
+</ul>
+</div></div>
+</section>
+<section class="lesson-section" id="module-context-p1-panel-E"><h3>5. 方案横向对比与组合关系</h3><div class="lesson-body"><div class="am-md"><div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>机制</th>
+<th>针对的核心痛点</th>
+<th>引入的新增成本</th>
+<th>典型失败风险</th>
+<th>在演进路线中的位置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>按完整块裁剪</td>
+<td>多轮历史消息持续累积</td>
+<td>协议一致计量 + Turn 分块筛选逻辑</td>
+<td>未标记的早期要求随旧块移出</td>
+<td><strong>阶段 4 MVP（基础预算防线）</strong></td>
+</tr>
+<tr>
+<td>大段结果另存</td>
+<td>单次工具返回长日志或大文件</td>
+<td>产物存储、预览生成与分页补读接口</td>
+<td>预览漏掉关键报错、原文件变动</td>
+<td>阶段 6（按大回执痛点引入）</td>
+</tr>
+<tr>
+<td>历史摘要压缩</td>
+<td>长链路探索过程不能简单丢弃</td>
+<td>额外模型调用、切分点与摘要版本管理</td>
+<td>摘要遗漏硬约束、多次压缩失真</td>
+<td>阶段 6（按长过程痛点引入）</td>
+</tr>
+<tr>
+<td>检索与渐进加载</td>
+<td>候选参考资料或扩展说明过多</td>
+<td>索引构建维护、多轮检索往返</td>
+<td>漏检关键段落、命中过期内容</td>
+<td>阶段 6 / 8（按资料规模引入）</td>
+</tr>
+<tr>
+<td>子任务窗口隔离</td>
+<td>中间搜索试错过程撑爆主窗口</td>
+<td>子任务委派契约、独立预算与结果核验</td>
+<td>交接上下文遗漏、子任务幻觉传播</td>
+<td>阶段 8（按多角色协作引入）</td>
+</tr>
+<tr>
+<td>服务端原生压缩</td>
+<td>特定 API 下协议续接状态增长</td>
+<td>供应商强绑定、服务端压缩计费</td>
+<td>状态黑盒不可读、跨供应商失效</td>
+<td>可选扩展（特定协议适配器）</td>
+</tr>
+<tr>
+<td>Inline &amp; Spill 与链式召回</td>
+<td>持续在线多任务下，主窗口撑爆与长程记忆遗忘的根本矛盾</td>
+<td>将 Context 视为 L1 缓存，近期摘要内联（Inline），长文本与老历史外溢（Spill）存盘，以唯一 ID 引用图按需展开</td>
+<td>链路过深引发多跳工具往返耗时；对引用 ID 提取精度要求高</td>
+<td>前沿自主系统（<a href="ref-super-agent-design.html#super-agent-design">Super-agent</a>）</td>
+</tr>
+</tbody></table></div>
+<p><strong>切勿混淆“前缀缓存（Prefix Caching）”与“上下文预算管理”：</strong>保持系统指令与前文前缀稳定，可以让模型服务商命中前缀缓存，从而降低重复计算的费用与首字延迟；但<strong>缓存命中的 Token 依然完整占用本轮上下文窗口长度</strong>，绝不能用前缀缓存替代输入计量与裁剪。</p>
+</div></div>
+</section>
+<section class="lesson-section" id="module-context-p1-panel-F"><h3>6. 开源与工业界源码依据汇总</h3><div class="lesson-body"><div class="am-md">
+<p>以下固定版本源码与官方文档展示了上述机制在工业界项目中的具体落地位置（完整仓库样本见<a href="ref-research.html#reference-research">方案依据</a>）：</p>
+<ul>
+<li><strong>DeepSeek Super-agent（基于 <code>dsh-superagent-prototype</code> 架构探索）</strong>：
+  <ul>
+  <li><strong>L1 缓存哲学</strong>：将 Context Window 视为高频高速缓存，近期核心信息内联（Inline），超出预算或低频长文本溢出（Spill）存入物理存储。</li>
+  <li><strong>链式召回（Chain of Recall）</strong>：对象赋予唯一 ID 构成底层引用图，模型在需要深层历史时按需发起多跳检索，避免全量历史挤占主窗口（详见<a href="ref-super-agent-design.html#super-agent-design">Super-agent 前沿深度解读</a>）。</li>
+  </ul>
+</li>
+<li><strong>pi（固定提交 <code>9d2ec7ffabe927bfad2214c1cee25b6632a78dcf</code>）</strong>：
+  <ul>
+  <li><a href="https://github.com/earendil-works/pi/blob/9d2ec7ffabe927bfad2214c1cee25b6632a78dcf/packages/agent/src/agent-loop.ts">packages/agent/src/agent-loop.ts</a>：在每次请求模型前依次调用 <code>transformContext</code> 与 <code>convertToLlm</code>。</li>
+  <li><a href="https://github.com/earendil-works/pi/blob/9d2ec7ffabe927bfad2214c1cee25b6632a78dcf/packages/agent/src/harness/compaction/compaction.ts">packages/agent/src/harness/compaction/compaction.ts</a>：<code>shouldCompact</code> 核算窗口与预留额度，<code>findCutPoint</code> 避开 <code>toolResult</code> 寻找安全切分边界，<code>prepareCompaction</code> 生成摘要并保留 <code>retainedTail</code>。</li>
+  <li><a href="https://github.com/earendil-works/pi/blob/9d2ec7ffabe927bfad2214c1cee25b6632a78dcf/packages/agent/src/harness/session/context.ts">packages/agent/src/harness/session/context.ts</a>：<code>buildSessionContext</code> 从最新压缩条目与后续消息重建模型输入视图。</li>
+  </ul>
+</li>
+<li><strong>Deep Agents（固定提交 <code>97f856dcb08264ef78722a4687cab9133ec5fb7a</code>）</strong>：
+  <ul>
+  <li><a href="https://github.com/langchain-ai/deepagents/blob/97f856dcb08264ef78722a4687cab9133ec5fb7a/libs/deepagents/deepagents/middleware/filesystem.py">middleware/filesystem.py</a>：在 <code>wrap_tool_call</code> 边界拦截超大工具输出并另存为文件引用。</li>
+  <li><a href="https://github.com/langchain-ai/deepagents/blob/97f856dcb08264ef78722a4687cab9133ec5fb7a/libs/deepagents/deepagents/middleware/summarization.py">middleware/summarization.py</a>：在 <code>wrap_model_call</code> 边界核算预算、精简旧工具参数并触发历史摘要（对照<a href="https://docs.langchain.com/oss/python/deepagents/context-engineering">官方文档</a>）。</li>
+  </ul>
+</li>
+<li><strong>AgentScope Java Harness（固定提交 <code>40a4a57ad79e82f8505572d3b195d0264ec7efcb</code>）</strong>：
+  <ul>
+  <li><a href="https://github.com/agentscope-ai/agentscope-java/blob/40a4a57ad79e82f8505572d3b195d0264ec7efcb/docs/v2/zh/docs/harness/context.md">docs/v2/zh/docs/harness/context.md</a>：划分稳定指令、历史记录、任务状态与参考资料的优先级预算。</li>
+  <li><a href="https://github.com/agentscope-ai/agentscope-java/blob/40a4a57ad79e82f8505572d3b195d0264ec7efcb/agentscope-harness/src/main/java/io/agentscope/harness/agent/middleware/CompactionMiddleware.java">CompactionMiddleware.java</a> 与 <a href="https://github.com/agentscope-ai/agentscope-java/blob/40a4a57ad79e82f8505572d3b195d0264ec7efcb/agentscope-harness/src/main/java/io/agentscope/harness/agent/memory/compaction/ConversationCompactor.java">ConversationCompactor.java</a>：请求前按阈值裁剪旧工具结果并生成摘要，强制保持工具调用与回执成对。</li>
+  </ul>
+</li>
+<li><strong>Claude Code 与 Codex / OpenAI Responses（官方文档与源码）</strong>：
+  <ul>
+  <li><a href="https://code.claude.com/docs/en/how-claude-code-works">Claude Code 运行机制</a>：常驻规则精简、Skills 按需加载、子任务独立窗口，接近窗口上限时先清理旧工具输出再压缩历史。</li>
+  <li><a href="https://learn.chatgpt.com/docs/config-file/config-reference">Codex 配置参考</a>与 <a href="https://developers.openai.com/api/docs/guides/compaction">OpenAI Responses 压缩指南</a>：公开自动压缩阈值配置与服务端原生压缩协议。</li>
+  </ul>
+</li>
+</ul>
+</div></div>
+</section>
+<section class="lesson-section" id="module-context-p1-panel-G"><h3>7. 场景推演：不同策略在同一个长任务中的表现</h3><div class="lesson-body"><div class="am-md"><p>回到开头的长任务场景，假设一次持续 30 轮的任务经历了以下四个关键节点：</p>
+<ul>
+<li><strong>第 1 轮（用户）</strong>：“写一份活动通知，用中文，时间统一写 UTC，定稿前先不要覆盖原文件。”</li>
+<li><strong>第 10 轮（工具回执）</strong>：读取了 50 页的往期活动记录与长日志。</li>
+<li><strong>第 20 轮（用户）</strong>：“把通知末尾的日程改用三列表格呈现。”</li>
+<li><strong>第 30 轮（用户）</strong>：“沿用前面的规则，继续完成最终版通知。”</li>
+</ul>
+<p>不同策略在该场景下的真实效果对比：</p>
+<ul>
+<li><strong>仅按完整块裁剪（不标记必需块）</strong>：完整保留了第 20 轮的三列表格要求和近期工具配对，但第 1 轮的“UTC 时间”因时间最早被整块移出；<strong>改进方式</strong>：支持显式标记必需历史块（如保留 <code>T1</code>）或提取结构化任务约束。</li>
+<li><strong>仅做历史摘要</strong>：能把前 20 轮浓缩成一段话，但摘要模型可能漏掉“UTC 时间”或把“先不要覆盖原文件”误缩写为“准备写入原文件”（因此在保留关键要求原文的同时，写入动作仍须由独立 <a href="module-policy.html#module-policy">Policy</a> 拦截兜底）。</li>
+<li><strong>仅另存大段工具结果</strong>：消除了第 10 轮 50 页长日志占用的巨量体积，但无法阻止 30 轮对话消息本身的持续增长。</li>
+<li><strong>仅做外部资料检索</strong>：能按关键词查到往期活动片段，但不知道用户在第 20 轮口头改过表格格式。</li>
+<li><strong>分阶段组合演进</strong>：先在<strong>阶段 4</strong> 实现“预算计量 + 必需块保护 + 按完整 Turn 整块裁剪”守住窗口底线；在<a href="stage-6.html#stage-6">阶段 6</a>针对长日志选择“大结果另存预览”，针对超长探索过程选择“历史摘要”。</li>
+</ul>
+</div></div>
+</section>
+<section class="lesson-section" id="module-context-p2-panel-A"><h3>8. 本项目当前选择与演进路线</h3><div class="lesson-body"><div class="am-md">
+<ul>
+<li><strong>当前历史来源</strong>：<code>SessionLog.history_turns()</code> 从 JSONL 还原已完成的完整任务块；也可直接提供内存历史。原始历史与本次模型输入分开保存。</li>
+<li><strong>当前已实现（<a href="stage-4.html#stage-4">阶段 4 MVP：上下文管理与预算</a>）</strong>：选择 <strong>共用协议编码的离线体积估算 + 输出预留核算 + 必需内容保护 + 按完整用户任务（<code>Turn</code>）从旧到新确定性裁剪 + 每次 <code>model.invoke()</code> 前复核 + 返回裁剪决策清单</strong>。
+  <ul>
+  <li><strong>为什么首版选这一组合</strong>：复用阶段 3 已闭合的 <code>Turn</code> 边界即可 100% 保证 <code>ToolCall</code> 与 <code>ToolResult</code> 配对不断裂；纯函数逻辑无需额外消耗模型 Token 生成摘要，行为完全确定、易于在本地做精确手算与边界验证。</li>
+  </ul>
+</li>
+<li><strong>计量范围</strong>：当前以输入 JSON 的 UTF-8 字节数保守估算 Token，不是供应商的精确计数。应用设置窗口额度与安全余量，可按模型替换计量器；具体配置见<a href="stage-4.html#stage-4-budget">阶段 4</a>。</li>
+<li><strong>后续按需扩展</strong>：大段工具结果另存与分页补读、历史摘要压缩（Compaction）、按需资料检索（RAG）与跨会话长期记忆（Memory）。</li>
+</ul>
+</div></div>
+</section>
+<section class="lesson-section" id="module-context-p2-panel-B"><h3>9. 期望达到的效果</h3><div class="lesson-body"><div class="am-md">
+<p>将 Context Manager 接入闭环后，<strong>期望达到的效果：</strong></p>
+<ul>
+<li><strong>原始记录零破坏</strong>：无论本轮请求省略了多少旧任务，<code>SessionLog</code> 文件或内存中的原始完整历史始终原样保留。</li>
+<li><strong>调用回执严格配对</strong>：筛选后的本轮输入中，所有工具调用（<code>ToolCall</code>）与工具回执（<code>ToolResult</code>）均成对闭合，绝不触发协议配对错误。</li>
+<li><strong>必需约束严格受保</strong>：系统指令、显式标记的必需历史（如第 1 轮的 UTC 要求）与当前正在执行的任务消息优先保留；若仅必需内容已超出预算，在请求模型前直接报错停止。</li>
+<li><strong>循环内动态复核</strong>：同一任务内工具返回大段回执后，下一步请求模型前自动重新计量与筛选，防止循环中途撑爆窗口。</li>
+<li><strong>取舍决策透明可查</strong>：每次构建均返回预算上限、保留块列表、省略块列表与最终计量值，一眼分清“是信息没发给模型，还是发了但模型没遵守”。</li>
+</ul>
+</div></div>
+</section><nav class="chapter-nav" id="chapter-nav" aria-label="页面导航"></nav></article><footer class="footer"><p>直接维护本页 HTML；通用原理与阶段实践通过链接关联。</p></footer></div></main></div>
+</body></html>

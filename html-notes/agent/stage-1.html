@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>阶段 1：拆分单文件，定义模块接口 · Study Notes</title>
+<script src="../assets/boot.js"></script>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
+<script src="../assets/tutorial.js" defer></script>
+</head>
+<body>
+<div class="layout"><aside class="sidebar">
+    <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+          <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+<main class="content"><div class="reading"><p class="reading-rule"><a href="overview.html#overview">← 教程总目录</a></p><article class="chapter" id="stage-1">
+<header class="chapter-header"><span class="kind">已实现 · Tools 与 Model 第一版</span><h2>阶段 1：拆分单文件，定义模块接口</h2></header>
+<div class="am-md"><p>在阶段 0 的单文件脚本里，循环控制、SDK 协议转换和文件读取混写在一起——每新增一个工具就要改一次 <code>if/else</code> 分发，切换模型服务也要改动主循环。本阶段将单文件拆分为三个职责单一的模块：<strong>Tools 负责工具注册与执行，Model 负责模型通信与协议转换，Runner 负责推进循环。</strong></p></div>
+<section class="lesson-section" id="stage-1-p1-panel-A"><h3>1. Tools：定义工具，统一注册与执行</h3><div class="lesson-body"><div class="am-md">
+<p>通用原理见 <a href="module-tools.html#module-tools">Tools 模块教程</a>。在当前实现中，<code>ToolDefinition</code> 保存工具名、功能说明、参数模型、执行函数与权限声明；<code>ToolRegistry</code> 按名称查找工具，统一完成参数校验、权限检查（阶段 2 展开）、函数执行与回执封装。当前默认注册 <code>list_files</code>、<code>read_file</code>、<code>search_text</code> 和 <code>write_file</code> 四个工具。</p>
+<ol id="stage-1-tools-reading">
+<li><strong><a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/tools/contracts.py">工具接口契约（contracts.py）</a></strong>：定义 <code>ToolDefinition</code>、<code>ToolSpec</code>、<code>ToolCall</code>、<code>ToolResult</code> 与 <code>ToolExecutor</code> 协议。</li>
+<li id="stage-1-p1-panel-B"><strong><a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/tools/registry.py">工具注册表（registry.py）</a></strong>：负责工具注册、Schema 生成、参数校验、统一权限检查与异常转换。</li>
+<li><strong><a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/tools/filesystem.py">本地文件工具（filesystem.py）</a></strong>：各个工具均为普通函数，共用工作目录路径与资源检查。</li>
+</ol>
+<p id="stage-1-tools-errors">所有工具在当前进程内同步执行：非法参数和预期的文件操作失败统一包装为 <code>ToolResult</code> 回执返回给模型；重复注册或代码 Bug 则直接抛出异常。</p>
+</div>
+<details><summary>展开当前工具执行流程</summary><figure class="am-diagram am-flow" id="stage-1-p1-panel-C"><img class="lesson-svg" src="../assets/agent/diagrams/diagram-stage-1-tools.svg" width="700" height="510" alt="当前工具执行流程：查找、校验、识别动作、统一授权、获准执行、返回回执" loading="lazy"></figure></details>
+<div class="am-md"><p id="stage-1-p1-panel-D"><strong>如何新增工具</strong>：只需编写一个普通 Python 函数，定义参数模型、所需权限和路径参数名，再调用 <code>register()</code> 注册即可，无需修改 <code>registry.py</code> 或 <code>Runner</code>。</p></div>
+</div></section>
+<section class="lesson-section" id="stage-1-model"><h3>2. Model：统一请求与回复，隔离 SDK 协议</h3><div class="lesson-body"><div class="am-md">
+<p>通用原理见 <a href="module-model.html#module-model">Model 模块教程</a>。当前由 <code>LLMService.invoke()</code> 接收统一的 <code>ModelRequest</code>，返回 <code>ModelResponse</code> 或抛出 <code>ModelError</code>。API Key、Base URL 与 SDK 客户端生命周期均由服务内部管理，并通过 <code>OpenAIChatModel</code> 适配 Chat Completions 协议。</p>
+<ol>
+<li><strong><a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/models/contracts.py">模型接口契约（contracts.py）</a></strong>：定义 <code>Model</code> 协议、<code>ModelRequest</code>、<code>ModelResponse</code> 与内部消息类型。</li>
+<li><strong><a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/models/service.py">模型服务（service.py）</a></strong>：<code>LLMService</code> 在初始化时读取配置并创建 SDK 客户端，通过 <code>invoke()</code> 转发请求，通过 <code>close()</code> 释放连接。</li>
+<li><strong><a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/models/openai_chat.py">协议适配器（openai_chat.py）</a></strong>：负责将内部消息编码为 SDK 格式、发起网络请求、解码响应并转换异常。</li>
+</ol>
+<p>每次模型响应除了保留文本、工具调用 ID、停止原因和 Token 用量外，还会原样保留 <a href="ref-glossary.html#reference-glossary">continuation data</a>（模型服务要求在下一轮请求中继续携带的协议数据，如推理项），并在下一轮请求时由适配器自动编码带回。遇到输出截断、拒答、协议错误或连接失败时，直接抛出错误停止循环。</p>
+</div></div></section>
+<section class="lesson-section" id="stage-1-tools-loop-interface"><h3>3. Runner：通过统一接口串联模型与工具</h3><div class="lesson-body"><div class="am-md">
+<p>从入口 <a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/__main__.py">main()</a> 到 <a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/application.py">run_task()</a>，应用层按顺序完成组装：接收用户任务 → 配置工作目录 <code>workspace</code> 与权限 <code>policy</code> → 创建 <code>ToolRegistry</code> 与 <code>LLMService</code> → 调用 <a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/runner.py">run_agent()</a> → 在 <code>finally</code> 中关闭模型连接并返回结果。</p>
+<p>进入 <code>run_agent()</code> 后，Runner 自身不再耦合任何 SDK 字段或具体工具函数，只按固定步骤推进循环：</p>
+<ol>
+<li><strong>请求模型</strong>：读取工具注册表的 <code>specs</code>，连同当前消息序列组装为 <code>ModelRequest</code>，调用 <code>model.invoke()</code>。</li>
+<li><strong>保存并检查响应</strong>：将完整的 <code>ModelResponse</code> 加入消息序列，确认响应正常结束。</li>
+<li><strong>分发工具调用</strong>：若响应包含 <code>ToolCall</code>，逐个交由 <code>tools.execute()</code> 执行，将返回的 <code>ToolResult</code> 追加到消息序列，继续下一轮模型请求。</li>
+<li><strong>返回最终结果</strong>：若无工具调用且回答非空，则返回包含最终回答与工具回执列表的 <code>RunResult</code>；若达到步数上限仍未结束，则报错停止。</li>
+</ol>
+<p>模块间的黑盒契约详见 <a href="module-tools.html#module-tools-loop-interface">Runner ↔ Tools</a> 与 <a href="module-model.html#module-model-loop-interface">Runner ↔ Model</a>。</p>
+</div><div class="am-md">
+<h4 id="stage-1-code-structure">3.1 对照源码看函数、类与协议</h4>
+<p><code>main()</code>、<code>run_task()</code> 和 <code>run_agent()</code> 是函数；<code>LLMService</code> 持有 SDK 客户端与 <code>OpenAIChatModel</code> 适配器；<code>ToolRegistry</code> 持有按名称索引的 <code>ToolDefinition</code>；<code>Model</code> 与 <code>ToolExecutor</code> 则是 Runner 依赖的接口协议（Protocol）。</p>
+<figure class="am-diagram"><img class="lesson-svg" src="../assets/agent/diagrams/stage-1-code-structure.svg" width="1000" height="830" alt="当前函数和类关系：main 调用 run_task 和 run_agent，模型服务持有适配器，工具注册表持有函数注册项" loading="lazy"><figcaption>当前源码中模型、工具与 Runner 的连接关系。</figcaption></figure>
+<h4 id="stage-1-call-flow">3.2 沿一次 read_file 调用追踪完整链路</h4>
+<ol><li><strong>组装注册表与模型服务</strong>：<a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/application.py">run_task()</a> 创建 <code>ToolRegistry(DEFAULT_TOOLS, workspace, policy)</code>（根据参数模型生成工具 Schema）与 <a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/models/service.py">LLMService</a>，一并传给 <code>run_agent()</code>。</li>
+<li><strong>编码并请求模型</strong>：Runner 构造 <code>ModelRequest</code> 调用 <code>LLMService.invoke()</code>，内部委托 <a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/models/openai_chat.py">OpenAIChatModel.invoke()</a> 完成消息编码、SDK 调用与响应解码，返回 <code>ModelResponse</code>。</li>
+<li><strong>校验并执行工具</strong>：Runner 将 <code>ToolCall</code> 交给 <code>ToolRegistry.execute()</code>。注册表完成参数校验与 Policy 权限检查后，调用 <code>read_file()</code> 读取文件，将结果封装为 <code>ToolResult</code> 返回。</li>
+<li><strong>进入下一轮并收尾</strong>：完整模型响应与工具回执进入下一轮请求；得出最终回答后返回 <code>RunResult</code>，并在 <code>finally</code> 块中关闭模型服务连接。</li></ol>
+<h4 id="stage-1-data">3.3 运行期数据保存在哪里</h4>
+<p>工具定义、参数对象与网络连接均保存在内存中；单次任务的消息序列维护在 Runner 内存列表里（跨进程持久化保存见<a href="stage-3.html#stage-3">阶段 3</a>）。</p>
+</div></div></section>
+<section class="lesson-section" id="stage-1-run"><h3 id="stage-1-tools-run">4. 运行与验证</h3><div class="lesson-body">
+<figure class="am-codeblock"><figcaption class="am-code-head"><span class="am-code-title">项目根目录执行 · 沿用 .env 配置，会请求真实模型</span><span class="am-code-lang">bash</span></figcaption><pre class="am-code"><code data-lang="bash">uv sync --locked
+uv run python -m learn_agent "在资料中找到验收标记，告诉我来源和行号"
+</code></pre></figure>
+<div class="am-md"><h4 id="stage-1-p1-panel-E">期望达到的效果</h4>
+<ul>
+<li id="stage-1-tools-extension"><strong>模块解耦可扩展</strong>：新增工具只需编写普通函数并调用 <code>register()</code>，无需修改 <code>registry.py</code> 和 <code>Runner</code>；替换模型协议适配器也无需改动任何工具实现。</li>
+<li><strong>调用与协议数据完整传递</strong>：工具回执通过 <code>call_id</code> 精确关联，模型完整响应与 continuation 协议数据自动带入下一轮请求。</li>
+<li><strong>错误边界严格分流</strong>：预期的工具执行失败作为回执反馈给模型；模型输出截断、拒答或网络请求失败则立即停止，绝不误触发工具执行。</li>
+</ul>
+<p>在本地执行 <code>uv run pytest</code>，对应单元测试见 <a href="https://github.com/pillarliang/my-agent/blob/main/tests/test_tools.py">test_tools.py</a> 与 <a href="https://github.com/pillarliang/my-agent/blob/main/tests/test_models.py">test_models.py</a>。</p>
+</div></div></section>
+<nav class="chapter-nav" id="chapter-nav" aria-label="页面导航"></nav></article><footer class="footer"><p>直接维护本页 HTML；通用原理与阶段实践通过链接关联。</p></footer></div></main></div>
+</body></html>

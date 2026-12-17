@@ -18,3 +18,8 @@
 ## 书籍清单与详细执行流程
 
 写技术书逐章 HTML 笔记时（如《Learning Go》、关系型数据库书籍），先读取并执行 `../.agents/skills/html-book-notes/SKILL.md` 中的书目 PDF 路径与完整步骤。
+
+## `agent/` 专题（Learn Agent）
+
+* 内容迁移自 `learn-agent/docs/`（中文版，英文译本未迁入），各页平铺在 `agent/` 下：`overview.html` 总目录、`module-*.html` 模块原理、`guide-*.html` 专题导读、`ref-*.html` 参考资料、`stage-*.html` 阶段实践；图片在 `../assets/agent/`。
+* 续写或修改这些页面时，除本文件规则外，同时遵循该教程自带的写作规范 `agent/WRITING.md`；文中指向源码仓库的链接统一写成 `https://github.com/pillarliang/my-agent/blob/main/...`。

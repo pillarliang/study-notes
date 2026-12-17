@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>当前最小骨架与未来模块蓝图 · Study Notes</title>
+<script src="../assets/boot.js"></script>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
+<script src="../assets/tutorial.js" defer></script>
+</head>
+<body>
+<div class="layout"><aside class="sidebar">
+    <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+          <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+<main class="content"><div class="reading"><p class="reading-rule"><a href="overview.html#overview">← 教程总目录</a></p><article class="chapter" id="architecture-agent-harness"><header class="chapter-header"><span class="kind">架构参考 · 对照当前实现与演进蓝图</span><h2>当前最小骨架与未来模块蓝图</h2></header><div class="am-md"><p>本页汇总了项目从单文件最小闭环（阶段 0）到模块化架构（阶段 1–4）的当前真实调用链路，以及完整 Agent Harness 的未来扩展蓝图。</p></div><section class="lesson-section" id="architecture-agent-harness-p1-panel-A"><h3>1. 阶段 0：单文件最小 Agent Loop</h3><div class="lesson-body"><figure class="am-diagram am-seq"><img class="lesson-svg" src="../assets/agent/diagrams/diagram-stage-0-1-panel-A-1.svg" width="481" height="454" alt="时序图：Runner、ModelAdapter、ReadOnlyTool" loading="lazy"></figure><div class="am-md"><ul>
+<li><strong>源码位置</strong>：<code>examples/00_plain_loop.py</code>。</li>
+<li><strong>调用链路</strong>：<code>run_agent</code> 直接组装消息与工具定义并调用模型 SDK → 收到工具调用后经 <code>execute_tool</code> 分发给 <code>read_file</code> → 将真实文件回执追加回消息列表进入下一轮，直到模型直接给出文本回复（详见<a href="stage-0.html#stage-0">阶段 0</a>）。</li>
+</ul></div></div></section><section class="lesson-section" id="architecture-tools-current"><h3>2. 阶段 1–2：模块化 Tools 与 Policy 授权链路</h3><div class="lesson-body"><figure class="am-diagram am-flow"><img class="lesson-svg" src="../assets/agent/diagrams/diagram-stage-1-tools.svg" width="700" height="510" alt="阶段 1 当前工具执行与失败结果返回流程" loading="lazy"></figure><div class="am-md"><ul>
+<li><strong>装配关系</strong>：应用层在创建 <code>ToolRegistry</code> 时注入工作目录与 <code>Policy</code>，<code>Runner</code> 只依赖抽象的 <code>ToolExecutor</code> 接口。</li>
+<li><strong>执行与拦截</strong>：注册表统一完成参数校验、识别操作类型（如只读、新建或覆盖文件）并询问 <code>Policy.evaluate()</code>；获准后才调用底层文件函数，被拒或预期内失败均转为结构化 <code>ToolResult</code> 返回给模型（详见<a href="stage-1.html#stage-1">阶段 1</a> 与<a href="stage-2.html#stage-2">阶段 2</a>）。</li>
+</ul></div></div></section><section class="lesson-section" id="architecture-agent-harness-p1-panel-B"><h3>3. 阶段 3：会话记录持久化与多轮历史续接</h3><div class="lesson-body"><div class="am-md"><ul>
+<li><strong>状态流转</strong>：每次运行前，<code>Runner</code> 从本地 JSONL 会话存储加载同一会话已完成的历史消息，追加本轮用户问题后进入循环，并将本轮新增的请求、模型响应、工具回执与结束状态按序落盘（详见<a href="stage-3.html#stage-3">阶段 3</a>）。</li>
+</ul></div><figure class="am-diagram am-seq"><img class="lesson-svg" src="../assets/agent/diagrams/stage-3-loop-integration.svg" width="840" height="700" alt="当前实现：会话记录、历史读取与模型和工具循环" loading="lazy"></figure>
+</div></section><section class="lesson-section" id="architecture-context-current"><h3>4. 阶段 4：每次请求前选择上下文</h3><div class="lesson-body"><div class="am-md"><p><code>run_agent()</code> 在每次 <code>model.invoke()</code> 前调用 <code>select_context()</code>。预算不足时整块省略最旧的可选任务，保护系统指令、必需历史与当前消息。原始 JSONL 不裁剪；仅必需内容超限时记录失败并停止。配置和源码见<a href="stage-4.html#stage-4">阶段 4</a>。</p></div></div></section><section class="lesson-section" id="architecture-agent-harness-p1-panel-C"><h3>5. 完整 Agent Harness 参考蓝图（后续演进方向）</h3><div class="lesson-body"><div class="am-md"><p><strong>未来演进蓝图（尚未全部实现）：</strong>在当前核心骨架之上，阶段 4 已通过 <code>select_context()</code> 实现预算与裁剪；后续可按需接入持久化状态恢复与结果检查器（Checker）。图中多个名为 <code>Runner</code> 的节点表示同一次循环中的不同阶段，无需拆分为独立微服务。</p></div><figure class="am-diagram am-flow"><img class="lesson-svg" src="../assets/agent/diagrams/diagram-architecture-agent-harness-1-panel-A-1.svg" width="427" height="1006" alt="流程图：用户任务、Application、AgentDefinition、Runner 准备输入、ContextBuilder、Runner 请求模型、ModelAdapter、Runner 处理回复" loading="lazy"></figure>
+<div class="am-md"><p>各模块的详细边界与跳转入口见<a href="overview.html#system-map">模块职责全景图</a>。</p></div></div></section><nav class="chapter-nav" id="chapter-nav" aria-label="页面导航"></nav></article><footer class="footer"><p>直接维护本页 HTML；通用原理与阶段实践通过链接关联。</p></footer></div></main></div>
+</body></html>

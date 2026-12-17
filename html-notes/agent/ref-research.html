@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>方案依据：源码样本与官方资料 · Study Notes</title>
+<script src="../assets/boot.js"></script>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
+<script src="../assets/tutorial.js" defer></script>
+</head>
+<body>
+<div class="layout"><aside class="sidebar">
+    <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+          <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+<main class="content"><div class="reading"><p class="reading-rule"><a href="overview.html#overview">← 教程总目录</a></p><article class="chapter" id="reference-research"><header class="chapter-header"><span class="kind">当前实现与参考</span><h2>方案依据：源码样本与官方资料</h2></header><div><div class="am-md"><p>本页汇总了各模块教程引用的开源仓库固定提交（Commit）与官方文档链接，方便读者直接对照源码核查实现细节。</p></div></div><div class="am-intro am-md"><div class="am-md"><p>核对日期：<strong>2026-10-18</strong>。以下样本服务于<a href="overview.html#modules">各模块原理教程</a>中的方案对比与演进设计。</p>
+</div></div>
+<section class="lesson-section" id="reference-research-p1-panel-A"><h3>1. 引用依据的三种标注方式</h3><div class="lesson-body"><div class="am-md"><ul>
+<li><strong>源码核对（固定 Commit）</strong>：直接链接到指定提交哈希下的源码文件与核心函数，避免主分支（<code>main</code>）后续变动导致链接失效。阅读时建议从入口函数顺着调用链查看状态更新、失败分支与落盘位置。</li>
+<li><strong>官方文档</strong>：依据核对日公开的官方架构与机制说明，不揣测未公开的内部 Prompt 或隐藏阈值。</li>
+<li><strong>本项目演进设计</strong>：针对 Learn Agent 的教学目标与阶段规划提出的设计方案，与上述外部产品实测区分开。</li>
+</ul>
+</div></div>
+</section>
+<section class="lesson-section" id="reference-research-p1-panel-B"><h3>2. 指定版本的开源源码样本</h3><div class="lesson-body"><div class="am-md"><h4>pi：精简循环与可扩展 Harness</h4>
+<p>固定提交：<a href="https://github.com/earendil-works/pi/commit/9d2ec7ffabe927bfad2214c1cee25b6632a78dcf"><code>9d2ec7ffabe927bfad2214c1cee25b6632a78dcf</code></a>（2026-08-13）：</p>
+<ul>
+<li><a href="https://github.com/earendil-works/pi/blob/9d2ec7ffabe927bfad2214c1cee25b6632a78dcf/packages/agent/src/agent-loop.ts">agent-loop.ts</a>：<code>streamAssistantResponse</code>、<code>transformContext</code> 与 <code>convertToLlm</code> 的调用顺序，以及工具串行/并行分发。</li>
+<li><a href="https://github.com/earendil-works/pi/blob/9d2ec7ffabe927bfad2214c1cee25b6632a78dcf/packages/agent/src/harness/compaction/compaction.ts">Harness compaction.ts</a>：<code>shouldCompact</code>、<code>findCutPoint</code>、<code>prepareCompaction</code> 及摘要生成逻辑。</li>
+<li><a href="https://github.com/earendil-works/pi/blob/9d2ec7ffabe927bfad2214c1cee25b6632a78dcf/packages/agent/src/harness/session/context.ts">session/context.ts</a>：<code>buildSessionContext</code> 将最新压缩条目（含 <code>retainedTail</code>）与后续消息重建为模型输入。</li>
+<li><a href="https://github.com/earendil-works/pi/blob/9d2ec7ffabe927bfad2214c1cee25b6632a78dcf/packages/coding-agent/docs/session-format.md">session-format.md</a>：JSONL 会话存储、父子条目、分支与格式兼容说明。</li>
+</ul>
+<h4>Deep Agents：基于中间件组合 Harness 能力</h4>
+<p>固定提交：<a href="https://github.com/langchain-ai/deepagents/commit/97f856dcb08264ef78722a4687cab9133ec5fb7a"><code>97f856dcb08264ef78722a4687cab9133ec5fb7a</code></a>（2026-10-18）：</p>
+<ul>
+<li><a href="https://github.com/langchain-ai/deepagents/blob/97f856dcb08264ef78722a4687cab9133ec5fb7a/libs/deepagents/deepagents/graph.py">graph.py</a>：<code>create_deep_agent</code> 装配内置/自定义中间件、模型、存储后端与子 Agent。</li>
+<li><a href="https://github.com/langchain-ai/deepagents/blob/97f856dcb08264ef78722a4687cab9133ec5fb7a/libs/deepagents/deepagents/middleware/summarization.py">summarization.py</a>：<code>compute_summarization_defaults</code>、<code>wrap_model_call</code>，以及摘要事件、历史原文另存与输入预算控制。</li>
+<li><a href="https://github.com/langchain-ai/deepagents/blob/97f856dcb08264ef78722a4687cab9133ec5fb7a/libs/deepagents/deepagents/middleware/filesystem.py">filesystem.py</a>：<code>wrap_tool_call</code> 拦截超大工具结果并另存，解耦文件工具与底层存储后端。</li>
+<li><a href="https://github.com/langchain-ai/deepagents/blob/97f856dcb08264ef78722a4687cab9133ec5fb7a/libs/deepagents/deepagents/middleware/memory.py">memory.py</a>：<code>before_agent</code> 加载配置的记忆文件，<code>modify_request</code> 注入本轮请求。</li>
+<li><a href="https://github.com/langchain-ai/deepagents/blob/97f856dcb08264ef78722a4687cab9133ec5fb7a/libs/deepagents/deepagents/middleware/skills.py">skills.py</a> 与 <a href="https://github.com/langchain-ai/deepagents/blob/97f856dcb08264ef78722a4687cab9133ec5fb7a/libs/deepagents/deepagents/middleware/subagents.py">subagents.py</a>：Skill 元数据发现、子任务独立输入构建与结果回传。</li>
+</ul>
+<h4>AgentScope Java：工作区、上下文预算与会话日志</h4>
+<p>固定提交：<a href="https://github.com/agentscope-ai/agentscope-java/commit/40a4a57ad79e82f8505572d3b195d0264ec7efcb"><code>40a4a57ad79e82f8505572d3b195d0264ec7efcb</code></a>（2026-10-18，注：对应 Java 仓库 v2 Harness，与 AgentScope Python 接口不同）：</p>
+<ul>
+<li><a href="https://github.com/agentscope-ai/agentscope-java/blob/40a4a57ad79e82f8505572d3b195d0264ec7efcb/docs/v2/zh/docs/harness/context.md">context.md</a>：稳定指令、动态数据源、优先级筛选与最终请求预算。</li>
+<li><a href="https://github.com/agentscope-ai/agentscope-java/blob/40a4a57ad79e82f8505572d3b195d0264ec7efcb/agentscope-harness/src/main/java/io/agentscope/harness/agent/middleware/CompactionMiddleware.java">CompactionMiddleware.java</a>：模型请求前的上下文压缩触发与超限处理。</li>
+<li><a href="https://github.com/agentscope-ai/agentscope-java/blob/40a4a57ad79e82f8505572d3b195d0264ec7efcb/agentscope-harness/src/main/java/io/agentscope/harness/agent/memory/compaction/ConversationCompactor.java">ConversationCompactor.java</a>：旧工具结果裁剪、摘要生成与保持工具调用/回执成对。</li>
+<li><a href="https://github.com/agentscope-ai/agentscope-java/blob/40a4a57ad79e82f8505572d3b195d0264ec7efcb/docs/v2/zh/docs/harness/memory.md">memory.md</a>、<a href="https://github.com/agentscope-ai/agentscope-java/blob/40a4a57ad79e82f8505572d3b195d0264ec7efcb/docs/v2/zh/docs/harness/session-log.md">session-log.md</a> 与 <a href="https://github.com/agentscope-ai/agentscope-java/blob/40a4a57ad79e82f8505572d3b195d0264ec7efcb/docs/v2/zh/docs/harness/subagent.md">subagent.md</a>：长期记忆整理、持久化执行日志与子任务隔离说明。</li>
+</ul>
+</div></div>
+</section>
+<section class="lesson-section" id="reference-research-p1-panel-C"><h3>3. 官方文档与协议规范对照</h3><div class="lesson-body"><div class="am-md"><div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>参考对象</th>
+<th>采用的公开文档依据</th>
+<th>阅读边界提醒</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Claude Code</td>
+<td><a href="https://code.claude.com/docs/en/how-claude-code-works">运行机制</a>、<a href="https://code.claude.com/docs/en/memory">记忆</a>、<a href="https://code.claude.com/docs/en/sub-agents">子 Agent</a>、<a href="https://code.claude.com/docs/en/permissions">权限</a>、<a href="https://code.claude.com/docs/en/sandboxing">沙箱</a>、<a href="https://code.claude.com/docs/en/hooks">Hooks</a></td>
+<td>仅参考公开行为机制，不推断未公开的内部压缩 Prompt 或固定阈值</td>
+</tr>
+<tr>
+<td>Codex</td>
+<td><a href="https://learn.chatgpt.com/docs/config-file/config-reference">配置参考</a>中的自动压缩阈值、上下文窗口与供应商配置</td>
+<td>不同终端形态（CLI / 桌面 / 云端）可能存在内部实现差异</td>
+</tr>
+<tr>
+<td>OpenAI Responses API</td>
+<td><a href="https://developers.openai.com/api/docs/guides/function-calling">函数调用</a>、<a href="https://developers.openai.com/api/docs/guides/compaction">服务端原生压缩</a></td>
+<td>属于特定协议端点能力，不同于通用 Chat Completions 接口</td>
+</tr>
+<tr>
+<td>OpenAI Agents SDK</td>
+<td><a href="https://developers.openai.com/api/docs/guides/agents/running-agents">运行循环</a>、<a href="https://developers.openai.com/api/docs/guides/agents/orchestration">编排与 Handoff</a>、<a href="https://developers.openai.com/api/docs/guides/agents/integrations-observability">观测</a></td>
+<td>区分客户端 SDK 编排与服务端 API 的职责层次</td>
+</tr>
+<tr>
+<td>LangGraph / LangChain</td>
+<td><a href="https://docs.langchain.com/oss/python/langgraph/persistence">持久化</a>、<a href="https://docs.langchain.com/oss/python/langgraph/interrupts">中断恢复</a>、<a href="https://docs.langchain.com/oss/python/langgraph/graph-api">Graph API</a>、<a href="https://docs.langchain.com/oss/python/langchain/middleware/overview">中间件</a>、<a href="https://docs.langchain.com/oss/python/langchain/long-term-memory">长期记忆</a></td>
+<td>保存节点检查点不等于自动保证外部非幂等工具只执行一次</td>
+</tr>
+<tr>
+<td>Letta / MemGPT</td>
+<td><a href="https://arxiv.org/abs/2310.08560">MemGPT 论文</a>、<a href="https://github.com/letta-ai/letta">Letta 开源仓库</a></td>
+<td>参考其 OS 分层内存思想与模型自管理工具，落地需防范模型幻觉与无效调用</td>
+</tr>
+<tr>
+<td>标准协议与观测评测</td>
+<td><a href="https://modelcontextprotocol.io/specification/2025-11-25/architecture">MCP 2025-11-25</a>、<a href="https://agentskills.io/specification">Agent Skills</a>、<a href="https://opentelemetry.io/docs/specs/otel/trace/api/">OpenTelemetry Trace</a>、<a href="https://github.com/open-telemetry/semantic-conventions-genai">GenAI 语义约定</a>、<a href="https://developers.openai.com/api/docs/guides/evaluation-best-practices">评测最佳实践</a></td>
+<td>接入标准协议后，宿主仍需自行负责权限拦截与业务结果验收</td>
+</tr>
+</tbody></table></div>
+</div></div>
+</section>
+<details class="reference-extra"><summary>延伸阅读资料（按需查阅）</summary><p>以下资料供深入阅读相关工程实践与底层库文档：</p><ul><li><a href="https://github.com/agentscope-ai/agentscope-java">AgentScope Java 官方仓库</a></li><li><a href="https://www.anthropic.com/engineering/building-effective-agents">Building effective agents — Anthropic</a></li><li><a href="https://developers.openai.com/api/docs/guides/agents">Agents Guide — OpenAI</a></li><li><a href="https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope">阿里云百炼 OpenAI Chat 兼容接口说明</a></li><li><a href="https://help.aliyun.com/zh/model-studio/qwen-function-calling">通义千问工具调用（Function Calling）说明</a></li><li><a href="https://github.com/openai/openai-python">openai-python — 官方 Python SDK 仓库</a></li><li><a href="https://www.anthropic.com/engineering/writing-tools-for-agents">Writing effective tools for agents — Anthropic</a></li><li><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">Effective context engineering — Anthropic</a></li><li><a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents">Effective harnesses for long-running agents — Anthropic</a></li><li><a href="https://opentelemetry.io/docs/specs/semconv/gen-ai/">Generative AI semantic conventions — OpenTelemetry</a></li><li><a href="https://docs.astral.sh/uv/guides/projects/">Working on projects — uv</a></li><li><a href="https://docs.pydantic.dev/latest/concepts/models/">Models — Pydantic</a></li><li><a href="https://fastapi.tiangolo.com/advanced/custom-response/">Custom Response — FastAPI</a></li><li><a href="https://fastapi.tiangolo.com/async/">Concurrency and async / await — FastAPI</a></li><li><a href="https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events">Using server-sent events (SSE) — MDN</a></li></ul></details><nav class="chapter-nav" id="chapter-nav" aria-label="页面导航"></nav></article><footer class="footer"><p>直接维护本页 HTML；通用原理与阶段实践通过链接关联。</p></footer></div></main></div>
+</body></html>

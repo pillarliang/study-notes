@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>阶段 2：用 Policy 控制动作权限 · Study Notes</title>
+<script src="../assets/boot.js"></script>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
+<script src="../assets/tutorial.js" defer></script>
+</head>
+<body>
+<div class="layout"><aside class="sidebar">
+    <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+          <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+<main class="content"><div class="reading"><p class="reading-rule"><a href="overview.html#overview">← 教程总目录</a></p><article class="chapter" id="stage-2">
+<header class="chapter-header"><span class="kind">当前代码实现 · 已完成 Policy 第一版</span><h2>阶段 2：用 Policy 控制动作权限</h2></header>
+<section class="lesson-section" id="stage-2-p1-panel-A"><h3>1. 问题起点：如何在执行工具前拦截危险操作？</h3><div class="lesson-body"><div class="am-md">
+<p>当 Agent 具备写入文件的能力（<code>write_file</code>）后，就会带来误改已有文件的风险。考虑以下场景：</p>
+<ul>
+<li><strong>用户</strong>：“把资料整理成一份摘要并保存。”</li>
+<li><strong>模型</strong>：调用 <code>write_file(path="notes.txt", content="...")</code>，试图直接覆盖工作区原有的资料文件。</li>
+</ul>
+<p>如果工具一收到调用就直接落盘，原有资料就会被破坏。因此，程序必须在<strong>真正执行工具函数之前</strong>增加权限检查（<a href="module-policy.html#module-policy">Policy</a>）：允许新建文件，但默认禁止覆盖已有文件。</p>
+<p><strong>期望达到的效果：</strong></p>
+<ul>
+<li><strong>新建文件正常放行</strong>：目标路径不存在时，识别为 <code>create</code> 动作并允许写入。</li>
+<li><strong>覆盖操作严格拦截</strong>：目标路径已存在时，识别为 <code>overwrite</code> 动作并由 Policy 拒绝，<code>write_file()</code> 函数不会执行，原文件内容保持不变。</li>
+<li><strong>拒绝结果可反馈</strong>：拦截后返回带原 <code>call_id</code> 的 <code>policy_denied</code> 回执，供模型知晓原因并调整下一步动作。</li>
+</ul>
+</div></div></section>
+<section class="lesson-section" id="stage-2-p1-panel-B"><h3>2. 选定方案：权限声明 + 注册表统一拦截</h3><div class="lesson-body"><div class="am-md">
+<ul>
+<li><strong>动作如何识别</strong>：工具注册时声明所需权限类别（如 <code>read</code>、<code>list</code>、<code>write</code>）和路径参数名（<code>path_parameter="path"</code>），由共享函数 <code>prepare_action()</code> 结合目标文件是否存在，生成具体的 <code>ActionRequest</code>（如区分 <code>create</code> 与 <code>overwrite</code>）。</li>
+<li><strong>规则如何判断</strong>：<code>Policy</code> 对象保存权限开关与可选的文件名单，通过 <code>evaluate()</code> 方法按条件分支返回 <code>PolicyDecision</code>。</li>
+<li><strong>在哪里拦截执行</strong>：在 <code>ToolRegistry.execute()</code> 入口处集中检查——Policy 拒绝则直接返回 <code>policy_denied</code> 回执；获准后才调用实际工具函数。普通工具函数无需自己编写权限判断逻辑。</li>
+</ul>
+
+<h4>为什么要在注册时声明权限元数据？</h4>
+<p>看 <code>WRITE_FILE</code> 的注册定义（<a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/tools/filesystem.py">filesystem.py</a>）：</p>
+<figure class="am-codeblock"><figcaption class="am-code-head"><span class="am-code-title"></span><span class="am-code-lang">python</span></figcaption><pre class="am-code"><code data-lang="python">WRITE_FILE = ToolDefinition(
+    name="write_file",
+    description="写入一个工作区文件...",
+    arguments_model=WriteFileArguments,  # 参数模型：path, content
+    function=write_file,                 # 底层写文件的普通函数
+    permission="write",                  # 声明 1：权限类别为“写入意图”
+    path_parameter="path",               # 声明 2：去参数中找名为 "path" 的字段提取目标路径
+)</code></pre></figure>
+<p>模型发起调用时传过来的只是普通 JSON 字典（如 <code>{"path": "notes.txt", "content": "..."}</code>）。通过声明 <code>permission</code> 与 <code>path_parameter</code>，共享函数 <code>prepare_action()</code> 就能自动提取路径并探查磁盘，避免为每个工具重复编写参数解析与文件探查代码。</p>
+
+<h4>为什么是“注入权限规则”，而不是直接增删工具？</h4>
+<p>在应用启动时（<a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/__main__.py">__main__.py</a>），开发者创建 <code>Policy</code> 实例并作为参数传入 <code>ToolRegistry</code>：</p>
+<figure class="am-codeblock"><figcaption class="am-code-head"><span class="am-code-title"></span><span class="am-code-lang">python</span></figcaption><pre class="am-code"><code data-lang="python">policy = Policy(
+    allow_read=True,
+    allow_create=True,
+    allow_overwrite=False  # 默认禁止覆盖
+)
+
+tools = ToolRegistry(
+    definitions=[LIST_FILES, READ_FILE, WRITE_FILE],
+    workspace=WORKSPACE,
+    policy=policy  # <-- 将规则外部注入工具注册表
+)</code></pre></figure>
+<p>“工具管能力，Policy 管开关”。通过外部注入 Policy 管理权限，具有三大工程优势：</p>
+<ul>
+<li><strong>支持细粒度白名单</strong>：例如设置 <code>Policy(allow_create=False, create_files=frozenset([Path("notes.txt")]))</code>，能做到“全局只读，但特批允许新建某一个文件”，这是直接删掉工具做不到的。</li>
+<li><strong>具备因果感知与友好解释</strong>：模型调用未授权工具时会收到结构化的 <code>policy_denied</code> 回执，能礼貌向用户解释“该操作已被安全策略拦截”，而不是因找不到工具而产生幻觉。</li>
+<li><strong>工具集统一，环境动态切换</strong>：同一套代码和工具定义，只需在启动时注入不同的 Policy 实例，就能无缝切换“只读模式”、“沙箱新建模式”或“生产覆盖模式”。</li>
+</ul>
+</div>
+<figure class="am-diagram am-seq"><img class="lesson-svg" src="../assets/agent/diagrams/diagram-policy-loop-interface.svg" width="940" height="380" alt="当前实现：Runner 提交写入调用，Tools 按声明识别为覆盖，ToolRegistry 询问 Policy，拒绝后不调用 write_file，返回 policy_denied" loading="lazy"><figcaption>当前实现：权限声明生成动作，注册表统一调用 Policy，获准才执行。</figcaption></figure>
+</div></section>
+<section class="lesson-section" id="stage-2-policy-code"><h3>3. 源码追踪：一次覆盖请求是如何被拦截的？</h3><div class="lesson-body"><div class="am-md">
+<h4 id="stage-2-code-structure">3.1 函数、类与权限数据对象的关系</h4>
+<p><code>Policy</code> 负责保存规则并执行判断，<code>PolicyEvaluator</code> 是注册表依赖的协议；<code>prepare_action()</code> 与 <code>write_file()</code> 是普通函数；<code>ActionRequest</code>、<code>PolicyDecision</code>、<code>ToolCall</code> 和 <code>ToolResult</code> 是传递请求、决定与回执的数据类。</p>
+<figure class="am-diagram"><img class="lesson-svg" src="../assets/agent/diagrams/stage-2-code-structure.svg" width="1000" height="690" alt="阶段 2 函数和类关系：ToolRegistry 校验参数，调用 prepare_action 和 Policy，仅获准后调用 write_file" loading="lazy"><figcaption>当前实现：注册表依次调用动作识别函数、Policy 和实际工具函数。</figcaption></figure>
+<h4 id="stage-2-call-flow">3.2 一次覆盖请求的完整调用顺序（5 步协同闭环）</h4>
+<p>当一个外部配置了“禁止覆盖”策略的 Agent 面临覆盖写时，系统经历以下确定性的 5 步协同闭环：</p>
+<ul>
+<li><strong>步骤 1（启动注入 · <a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/__main__.py">__main__.py</a>）</strong>：开发者在启动时创建 <code>Policy(allow_create=True, allow_overwrite=False)</code> 并传入 <code>ToolRegistry</code>。</li>
+<li><strong>步骤 2（模型表达意图 · <a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/runner.py">runner.py</a>）</strong>：模型发出工具调用 <code>write_file(path="notes.txt", content="...")</code>。<strong>模型只表达业务意图并给出参数，绝不决定自己是新建还是覆盖</strong>。</li>
+<li><strong>步骤 3（系统探查物理状态 · <a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/tools/permissions.py">prepare_action()</a>）</strong>：<code>ToolRegistry</code> 根据 <code>path_parameter="path"</code> 提取目标路径 <code>notes.txt</code>，调用 <code>lstat()</code> 探查物理磁盘。发现目标文件已存在，客观判定为覆盖写，生成 <code>ActionRequest(operation="overwrite", resource="notes.txt")</code>（此时尚未写文件）。</li>
+<li><strong>步骤 4（策略审查 · <a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/policy.py">Policy.evaluate()</a>）</strong>：<code>ToolRegistry</code> 询问注入的 Policy。Policy 检查发现 <code>allow_overwrite=False</code>，返回 <code>PolicyDecision(allowed=False, reason="禁止覆盖已有文件")</code>。</li>
+<li><strong>步骤 5（安全拦截与回执 · <a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/tools/registry.py">ToolRegistry.execute()</a>）</strong>：<code>ToolRegistry</code> 看到 <code>allowed=False</code>，立即阻断物理写入，磁盘原文件毫发无损，并向 Runner 返回带有原 <code>call_id</code> 与拦截原因的 <code>ToolResult(status="policy_denied")</code>。</li>
+</ul>
+</div><div class="am-md">
+<h4 id="stage-2-data">3.3 规则配置与拒绝回执保存在哪里</h4>
+<p><code>Policy</code> 的权限开关与白名单保存在应用内存中；当动作被拒绝时，<code>policy_denied</code> 作为标准 <code>ToolResult</code> 追加到当次运行的 <code>messages</code> 列表中，供下一轮模型请求读取。</p>
+</div></div></section>
+<section class="lesson-section" id="stage-2-p1-panel-C"><h3>4. 运行禁止覆盖实验</h3><div class="lesson-body">
+<figure class="am-codeblock"><figcaption class="am-code-head"><span class="am-code-title">通过真实工具先新建、再请求覆盖；不调用模型</span><span class="am-code-lang">bash</span></figcaption><pre class="am-code"><code data-lang="bash">uv run python -m examples.policy_no_overwrite
+</code></pre></figure><div class="am-md"><p><a href="https://github.com/pillarliang/my-agent/blob/main/examples/policy_no_overwrite.py">实验脚本</a>在临时目录中复用与 Runner 完全相同的 <code>ToolRegistry.execute()</code> 路径，连续发起两次写入：</p><ul><li><strong>第一次调用（目标文件不存在）</strong>：识别为 <code>create</code>，写入成功，文件内容为“原内容”。</li><li><strong>第二次调用（目标文件已存在）</strong>：识别为 <code>overwrite</code>，返回 <code>policy_denied</code>（原因：“禁止覆盖已有文件”），再次读取文件仍为“原内容”。</li></ul></div>
+</div></section>
+<section class="lesson-section" id="stage-2-p1-panel-D"><h3>5. 本地测试与实现边界</h3><div class="lesson-body">
+<figure class="am-codeblock"><figcaption class="am-code-head"><span class="am-code-title">真实临时文件与本机 SDK 协议，不请求外部模型</span><span class="am-code-lang">bash</span></figcaption><pre class="am-code"><code data-lang="bash">uv run pytest tests/test_policy.py tests/test_tools.py tests/test_application.py
+</code></pre></figure><div class="am-md">
+<ul>
+<li><strong>动作识别与原文件保护（<a href="https://github.com/pillarliang/my-agent/blob/main/tests/test_policy.py">test_policy.py</a>）</strong>：验证首次写入识别为 <code>create</code>、二次写入识别为 <code>overwrite</code>，且被拒绝后磁盘原文件毫发无损。</li>
+<li><strong>新工具统一受控（<a href="https://github.com/pillarliang/my-agent/blob/main/tests/test_tools.py">test_tools.py</a>）</strong>：验证任何新注册的普通函数都会经过 <code>ToolRegistry</code> 的统一权限检查，拒绝后函数体绝不执行。</li>
+</ul>
+<details class="reference-extra"><summary>当前文件写入工具的底层安全限制</summary><p>获准新建文件后，底层仍采用独占创建模式（<code>x</code> 模式）：若并发请求抢先创建了同名文件，会返回 <code>file_exists</code> 回执而不会演变成覆盖。同时禁止通过符号链接写入，父目录必须已存在，单次写入上限为 16,000 个 UTF-8 字节（当前支持 macOS / Linux）。</p></details>
+</div></div></section>
+<nav class="chapter-nav" id="chapter-nav" aria-label="页面导航"></nav></article><footer class="footer"><p>直接维护本页 HTML；通用原理与阶段实践通过链接关联。</p></footer></div></main></div>
+</body></html>

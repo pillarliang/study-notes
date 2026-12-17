@@ -1441,6 +1441,11 @@ body.shelf-page {
   background: var(--violet-bg);
   border-color: var(--violet-line);
 }
+.shelf-tag--agent {
+  color: var(--sky-ink);
+  background: var(--sky-bg);
+  border-color: var(--b200);
+}
 .shelf-count {
   font-family: var(--font-mono);
   font-size: 11.5px;
@@ -2057,4 +2062,192 @@ html.theme-switching * {
   .reading {
     max-width: none;
   }
+}
+
+/* ── 5. Learn Agent 专题组件（agent/ 目录，迁移自 learn-agent/docs） ── */
+/* 总目录页：Hero、系统模块全景树、分组章节卡片 */
+.hero h1 {
+  font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.35;
+  letter-spacing: -0.03em;
+  margin: 14px 0 18px;
+  color: var(--ink);
+}
+.hero > p {
+  font-size: 16px;
+  color: var(--s600);
+  max-width: 750px;
+}
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 24px 0 28px;
+}
+.hero-actions a {
+  display: inline-block;
+  padding: 9px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.hero-actions .primary {
+  background: var(--btn-primary);
+  color: #ffffff;
+}
+.hero-actions .primary:hover {
+  background: var(--btn-primary-hover);
+}
+.hero-actions .secondary {
+  background: var(--surface);
+  border: 1px solid var(--s200);
+  color: var(--s700);
+}
+.hero-actions .secondary:hover {
+  border-color: var(--b300);
+  color: var(--b700);
+}
+.system-map {
+  padding-top: 36px;
+  scroll-margin-top: 30px;
+}
+.system-map > h2,
+.book-group > h2 {
+  font-size: 25px;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+  margin: 0 0 12px;
+  color: var(--ink);
+}
+.group-description {
+  color: var(--s500);
+  font-size: 14px;
+  margin-bottom: 24px;
+}
+.system-tree,
+.system-tree ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.system-tree > li {
+  margin: 22px 0;
+}
+.system-tree > li > strong {
+  display: block;
+  font-size: 17px;
+  color: var(--ink);
+}
+.system-tree ul {
+  border-left: 1px solid var(--s200);
+  margin: 8px 0 0 8px;
+  padding-left: 20px;
+}
+.system-tree li li {
+  padding: 5px 0;
+  font-size: 14px;
+  line-height: 1.8;
+}
+.system-tree a {
+  color: var(--b600);
+  text-decoration: none;
+}
+.system-tree a:hover {
+  text-decoration: underline;
+}
+.implementation-note {
+  display: block;
+  font-size: 12px;
+  color: var(--s500);
+}
+.book-group {
+  padding-top: 40px;
+  margin-top: 44px;
+  border-top: 1px solid var(--s200);
+  scroll-margin-top: 30px;
+}
+.chapter-card {
+  padding: 12px 18px;
+  border: 1px solid var(--s200);
+  border-radius: 8px;
+  margin: 10px 0;
+  background: var(--surface);
+  transition: border-color 0.15s ease;
+}
+.chapter-card:hover {
+  border-color: var(--b300);
+}
+.chapter-card a {
+  color: var(--b600);
+  text-decoration: none;
+}
+.legacy-archive-body {
+  margin-top: 16px;
+}
+.back-top {
+  display: block;
+  margin-top: 24px;
+  color: var(--b600);
+  text-decoration: none;
+}
+
+/* 正文补充资料折叠块（原文的 reference-extra）与原文里的普通 details */
+.reference-extra {
+  margin: 24px 0;
+  padding: 14px 18px;
+  border: 1px solid var(--s200);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.reference-extra > summary,
+.lesson-body details:not(.am-fold):not(.reference-extra) > summary {
+  cursor: pointer;
+  font-weight: 650;
+  font-size: 14px;
+}
+.reference-extra[open] > summary {
+  margin-bottom: 12px;
+}
+
+/* 文献原图（截图类插图，区别于可放大的 am-diagram 架构图） */
+.am-figure {
+  margin: 20px 0;
+  text-align: center;
+}
+.am-figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.am-figure figcaption {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.am-intro {
+  margin: 12px 0 26px;
+  color: var(--s600);
+}
+
+/* 实战示例框 */
+.example-box {
+  margin: 24px 0;
+  padding: 20px 24px;
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-line);
+  border-inline-start: 4px solid var(--warn);
+  border-radius: 10px;
+}
+.example-box > h4:first-child {
+  margin-top: 0;
+  color: var(--amber-ink);
+}
+.example-box :not(pre) > code {
+  background: var(--surface);
+  border: 1px solid var(--amber-line);
 }

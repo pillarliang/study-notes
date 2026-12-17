@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>阶段 0：跑通独立的最小 Agent Loop · Study Notes</title>
+<script src="../assets/boot.js"></script>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
+<script src="../assets/tutorial.js" defer></script>
+</head>
+<body>
+<div class="layout"><aside class="sidebar">
+    <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+          <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+<main class="content"><div class="reading"><p class="reading-rule"><a href="overview.html#overview">← 教程总目录</a></p><article class="chapter" id="stage-0"><header class="chapter-header"><span class="kind">学习主线 · 已实现</span><h2>阶段 0：跑通独立的最小 Agent Loop</h2></header><div class="am-md"><p>打开 <a href="https://github.com/pillarliang/my-agent/blob/main/examples/00_plain_loop.py">examples/00_plain_loop.py</a>，从 <code>run_agent()</code> 开始阅读。</p></div><section class="lesson-section" id="stage-0-p1-panel-A"><h3>1. 问题起点：最小 Agent Loop 是如何运转的？</h3><div class="lesson-body"><div class="am-md"><p>模型本身无法直接读取本地文件，只能根据每次请求传入的 <code>messages</code> 判断任务进展。一次完整的最小工具循环如下：</p><ul><li><strong>用户</strong>：提出需要读取本地文件的任务。</li><li><strong>程序 → 模型</strong>：发送包含系统指令、用户问题与可用工具声明的 <code>messages</code>。</li><li><strong>模型 → 程序</strong>：返回工具调用请求（例如调用 <code>read_file</code> 读取 <code>notes.txt</code>）。</li><li><em>（系统动作：程序在本地执行 <code>read_file</code>，将读取到的真实文本或报错信息包装为 <code>tool</code> 消息，追加回 <code>messages</code>）</em></li><li><strong>程序 → 模型</strong>：携带追加了工具回执的 <code>messages</code> 发起下一轮请求。</li><li><strong>模型 → 程序</strong>：不再提出工具调用，直接返回最终回答，循环结束。</li></ul></div><figure class="am-diagram am-seq"><img class="lesson-svg" src="../assets/agent/diagrams/diagram-stage-0-1-panel-A-1.svg" width="481" height="454" alt="循环职责示意：请求模型、执行读取工具、反馈结果；这些角色不是本阶段的自定义类" loading="lazy"><figcaption>最小 Agent Loop 职责示意；当前单文件函数与 SDK 类的调用关系见下节。</figcaption></figure></div></section><section class="lesson-section" id="stage-0-p1-panel-B"><h3>2. 核心实现：阅读 run_agent() 主循环</h3><div class="lesson-body"><div class="am-md"><p>在 <a href="https://github.com/pillarliang/my-agent/blob/main/examples/00_plain_loop.py">00_plain_loop.py</a> 的 <code>run_agent()</code> 中，核心控制逻辑由三个关键机制组成：</p><ul><li><strong>工具调用分支</strong>：若模型响应包含 <code>tool_calls</code>，则在本地执行对应函数，把结果追加进 <code>messages</code> 后进入下一轮循环。</li><li><strong>最终回答分支</strong>：若模型未提出工具调用且返回非空文本，则将其作为最终答案返回。</li><li><strong>步数上限与调用关联</strong>：通过 <code>max_steps</code> 防止死循环；通过 <code>assistant.tool_calls[].id</code> 与 <code>tool.tool_call_id</code> 一一配对，让模型在下一轮知道每份回执对应哪次调用。</li></ul>
+<h4 id="stage-0-code-structure">2.1 当前函数与 SDK 类的关系</h4>
+<p>本阶段所有逻辑集中在单文件 <a href="https://github.com/pillarliang/my-agent/blob/main/examples/00_plain_loop.py">00_plain_loop.py</a> 中：<code>main()</code>、<code>run_agent()</code>、<code>execute_tool()</code> 和 <code>read_file()</code> 均为普通函数，直接使用 OpenAI SDK 客户端与字典格式的消息列表。</p>
+<figure class="am-diagram"><img class="lesson-svg" src="../assets/agent/diagrams/stage-0-code-structure.svg" width="1000" height="740" alt="阶段 0 真实调用关系：main 创建 OpenAI，run_agent 请求模型并通过 execute_tool 调用 read_file" loading="lazy"><figcaption>当前单文件实现：函数直接调用 SDK 和文件读取函数；消息只保存在进程内。</figcaption></figure>
+<h4 id="stage-0-call-flow">2.2 从启动到返回的执行流程</h4>
+<ol><li><strong>初始化</strong>：<code>main()</code> 加载环境变量配置，创建 OpenAI SDK 客户端，将任务描述、模型名与工作目录传给 <code>run_agent()</code>。</li>
+<li><strong>发起模型请求</strong>：<code>run_agent()</code> 初始化包含 <code>system</code> 和 <code>user</code> 的 <code>messages</code> 列表，调用 <code>client.chat.completions.create()</code>。</li>
+<li><strong>校验响应并分流</strong>：检查停止原因、拒答与工具调用类型，将正常的 <code>assistant</code> 消息加入 <code>messages</code>；若无工具调用且文本非空，直接返回最终答案。</li>
+<li><strong>执行本地工具</strong>：若有工具调用，<code>execute_tool()</code> 校验工具名、JSON 参数与路径后调用 <code>read_file()</code>。预期的读取失败（如文件不存在）转为错误回执，程序 Bug 则直接向上抛出。</li>
+<li><strong>回写回执并继续</strong>：将回执序列化为带 <code>tool_call_id</code> 的 <code>tool</code> 消息追加到 <code>messages</code>，进入下一轮请求；若达到 <code>max_steps</code> 仍未得出最终答案则报错停止，退出时关闭 SDK 客户端。</li></ol>
+<h4 id="stage-0-data">2.3 数据保存在哪里</h4>
+<p><code>TOOLS</code> 是内存中的工具 Schema 列表，<code>messages</code> 是当次运行的消息列表，进程退出后自动释放。</p>
+</div></div></section><section class="lesson-section" id="stage-0-p1-panel-C"><h3>3. 安装、配置与运行</h3><div class="lesson-body"><div class="am-md"><p>需准备 Python 3.12+ 与 <code>uv</code>。参照 <a href="https://github.com/pillarliang/my-agent/blob/main/.env.example">.env.example</a> 配置有效的 API Key、HTTPS 端点与模型名称（环境变量优先于 <code>.env</code> 文件），在项目根目录执行：</p></div><figure class="am-codeblock"><figcaption class="am-code-head"><span class="am-code-title">项目根目录执行</span><span class="am-code-lang">bash</span></figcaption><pre class="am-code"><code data-lang="bash">uv sync --locked
+uv run python examples/00_plain_loop.py
+</code></pre></figure><div class="am-md"><p>该命令会请求真实模型并消耗 Token（默认最多请求 4 次，关闭 SDK 自动重试）。</p></div></div></section><section class="lesson-section" id="stage-0-p1-panel-D"><h3>4. 工具实现与错误分流：execute_tool() 与 read_file()</h3><div class="lesson-body"><div class="am-md"><p>在 <a href="https://github.com/pillarliang/my-agent/blob/main/examples/00_plain_loop.py">00_plain_loop.py</a> 中按 <code>execute_tool()</code> → <code>read_file()</code> 的顺序阅读，重点关注两层职责边界：</p><ul><li><strong>入口参数校验（<code>execute_tool()</code>）</strong>：模型生成的工具参数属于不可信外部输入，必须在入口处校验工具名与 JSON 格式。</li><li><strong>资源边界控制（<code>read_file()</code>）</strong>：专注检查工作目录越界、符号链接、文件大小与 UTF-8 编码，便于独立测试与后续复用。</li><li><strong>预期失败与异常分流</strong>：文件不存在、路径越界等预期失败会转为结构化回执交回模型，给模型修正参数的机会；而模型连接失败、响应截断或代码 Bug 则立即中止循环，绝不伪装成成功或空内容。</li></ul></div></div></section><section class="lesson-section" id="stage-0-p1-panel-E"><h3>5. 本地实验与自动化检查</h3><div class="lesson-body"><div class="am-md"><p>可通过以下四个实验场景验证循环行为：</p><ol><li><strong>正常读取</strong>：读取 <code>notes.txt</code>，观察工具调用、真实文本回执与下一轮模型输入。</li><li><strong>文件缺失反馈</strong>：请求不存在的文件，验证错误回执能正常传回模型。</li><li><strong>安全边界拦截</strong>：测试越界路径、非 UTF-8 文件或超大文件，验证工具拒绝读取。</li><li><strong>步数上限保护</strong>：让本地测试响应持续请求工具，验证达到 <code>max_steps</code> 时循环准确报错停止。</li></ol></div><figure class="am-codeblock"><figcaption class="am-code-head"><span class="am-code-title">不请求外部模型的本地检查</span><span class="am-code-lang">bash</span></figcaption><pre class="am-code"><code data-lang="bash">uv run pytest
+uv run ruff check learn_agent examples scripts tests
+uv run mypy
+uv run python scripts/check_docs.py
+</code></pre></figure><div class="am-md"><p>本地测试通过本机 HTTP 服务与真实临时文件校验 SDK 协议与控制流；真实模型的工具选择表现则通过运行第 3 节的示例观察。</p></div></div></section><section class="lesson-section" id="stage-0-p1-panel-F"><h3>6. 期望达到的效果</h3><div class="lesson-body"><div class="am-md"><ul><li><strong>调用链路清晰</strong>：能在源码中准确定位发送模型请求、执行本地文件读取、将回执追加回 <code>messages</code> 的具体代码行。</li><li><strong>结果关联准确</strong>：每次工具执行结果都通过 <code>tool_call_id</code> 与模型发起的调用精确配对。</li><li><strong>停止与错误边界明确</strong>：能区分正常给出最终回答、预期工具失败回传模型、以及达到 <code>max_steps</code> 报错停止三种路径。</li></ul><p>下一步进入 <a href="stage-1.html#stage-1">阶段 1</a>：将单文件按职责拆分为独立的模型、工具与循环模块。</p></div></div></section><nav class="chapter-nav" id="chapter-nav" aria-label="页面导航"></nav></article><footer class="footer"><p>直接维护本页 HTML；通用原理与阶段实践通过链接关联。</p></footer></div></main></div>
+</body></html>
