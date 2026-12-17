@@ -94,15 +94,6 @@
     toastTimer = setTimeout(() => toastEl.classList.remove('is-visible'), action ? 5200 : 1800);
   };
 
-  const fileNameOf = (pathLike) => {
-    const clean = (pathLike || '').split('#')[0].split('?')[0];
-    try {
-      return decodeURIComponent(clean.split('/').pop() || '');
-    } catch {
-      return clean.split('/').pop() || '';
-    }
-  };
-
   const getPathSegments = (pathname) =>
     (pathname || '')
       .split('/')
@@ -139,6 +130,10 @@
   };
 
   const rootPrefix = resolveRootPrefix();
+  // 条目 file 可以带子目录（如 agent/modules/loop.html），所以按完整路径判断「是不是当前页」，不能只比文件名
+  const herePath = getPathSegments(location.pathname).join('/');
+  const isCurrentItem = (folderId, item) =>
+    getPathSegments(new URL(`${rootPrefix}${folderId}/${item.file}`, location.href).pathname).join('/') === herePath;
   const isShelfPage = document.body.classList.contains('shelf-page');
   const homeHref = isShelfPage ? '#overview' : `${rootPrefix}index.html`;
 
@@ -375,7 +370,6 @@
     ];
 
     const segments = getPathSegments(location.pathname);
-    const currentFile = segments[segments.length - 1] || '';
     const parentDir = segments[segments.length - 2] || '';
 
     let activeFolderId = '';
@@ -387,7 +381,7 @@
       } else {
         for (const id of orderedIds) {
           const items = (collections[id].groups || []).flatMap((g) => g.items || []);
-          if (items.some((it) => fileNameOf(it.file) === currentFile)) {
+          if (items.some((it) => isCurrentItem(id, it))) {
             activeFolderId = id;
             break;
           }
@@ -483,24 +477,61 @@
         itemsBox.className = 'nav-folder-items';
 
         const itemEntries = [];
-        for (const item of items) {
-          const link = document.createElement('a');
-          link.className = 'chapter-link nav-folder-item';
-          link.href = `${rootPrefix}${folderId}/${item.file}`;
-          link.dataset.navFile = item.file;
-          link.textContent = item.title;
-          if (hasActive && fileNameOf(item.file) === currentFile) {
-            link.classList.add('active');
-            link.setAttribute('aria-current', 'page');
+        const groupEntries = [];
+        const groups = (col.groups || []).filter((g) => (g.items || []).length);
+        const showGroups = groups.length > 1;
+        for (const group of groups) {
+          // 多分组的文件夹（如 agent/）按分组显示小标题；collapsed 分组默认折叠，含当前页时自动展开
+          let box = itemsBox;
+          let groupEl = null;
+          if (showGroups) {
+            const hasCurrent = hasActive && group.items.some((it) => isCurrentItem(folderId, it));
+            if (group.collapsed) {
+              groupEl = document.createElement('details');
+              groupEl.className = 'nav-subgroup';
+              groupEl.open = hasCurrent;
+              const summary = document.createElement('summary');
+              summary.className = 'nav-subgroup-title';
+              summary.textContent = group.title;
+              groupEl.append(summary);
+            } else {
+              groupEl = document.createElement('div');
+              groupEl.className = 'nav-subgroup';
+              const title = document.createElement('div');
+              title.className = 'nav-subgroup-title';
+              title.textContent = group.title;
+              groupEl.append(title);
+            }
+            itemsBox.append(groupEl);
+            box = groupEl;
+            groupEntries.push({
+              el: groupEl,
+              defaultOpen: groupEl.open,
+              text: group.title.toLowerCase(),
+              items: [],
+            });
           }
-          link.addEventListener('click', () => {
-            if (narrowLayout.matches && menu) menu.open = false;
-          });
-          itemsBox.append(link);
-          itemEntries.push({
-            el: link,
-            text: `${item.title} ${item.file}`.toLowerCase(),
-          });
+          for (const item of group.items) {
+            const link = document.createElement('a');
+            link.className = 'chapter-link nav-folder-item';
+            link.href = `${rootPrefix}${folderId}/${item.file}`;
+            link.dataset.navFile = item.file;
+            link.textContent = item.title;
+            if (hasActive && isCurrentItem(folderId, item)) {
+              link.classList.add('active');
+              link.setAttribute('aria-current', 'page');
+            }
+            link.addEventListener('click', () => {
+              if (narrowLayout.matches && menu) menu.open = false;
+            });
+            box.append(link);
+            const itemEntry = {
+              el: link,
+              text: `${item.title} ${item.file}`.toLowerCase(),
+            };
+            itemEntries.push(itemEntry);
+            if (showGroups) groupEntries[groupEntries.length - 1].items.push(itemEntry);
+          }
         }
 
         panelInner.append(itemsBox);
@@ -518,6 +549,7 @@
           manualOpen: hasActive,
           folderText: `${folderId} ${col.folderLabel || ''} ${col.title || ''} ${col.subtitle || ''}`.toLowerCase(),
           items: itemEntries,
+          groups: groupEntries,
         };
 
         const setFolderOpen = (open, updateManual = true) => {
@@ -548,6 +580,10 @@
               entry.badgeEl.textContent = String(entry.items.length);
               entry.setOpen(entry.manualOpen, false);
               for (const item of entry.items) item.el.hidden = false;
+              for (const g of entry.groups) {
+                g.el.hidden = false;
+                if (g.el.tagName === 'DETAILS') g.el.open = g.defaultOpen;
+              }
             }
             countEl.textContent = '';
             return;
@@ -565,6 +601,21 @@
                 found++;
               }
             }
+            for (const g of entry.groups) {
+              const groupMatched = g.text.includes(term);
+              if (groupMatched) {
+                for (const item of g.items) {
+                  if (item.el.hidden) {
+                    item.el.hidden = false;
+                    folderHits++;
+                    found++;
+                  }
+                }
+              }
+              const visible = g.items.some((item) => !item.el.hidden);
+              g.el.hidden = !visible;
+              if (g.el.tagName === 'DETAILS') g.el.open = visible;
+            }
             entry.el.hidden = folderHits === 0;
             entry.badgeEl.textContent = String(folderHits);
             entry.setOpen(folderHits > 0, false);
@@ -581,7 +632,7 @@
     if (activeCol && chapterNavEl) {
       const flatItems = (activeCol.groups || []).flatMap((g) => g.items || []);
       if (flatItems.length) {
-        const idx = flatItems.findIndex((it) => fileNameOf(it.file) === currentFile);
+        const idx = flatItems.findIndex((it) => isCurrentItem(activeFolderId, it));
         const navFrag = document.createDocumentFragment();
 
         const prevLink = document.createElement('a');
@@ -625,7 +676,7 @@
     if (activeCol) {
       const item = (activeCol.groups || [])
         .flatMap((g) => g.items || [])
-        .find((it) => fileNameOf(it.file) === currentFile);
+        .find((it) => isCurrentItem(activeFolderId, it));
       if (item) {
         const rec = JSON.stringify({ folder: activeFolderId, file: item.file, title: item.title, t: Date.now() });
         writeStorage(LAST_READ_KEY, rec);

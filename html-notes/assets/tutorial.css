@@ -1303,6 +1303,42 @@ body {
 .nav-folder-item.active {
   font-weight: 600;
 }
+/* 文件夹内的分组小标题（nav.js 里有多个 groups 时出现，如 agent/）；collapsed 分组用 details 折叠 */
+.nav-subgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nav-subgroup + .nav-subgroup {
+  margin-top: 6px;
+}
+.nav-subgroup-title {
+  padding: 6px 9px 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--s500);
+}
+details.nav-subgroup > summary.nav-subgroup-title {
+  display: block;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  border-radius: 6px;
+}
+details.nav-subgroup > summary.nav-subgroup-title::-webkit-details-marker {
+  display: none;
+}
+details.nav-subgroup > summary.nav-subgroup-title::after {
+  content: ' ▸';
+  color: var(--s400);
+}
+details.nav-subgroup[open] > summary.nav-subgroup-title::after {
+  content: ' ▾';
+}
+details.nav-subgroup > summary.nav-subgroup-title:hover {
+  color: var(--s700);
+}
 .chapter-link.active {
   font-weight: 600;
 }

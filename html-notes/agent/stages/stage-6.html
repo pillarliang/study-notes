@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>阶段 6：长任务支撑：大输出暂存与历史摘要 · Study Notes</title>
+<script src="../../assets/boot.js"></script>
+<link rel="stylesheet" href="../../assets/tutorial.css">
+<script src="../nav.js" defer></script>
+<script src="../../assets/tutorial.js" defer></script>
+</head>
+<body>
+<div class="layout"><aside class="sidebar">
+    <a class="brand" href="../../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+          <a class="chapter-link nav-home-link" href="../../index.html">书架总览</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+<main class="content"><div class="reading"><p class="reading-rule"><a href="../tutorial.html#overview">← 教程总目录</a></p><article class="chapter" id="stage-6"><header class="chapter-header"><span class="kind">后续阶段 · 尚未实现</span><h2>阶段 6：长任务支撑：大输出暂存与历史摘要</h2></header><div class="am-md"><p>阶段 4 实现了基于输入预算的整块硬裁剪，阶段 5 实现了跨会话的项目知识复用。但当单次任务步骤变多、工具输出极大时，单纯的整块硬裁剪会把关键目标裁掉，单步超大回执更会瞬间撑爆上下文。本阶段聚焦长任务执行中的这两大死穴，通过大输出暂存与历史结构化摘要，让长任务能够稳定跑完。</p></div><section class="lesson-section" id="stage-6-p1-panel-A"><h3>1. 问题起点：长任务的两大真实死穴</h3><div class="lesson-body"><div class="am-md">
+<p>在多步长任务或复杂分析场景中，系统往往会遭遇两类确定性的执行失败：</p>
+<p><strong>死穴一：工具单次吐出巨量数据（单步撑爆上下文）</strong></p>
+<ul>
+<li><strong>用户</strong>：“请分析 access.log 中最近的 5 个 500 报错根因。”</li>
+<li><strong>模型</strong>：提出调用 <code>read_file(path="access.log")</code>。</li>
+<li><em>（系统执行工具：日志文件有 10MB、20 万行文本）</em></li>
+<li><em>（模型请求组装：单条 ToolResult 估算超过 80,000 Token，瞬间突破最大预算，任务直接失败报错）</em></li>
+</ul>
+<p><strong>死穴二：多步执行后硬裁剪导致目标遗忘（任务跑偏失忆）</strong></p>
+<ul>
+<li><strong>用户</strong>：“重构 auth 鉴权模块。必须严格兼容旧版 JWT 格式，最后输出重构文件清单。”</li>
+<li><em>（模型连续执行了 16 轮文件检索、读取与单元测试）</em></li>
+<li><em>（触发阶段 4 的整块硬裁剪：前 8 轮交互被全量丢弃）</em></li>
+<li><strong>模型</strong>：“重构已完成。” <em>（完全忘记了必须兼容旧版 JWT 格式的核心约束，也没有输出文件清单）</em></li>
+</ul>
+<p><strong>期望达到的效果：</strong></p>
+<ul>
+<li><strong>单步输出不超限</strong>：无论单次工具返回多大体积，进入模型的载荷绝不突破上下文预算。</li>
+<li><strong>长流程不丢初衷</strong>：即使任务持续 20 步以上，最初的用户 Prompt 与全局验收标准始终受保护。</li>
+<li><strong>中间细节可追溯</strong>：预览与摘要带有明确的磁盘保存路径与偏移指针，必要时模型可定向补读。</li>
+<li><strong>压缩收益可量化</strong>：能明确衡量引入暂存与摘要后，复杂长任务的端到端完成率提升与 Token 节省比例。</li>
+</ul></div></div></section><section class="lesson-section" id="stage-6-p1-panel-B"><h3>2. 机制设计：大输出暂存与历史结构化摘要</h3><div class="lesson-body"><div class="am-md">
+<p>针对上述两大死穴，设计两套相互独立又紧密配合的上下文保护机制：</p>
+<ul>
+<li><strong>大输出本地暂存与首尾预览（Offloading / Preview）</strong>：
+  <ul>
+    <li><strong>触发时机</strong>：工具执行完成、向 Runner 返回结果时，检查回执体积；若超过安全阈值（例如 3,000 字符或 1KB），自动触发拦截。</li>
+    <li><strong>处理动作</strong>：将完整输出原样写入工作区的磁盘暂存文件（如 <code>.learn_agent/artifacts/tool_xxx.txt</code>）。</li>
+    <li><strong>模型载荷</strong>：发给模型的 <code>ToolResult</code> 仅保留【前 500 字符预览】+【后 500 字符预览】，并附带完整文件路径与分页补读提示（如 <code>read_file(offset=..., limit=...)</code>）。</li>
+  </ul>
+</li>
+<li><strong>历史交互块的结构化摘要（Compaction / Summarization）</strong>：
+  <ul>
+    <li><strong>触发时机</strong>：当已完成的历史任务块累计占用超过上下文预算水位线（例如占用达总预算的 50%）时。</li>
+    <li><strong>处理动作</strong>：不再将旧 Turn 整体硬删除，而是将中间连续多轮的“尝试、报错、探查”过程压缩为一条结构化的事实摘要。</li>
+    <li><strong>保护边界</strong>：用户的首条原始 Prompt（包含最初约束与验收条件）和最近一轮交互属于<strong>绝对保护区</strong>，只对中间已完成的工具交互块进行折叠。</li>
+  </ul>
+</li>
+</ul>
+<p><strong>与阶段 4 预算及阶段 5 Memory 的清晰边界：</strong></p>
+<ul>
+<li><strong>阶段 4 上下文预算</strong>：兜底防线。先估算完整体积，超限时执行按任务块的硬裁剪。</li>
+<li><strong>阶段 5 Memory</strong>：管理跨会话的项目规则与约定（<code>workspace/MEMORY.md</code>）。</li>
+<li><strong>阶段 6 长任务机制</strong>：在阶段 4 的硬裁剪发生之前，先用“大输出暂存”压缩单步膨胀，再用“历史结构化摘要”压缩中间过程，尽量避免关键目标被裁剪丢弃。</li>
+</ul></div></div></section><section class="lesson-section" id="stage-6-p1-panel-C"><h3>3. 实现与对照流程</h3><div class="lesson-body"><div class="am-md">
+<h4 id="stage-6-code-structure">3.1 现有代码基础与扩展接入点</h4>
+<p><strong>当前状态：尚未实现大输出暂存与结构化摘要。</strong>现有代码已具备 <a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/runner.py">run_agent()</a>、<a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/tools/registry.py">ToolRegistry</a>、<a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/session.py">SessionLog</a> 与 <a href="https://github.com/pillarliang/my-agent/blob/main/learn_agent/context.py">select_context()</a>。后续长任务机制围绕两处边界接入：</p>
+<figure class="am-diagram"><img class="lesson-svg" src="../../assets/agent/diagrams/stage-6-code-structure.svg" width="1000" height="760" alt="阶段 6 现有 Runner、工具和模型基础，与后续结果处理、资料组织和输入选择职责的关系" loading="lazy"><figcaption>后续扩展接入设计：工具层暂存超大回执，上下文层做结构化压缩与输入组装（虚框代表尚未实现的职责）。</figcaption></figure>
+<h4 id="stage-6-call-flow">3.2 选定机制后的落地步骤</h4>
+<ol>
+<li><strong>定位长任务失败根因</strong>：查询阶段 3 保存的 JSONL 会话记录，确认失败是因为单次工具输出撑爆窗口（死穴一），还是多步执行后阶段 4 硬裁剪导致早期要求丢失（死穴二）。</li>
+<li><strong>实现大输出暂存（Offloading）</strong>：在 <code>ToolRegistry</code> 执行回执返回处拦截大体积文本，将完整内容写入磁盘临时文件，构造带路径指针与首尾预览的 <code>ToolResult</code>。</li>
+<li><strong>实现历史结构化摘要（Compaction）</strong>：实现摘要提取逻辑，将旧任务块的中间交互提炼为结构化关键事实，替换原始冗长消息。</li>
+<li><strong>接入上下文构建流程</strong>：在 <code>select_context()</code> 中优先注入初始要求、结构化摘要与当前轮次，通过阶段 4 预算检查后构造 <code>ModelRequest</code>。</li>
+<li><strong>对照基线量化评测</strong>：在固定多步测试用例上对比引入机制前后的任务完成率、Token 消耗（含生成摘要消耗）与总耗时。</li>
+</ol>
+<h4 id="stage-6-data">3.3 存储与数据结构设计要点</h4>
+<p>长任务支撑所需的数据结构保持轻量，围绕文件与摘要元数据设计：</p>
+<ul>
+<li><strong>暂存文件元数据</strong>：记录关联的会话 ID、Turn ID、工具调用 ID、原始字符数与文件磁盘相对路径。</li>
+<li><strong>结构化摘要记录</strong>：记录被压缩的原始 Turn 起止范围、原始估算 Token 数、摘要正文及生成消耗的 Token。</li>
+</ul>
+<h4>3.4 对照原则</h4>
+<p>每次实验只引入单一机制（先验证暂存，再验证摘要）。记录生成摘要本身带来的 Token 与时间开销，确保长任务优化产生确定性的综合净收益。</p></div></div></section><section class="lesson-section" id="stage-6-p1-panel-D"><h3>4. 期望达到的效果</h3><div class="lesson-body"><div class="am-md"><ul>
+<li><strong>单步输出不超限</strong>：无论单次工具返回多大数据，进入模型的单条消息体积严格受控。</li>
+<li><strong>长流程不丢初衷</strong>：多步长任务始终保护初始用户 Prompt 与全局验收标准，模型执行不跑偏。</li>
+<li><strong>细节按需可追溯</strong>：预览与摘要带有明确的磁盘保存路径与偏移指针，必要时模型可定向补读。</li>
+<li><strong>压缩收益可量化</strong>：能用数据证明引入暂存与摘要后，复杂长任务通过率提升与 Token 节省比。</li>
+</ul></div></div></section><nav class="chapter-nav" id="chapter-nav" aria-label="页面导航"></nav></article><footer class="footer"><p>直接维护本页 HTML；通用原理与阶段实践通过链接关联。</p></footer></div></main></div>
+</body></html>

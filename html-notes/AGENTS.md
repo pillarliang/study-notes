@@ -21,5 +21,5 @@
 
 ## `agent/` 专题（Learn Agent）
 
-* 内容迁移自 `learn-agent/docs/`（中文版，英文译本未迁入），各页平铺在 `agent/` 下：`overview.html` 总目录、`module-*.html` 模块原理、`guide-*.html` 专题导读、`ref-*.html` 参考资料、`stage-*.html` 阶段实践；图片在 `../assets/agent/`。
+* 内容迁移自 `learn-agent/docs/`（中文版，英文译本未迁入），保留原目录结构：`tutorial.html` 总目录、`modules/` 模块原理、`guides/` 专题导读、`reference/` 参考资料、`stages/` 阶段实践；图片在 `../assets/agent/`。侧栏分组沿用原教程侧栏，写在 `agent/nav.js` 的 `groups` 里（`collapsed: true` 的分组默认折叠）；`tutorial.js` 支持条目 `file` 带子目录、文件夹内多分组显示小标题。
 * 续写或修改这些页面时，除本文件规则外，同时遵循该教程自带的写作规范 `agent/WRITING.md`；文中指向源码仓库的链接统一写成 `https://github.com/pillarliang/my-agent/blob/main/...`。
