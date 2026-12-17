@@ -5,6 +5,9 @@
 
   const FOLDER_ORDER = ['go', 'infra', 'work', 'reading'];
   const SIDEBAR_STORAGE_KEY = 'study-notes:sidebar-collapsed';
+  const THEME_STORAGE_KEY = 'study-notes:theme';
+  const LAST_READ_KEY = 'study-notes:last';
+  const POS_KEY_PREFIX = 'study-notes:pos:';
   const initialNavId = window.NOTE_NAV?.id || '';
 
   const readStorage = (key) => {
@@ -17,10 +20,78 @@
 
   const writeStorage = (key, value) => {
     try {
-      localStorage.setItem(key, value);
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
     } catch {
       // Ignore storage failures under restricted file:// or private browsing contexts.
     }
+  };
+
+  const readJSON = (key) => {
+    try {
+      return JSON.parse(readStorage(key) || 'null');
+    } catch {
+      return null;
+    }
+  };
+
+  // ── 0. 深色 / 浅色主题（boot.js 已在绘制前设好，这里兜底并负责切换） ──────────
+  const systemDark = matchMedia('(prefers-color-scheme: dark)');
+  const themePref = () => {
+    const v = readStorage(THEME_STORAGE_KEY);
+    return v === 'light' || v === 'dark' ? v : 'auto';
+  };
+  const applyTheme = (animate = false) => {
+    const pref = themePref();
+    const dark = pref === 'dark' || (pref === 'auto' && systemDark.matches);
+    const root = document.documentElement;
+    if (animate) {
+      root.classList.add('theme-switching');
+      setTimeout(() => root.classList.remove('theme-switching'), 260);
+    }
+    root.dataset.mode = dark ? 'dark' : 'light';
+    for (const btn of document.querySelectorAll('.theme-toggle')) {
+      btn.dataset.pref = pref;
+      const label = isEn
+        ? { auto: 'Theme: follow system', light: 'Theme: light', dark: 'Theme: dark' }[pref]
+        : { auto: '主题：跟随系统（点击切换）', light: '主题：浅色（点击切换）', dark: '主题：深色（点击切换）' }[pref];
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+    }
+  };
+  applyTheme();
+  systemDark.addEventListener('change', () => applyTheme(true));
+  window.addEventListener('storage', (e) => {
+    if (e.key === THEME_STORAGE_KEY) applyTheme(true);
+  });
+
+  // 轻提示条：回到上次位置、复制链接等
+  let toastEl = null;
+  let toastTimer = null;
+  const showToast = (text, action) => {
+    if (!toastEl) {
+      toastEl = document.createElement('div');
+      toastEl.className = 'sn-toast';
+      toastEl.setAttribute('role', 'status');
+      toastEl.setAttribute('aria-live', 'polite');
+      document.body.append(toastEl);
+    }
+    const span = document.createElement('span');
+    span.textContent = text;
+    toastEl.replaceChildren(span);
+    if (action) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = action.label;
+      btn.addEventListener('click', () => {
+        action.onClick();
+        toastEl.classList.remove('is-visible');
+      });
+      toastEl.append(btn);
+    }
+    requestAnimationFrame(() => toastEl.classList.add('is-visible'));
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('is-visible'), action ? 5200 : 1800);
   };
 
   const fileNameOf = (pathLike) => {
@@ -119,6 +190,53 @@
         )
       );
       head.append(collapseBtn);
+    }
+
+    let tools = head.querySelector('.sidebar-tools');
+    if (!tools) {
+      tools = document.createElement('div');
+      tools.className = 'sidebar-tools';
+      collapseBtn.before(tools);
+      tools.append(collapseBtn);
+    }
+
+    if (!document.getElementById('theme-toggle')) {
+      const themeBtn = document.createElement('button');
+      themeBtn.type = 'button';
+      themeBtn.id = 'theme-toggle';
+      themeBtn.className = 'sidebar-toggle theme-toggle';
+      themeBtn.append(
+        createIcon(
+          '0 0 24 24',
+          '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+          'icon-light'
+        ),
+        createIcon('0 0 24 24', '<path d="M20.99 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.78 9.79z"/>', 'icon-dark'),
+        createIcon(
+          '0 0 24 24',
+          '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
+          'icon-auto'
+        )
+      );
+      themeBtn.addEventListener('click', () => {
+        // 循环：跟随系统 → 浅色 → 深色 → 跟随系统
+        const next = { auto: 'light', light: 'dark', dark: 'auto' }[themePref()];
+        writeStorage(THEME_STORAGE_KEY, next === 'auto' ? null : next);
+        applyTheme(true);
+      });
+      tools.prepend(themeBtn);
+      applyTheme();
+    }
+
+    const menuSummary = menu?.querySelector(':scope > summary');
+    if (menuSummary) {
+      menuSummary.replaceChildren(
+        createIcon('0 0 24 24', '<path d="M4 6h16M4 12h16M4 18h10"/>'),
+        document.createTextNode(isEn ? 'Contents' : '目录')
+      );
+      const svg = menuSummary.querySelector('svg');
+      svg.setAttribute('width', '16');
+      svg.setAttribute('height', '16');
     }
 
     let expandBtn = document.getElementById('sidebar-expand');
@@ -502,6 +620,71 @@
         chapterNavEl.replaceChildren(navFrag);
       }
     }
+
+    // 记录「上次读到哪一篇」，书架首页据此显示继续阅读入口
+    if (activeCol) {
+      const item = (activeCol.groups || [])
+        .flatMap((g) => g.items || [])
+        .find((it) => fileNameOf(it.file) === currentFile);
+      if (item) {
+        const rec = JSON.stringify({ folder: activeFolderId, file: item.file, title: item.title, t: Date.now() });
+        writeStorage(LAST_READ_KEY, rec);
+        writeStorage(`${LAST_READ_KEY}:${activeFolderId}`, rec);
+      }
+    }
+    if (isShelfPage) renderShelfResume(collections);
+  };
+
+  const timeAgo = (t) => {
+    const min = Math.max(0, Math.round((Date.now() - t) / 60000));
+    if (isEn) {
+      if (min < 60) return `${min || 1} min ago`;
+      if (min < 1440) return `${Math.round(min / 60)} h ago`;
+      return `${Math.round(min / 1440)} d ago`;
+    }
+    if (min < 60) return `${min || 1} 分钟前`;
+    if (min < 1440) return `${Math.round(min / 60)} 小时前`;
+    return `${Math.round(min / 1440)} 天前`;
+  };
+
+  const findItem = (collections, rec) => {
+    if (!rec || !collections[rec.folder]) return null;
+    return (collections[rec.folder].groups || [])
+      .flatMap((g) => g.items || [])
+      .find((it) => it.file === rec.file);
+  };
+
+  const renderShelfResume = (collections) => {
+    const last = readJSON(LAST_READ_KEY);
+    const lastItem = findItem(collections, last);
+    const hero = document.querySelector('.shelf-hero');
+    if (hero && lastItem && !hero.querySelector('.shelf-resume')) {
+      const box = document.createElement('div');
+      box.className = 'shelf-resume';
+      const label = document.createElement('span');
+      label.textContent = isEn ? 'Continue reading:' : '继续上次阅读：';
+      const link = document.createElement('a');
+      link.href = `${rootPrefix}${last.folder}/${lastItem.file}`;
+      link.textContent = `${lastItem.title} →`;
+      const when = document.createElement('small');
+      when.textContent = `${last.folder} · ${timeAgo(last.t)}`;
+      box.append(label, link, when);
+      hero.append(box);
+    }
+    for (const card of document.querySelectorAll('.shelf-card[data-collection]')) {
+      const id = card.dataset.collection;
+      const rec = readJSON(`${LAST_READ_KEY}:${id}`);
+      const item = findItem(collections, rec);
+      const actions = card.querySelector('.shelf-card-actions');
+      if (!item || !actions || card.querySelector('.shelf-card-resume')) continue;
+      const line = document.createElement('div');
+      line.className = 'shelf-card-resume';
+      const link = document.createElement('a');
+      link.href = `${rootPrefix}${id}/${item.file}`;
+      link.textContent = item.title;
+      line.append(document.createTextNode(isEn ? 'Last read: ' : '上次读到：'), link, document.createTextNode(` · ${timeAgo(rec.t)}`));
+      actions.before(line);
+    }
   };
 
   void initNavigation();
@@ -692,14 +875,62 @@
     else computeActive();
   }
 
-  // ── 4. 架构图弹窗放大查看 ──────────────────────────────────────────────────
+  // 小节标题锚点：悬停出现「#」，点击更新地址栏并复制本节链接
+  for (const sec of lessonSections) {
+    const h3 = sec.el.querySelector(':scope > h3');
+    if (!h3 || h3.querySelector('.heading-anchor')) continue;
+    const anchor = document.createElement('a');
+    anchor.className = 'heading-anchor';
+    anchor.href = `#${sec.id}`;
+    anchor.textContent = '#';
+    anchor.setAttribute('aria-label', isEn ? `Copy link to “${sec.title}”` : `复制本节链接：${sec.title}`);
+    anchor.addEventListener('click', async (e) => {
+      e.preventDefault();
+      history.replaceState(null, '', `#${sec.id}`);
+      sec.el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      try {
+        await navigator.clipboard.writeText(location.href);
+        showToast(isEn ? 'Link copied' : '已复制本节链接');
+      } catch {
+        showToast(isEn ? 'Link is in the address bar' : '本节链接已写入地址栏');
+      }
+    });
+    h3.append(anchor);
+  }
+
+  // ── 4. 架构图弹窗放大查看（页面未手写 dialog 时自动生成） ─────────────────
+  if (!document.getElementById('diagram-view') && document.querySelector('figure.am-diagram')) {
+    const dlg = document.createElement('dialog');
+    dlg.id = 'diagram-view';
+    dlg.setAttribute('aria-labelledby', 'diagram-title');
+    const bar = document.createElement('div');
+    bar.className = 'dialog-bar';
+    const titleSpan = document.createElement('span');
+    titleSpan.id = 'diagram-title';
+    titleSpan.textContent = isEn ? 'Diagram' : '图示';
+    const btns = document.createElement('div');
+    const sizeBtn = document.createElement('button');
+    sizeBtn.id = 'diagram-size';
+    sizeBtn.type = 'button';
+    sizeBtn.textContent = isEn ? 'Actual size' : '原始尺寸';
+    const closeBtn = document.createElement('button');
+    closeBtn.id = 'diagram-close';
+    closeBtn.type = 'button';
+    closeBtn.textContent = isEn ? 'Close' : '关闭';
+    btns.append(sizeBtn, closeBtn);
+    bar.append(titleSpan, btns);
+    const cv = document.createElement('div');
+    cv.id = 'diagram-canvas';
+    cv.className = 'diagram-canvas';
+    dlg.append(bar, cv);
+    document.body.append(dlg);
+  }
   const dialog = document.getElementById('diagram-view');
   const canvas = document.getElementById('diagram-canvas');
   if (dialog && canvas) {
-    const closeDialog = () => {
-      dialog.close();
-      canvas.replaceChildren();
-    };
+    const closeDialog = () => dialog.close();
+    // Esc 关闭同样会触发 close，统一在这里清空画布、释放克隆出来的大图
+    dialog.addEventListener('close', () => canvas.replaceChildren());
     document.getElementById('diagram-close')?.addEventListener('click', closeDialog);
     document.getElementById('diagram-size')?.addEventListener('click', (e) => {
       const actual = canvas.classList.toggle('actual');
@@ -741,35 +972,93 @@
     }
   }
 
-  // ── 5. 离线轻量语法高亮与代码一键复制 ──────────────────────────────────────
+  // ── 5. 离线轻量语法高亮（按语言区分关键字与注释写法）与代码一键复制 ──────
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const TOKEN_RE =
-    /(\/\/[^\n]*|#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(@[A-Za-z_][\w.]*)|\b(func|var|const|type|struct|interface|package|import|from|class|def|async|await|return|if|else|elif|for|in|range|with|as|try|except|raise|pass|defer|go|select|case|default|lambda|not|and|or|is)\b|\b(None|True|False|nil|true|false|self|error|string|int|bool|dict|list|bytes|float|HTTP)\b|\b([A-Z][A-Za-z0-9_]*)\b(?=\s*[\({.:,\]]|\s|$)|\b([A-Za-z_]\w*)(?=\s*\()|\b(\d+(?:\.\d+)?)\b/g;
+  const words = (list) => `\\b(${list.trim().split(/\s+/).join('|')})\\b`;
+  const STR_DQ = `"(?:\\\\.|[^"\\\\\\n])*"`;
+  const STR_SQ = `'(?:\\\\.|[^'\\\\\\n])*'`;
+  const HASH_COMMENT = `(?:^|(?<=\\s))#[^\\n]*`;
+  const LANG_RULES = {
+    go: {
+      comment: `\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/`,
+      string: `\`[^\`]*\`|${STR_DQ}|${STR_SQ}`,
+      keyword: `break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var`,
+      constant: `nil true false iota any bool byte comparable complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string uint uint8 uint16 uint32 uint64 uintptr`,
+    },
+    python: {
+      comment: `#[^\\n]*`,
+      string: `[rbfuRBFU]{0,2}(?:"""[\\s\\S]*?"""|'\'\''[\\s\\S]*?'\'\''|${STR_DQ}|${STR_SQ})`,
+      decorator: `@[A-Za-z_][\\w.]*`,
+      keyword: `and as assert async await break class continue def del elif else except finally for from global if import in is lambda match case nonlocal not or pass raise return try while with yield`,
+      constant: `None True False self cls int str float bool bytes dict list set tuple`,
+    },
+    ts: {
+      comment: `\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/`,
+      string: `\`(?:\\\\.|[^\`\\\\])*\`|${STR_DQ}|${STR_SQ}`,
+      decorator: `@[A-Za-z_][\\w.]*`,
+      keyword: `abstract as async await break case catch class const continue default delete do else enum export extends finally for from function if implements import in instanceof interface let new of private protected public readonly return satisfies static switch throw try type typeof var void while yield`,
+      constant: `null undefined true false this string number boolean unknown never any void`,
+    },
+    shell: {
+      comment: HASH_COMMENT,
+      string: `${STR_DQ}|${STR_SQ}`,
+      keyword: `if then else elif fi for in do done case esac while until function export local return sudo`,
+      constant: `true false`,
+    },
+    yaml: {
+      comment: HASH_COMMENT,
+      string: `${STR_DQ}|${STR_SQ}`,
+      constant: `true false null yes no on off`,
+    },
+  };
+  const LANG_ALIAS = {
+    golang: 'go', py: 'python', python3: 'python', typescript: 'ts', javascript: 'ts', js: 'ts', tsx: 'ts', jsx: 'ts',
+    bash: 'shell', sh: 'shell', zsh: 'shell', console: 'shell', makefile: 'shell', make: 'shell', dockerfile: 'shell',
+    toml: 'yaml', yml: 'yaml', ini: 'yaml',
+  };
+  const regexCache = {};
+  const tokenRegex = (lang) => {
+    if (regexCache[lang]) return regexCache[lang];
+    const r = LANG_RULES[lang];
+    const parts = [
+      r.comment || '(?!)',
+      r.string || '(?!)',
+      r.decorator || '(?!)',
+      r.keyword ? words(r.keyword) : '(?!)',
+      r.constant ? words(r.constant) : '(?!)',
+      `\\b([A-Z][A-Za-z0-9_]*)\\b`,
+      `\\b([A-Za-z_]\\w*)(?=\\s*\\()`,
+      `\\b(\\d+(?:\\.\\d+)?)\\b`,
+    ].map((p, i) => (i < 3 ? `(${p})` : p));
+    return (regexCache[lang] = new RegExp(parts.join('|'), 'gm'));
+  };
+  const CLASSES = ['tok-comment', 'tok-string', 'tok-decorator', 'tok-keyword', 'tok-const', 'tok-type', 'tok-func', 'tok-number'];
 
-  const highlightCode = (raw) => {
+  const highlightCode = (raw, lang) => {
+    if (!LANG_RULES[lang]) return esc(raw); // text 等未知语言：只转义，不上色
+    const re = tokenRegex(lang);
     let out = '';
     let last = 0;
-    TOKEN_RE.lastIndex = 0;
-    for (const m of raw.matchAll(TOKEN_RE)) {
+    re.lastIndex = 0;
+    for (const m of raw.matchAll(re)) {
+      if (!m[0]) continue;
       out += esc(raw.slice(last, m.index));
-      const [full, cmt, str, dec, kw, lit, typ, fn, num] = m;
-      if (cmt) out += `<span class="tok-comment">${esc(cmt)}</span>`;
-      else if (str) out += `<span class="tok-string">${esc(str)}</span>`;
-      else if (dec) out += `<span class="tok-decorator">${esc(dec)}</span>`;
-      else if (kw) out += `<span class="tok-keyword">${esc(kw)}</span>`;
-      else if (lit) out += `<span class="tok-const">${esc(lit)}</span>`;
-      else if (typ) out += `<span class="tok-type">${esc(typ)}</span>`;
-      else if (fn) out += `<span class="tok-func">${esc(fn)}</span>`;
-      else if (num) out += `<span class="tok-number">${esc(num)}</span>`;
-      else out += esc(full);
-      last = m.index + full.length;
+      const g = m.slice(1).findIndex((v) => v !== undefined);
+      out += g >= 0 ? `<span class="${CLASSES[g]}">${esc(m[0])}</span>` : esc(m[0]);
+      last = m.index + m[0].length;
     }
     return out + esc(raw.slice(last));
   };
 
+  const codeLangOf = (code) => {
+    const block = code.closest('.am-codeblock');
+    const raw = (code.dataset.lang || block?.querySelector('.am-code-lang')?.textContent || '').trim().toLowerCase();
+    return LANG_ALIAS[raw] || raw;
+  };
+
   for (const code of document.querySelectorAll('pre code')) {
     const raw = code.textContent;
-    code.innerHTML = highlightCode(raw);
+    code.innerHTML = highlightCode(raw, codeLangOf(code));
     const pre = code.closest('pre');
     const block = pre.closest('.am-codeblock') || pre.parentElement;
     const header = block.querySelector('.am-code-head');
@@ -794,5 +1083,113 @@
       }
     });
     (header || block).append(button);
+  }
+
+  // ── 6. 阅读进度条 + 记住每篇读到的位置 ───────────────────────────────────
+  if (!isShelfPage && document.querySelector('.chapter')) {
+    const bar = document.createElement('div');
+    bar.className = 'read-progress';
+    bar.setAttribute('aria-hidden', 'true');
+    document.body.append(bar);
+
+    const posKey = `${POS_KEY_PREFIX}${getPathSegments(location.pathname).slice(-2).join('/')}`;
+    let ticking = false;
+    let saveTimer = null;
+    const maxScroll = () => Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    // 位置按「所在小节 + 在小节内的比例」记录：侧栏收起、窗口变宽导致排版变化后仍能回到同一段
+    const savePos = () => {
+      const y = Math.round(window.scrollY);
+      // 接近开头或已读到末尾就不再记，下次直接从头打开
+      if (y < 400 || y > maxScroll() - 80) {
+        writeStorage(posKey, null);
+        return;
+      }
+      let anchor = null;
+      for (const sec of lessonSections) {
+        if (sec.el.getBoundingClientRect().top <= 1) anchor = sec;
+        else break;
+      }
+      const rec = { y, t: Date.now() };
+      if (anchor) {
+        rec.id = anchor.id;
+        const box = anchor.el.getBoundingClientRect();
+        rec.r = Math.round((-box.top / Math.max(1, box.height)) * 10000) / 10000;
+      }
+      writeStorage(posKey, JSON.stringify(rec));
+    };
+    const onScrollProgress = () => {
+      if (!ticking) {
+        ticking = true;
+        requestAnimationFrame(() => {
+          ticking = false;
+          bar.style.transform = `scaleX(${Math.min(1, window.scrollY / maxScroll())})`;
+        });
+      }
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(savePos, 400);
+    };
+    window.addEventListener('scroll', onScrollProgress, { passive: true });
+    window.addEventListener('resize', onScrollProgress, { passive: true });
+    window.addEventListener('pagehide', savePos);
+    onScrollProgress();
+
+    // 只在「新打开」时恢复；刷新、前进后退交给浏览器自己处理，带 #锚点 时尊重锚点
+    const navType = performance.getEntriesByType?.('navigation')?.[0]?.type || 'navigate';
+    const saved = readJSON(posKey);
+    if (!location.hash && navType === 'navigate' && saved && saved.y > 400) {
+      const restore = () => {
+        const sec = saved.id && document.getElementById(saved.id);
+        const box = sec?.getBoundingClientRect();
+        const top = box ? box.top + window.scrollY + (saved.r || 0) * box.height : saved.y;
+        window.scrollTo({ top: Math.min(top, maxScroll()), behavior: 'instant' });
+        showToast(isEn ? 'Resumed where you left off' : '已回到上次读到的位置', {
+          label: isEn ? 'Start over' : '从头开始',
+          onClick: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
+        });
+      };
+      if (document.readyState === 'complete') restore();
+      else window.addEventListener('load', restore, { once: true });
+    }
+  }
+
+  // ── 7. 键盘：「/」聚焦目录搜索，Esc 清空 ─────────────────────────────────
+  const navSearch = document.getElementById('chapter-search');
+  if (navSearch) {
+    if (canHover.matches) {
+      navSearch.placeholder = isEn ? 'Search notes ( / )' : '查找笔记或目录（按 / 聚焦）';
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      e.preventDefault();
+      if (narrowLayout.matches) {
+        if (menu) menu.open = true;
+      } else if (document.documentElement.classList.contains('sidebar-collapsed')) {
+        document.getElementById('sidebar-expand')?.click();
+      }
+      requestAnimationFrame(() => navSearch.focus());
+    });
+    navSearch.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && navSearch.value) {
+        e.stopPropagation();
+        navSearch.value = '';
+        navSearch.dispatchEvent(new Event('input'));
+      } else if (e.key === 'Escape') {
+        navSearch.blur();
+      }
+    });
+  }
+
+  // ── 8. 「跳到正文」链接（键盘用户 Tab 第一下就能越过侧栏） ─────────────────
+  const mainEl = document.querySelector('main.content');
+  if (mainEl && !document.querySelector('.skip-link')) {
+    if (!mainEl.id) mainEl.id = 'main-content';
+    mainEl.tabIndex = -1;
+    const skip = document.createElement('a');
+    skip.className = 'skip-link';
+    skip.href = `#${mainEl.id}`;
+    skip.textContent = isEn ? 'Skip to content' : '跳到正文';
+    document.body.prepend(skip);
   }
 })();

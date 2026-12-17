@@ -64,7 +64,8 @@ description: >-
    * 本机默认未安装 `pypdf` / `pdftotext`，使用 macOS 原生 `swift` + `PDFKit` 读取 PDF 目录页码并导出整章文本后再动笔，禁止凭印象编造原书细节。
    * 动笔前快速检索同书目已写的前置章节，列出本章会用到但前章尚未定义过的概念（如 `nil`、`panic`、`指针`、`方法` 等），规划好在首次出现处就地讲透。
 2. **复用现有 HTML 模板与组件**
-   * 参照 `html-notes/go/ch01-setting-up-go-environment.html`，引入 `../assets/tutorial.css`、`nav.js` 与 `../assets/tutorial.js`（`nav.js` 必须在 `tutorial.js` 之前）。
+   * 参照 `html-notes/go/ch01-setting-up-go-environment.html`，在 `<head>` 中依次引入 `../assets/boot.js`（同步执行、不加 `defer`，在绘制前设定深浅色主题与侧栏收起状态，避免翻页闪动）、`../assets/tutorial.css`、`nav.js` 与 `../assets/tutorial.js`（`nav.js` 必须在 `tutorial.js` 之前）。
+   * 页面内如需少量专属样式，颜色只用 `tutorial.css` 定义的变量（中性色 `--s50`…`--s900`、强调色 `--b50`…`--b900`、`--surface` 等），禁止写死色值，保证深色模式可读。图片放大弹窗由 `tutorial.js` 自动生成，无需手写 `<dialog id="diagram-view">`。
    * 左侧 `<aside class="sidebar">` 只放统一的 `Study Notes` 占位壳和 `<nav id="sidebar-nav">`，由 `tutorial.js` 自动加载各目录 `nav.js` 渲染全站统一的文件夹导航并高亮当前章；**不要在左侧栏手写本页小节链接**。
    * 正文每个主小节必须使用 `<section class="lesson-section" id="sec-...">` 且直接子元素为 `<h3>`，`tutorial.js` 会自动提取生成右侧 hover 悬浮页内大纲与滚动进度高亮。
    * 代码块统一使用 `<figure class="am-codeblock">` + `<figcaption class="am-code-head">` + `<pre class="am-code"><code data-lang="...">`（自动获得离线高亮与复制按钮）。
