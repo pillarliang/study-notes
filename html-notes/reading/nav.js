@@ -10,11 +10,15 @@
     unitLabel: '篇',
     groups: [
       {
-        title: '思维方法与图解手册',
+        title: '思维与学习方法',
         items: [
           {
             file: 'first-principles-thinking.html',
             title: '怎么用第一性原理解决任何问题',
+          },
+          {
+            file: 'principles-of-learning-faster.html',
+            title: '更快学习的原则',
           },
         ],
       },

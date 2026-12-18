@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>学习待办 · Study Notes</title>
+<script src="assets/boot.js"></script>
+<link rel="stylesheet" href="assets/tutorial.css">
+<style>
+  .todo-page .chapter {
+    border-top: 0;
+    margin-top: 0;
+    padding-top: 0;
+  }
+  .todo-lead {
+    margin: -10px 0 22px;
+    font-size: 14.5px;
+    color: var(--s600);
+  }
+  .todo-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    margin: 0 0 28px;
+    background: var(--s50);
+    border: 1px solid var(--s200);
+    border-radius: 10px;
+  }
+  .todo-stats {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 13px;
+    color: var(--s600);
+  }
+  .todo-stats strong {
+    color: var(--s900);
+    font-variant-numeric: tabular-nums;
+  }
+  .todo-filters {
+    display: inline-flex;
+    gap: 6px;
+  }
+  .todo-filter-btn {
+    background: var(--surface);
+    border: 1px solid var(--s200);
+    border-radius: 7px;
+    padding: 4px 12px;
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--s600);
+    cursor: pointer;
+    transition:
+      background 0.15s,
+      border-color 0.15s,
+      color 0.15s;
+  }
+  .todo-filter-btn:hover {
+    border-color: var(--s300);
+    color: var(--s900);
+  }
+  .todo-filter-btn.is-active {
+    background: var(--b50);
+    border-color: var(--b300);
+    color: var(--b700);
+    font-weight: 600;
+  }
+  .todo-list {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .todo-card {
+    background: var(--surface);
+    border: 1px solid var(--s200);
+    border-radius: 10px;
+    padding: 18px 20px;
+    transition:
+      border-color 0.15s,
+      opacity 0.15s;
+  }
+  .todo-card:hover {
+    border-color: var(--s300);
+  }
+  .todo-card.is-done {
+    background: var(--s50);
+    opacity: 0.78;
+  }
+  .todo-card-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .todo-check {
+    width: 18px;
+    height: 18px;
+    margin-top: 4px;
+    accent-color: var(--b600);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .todo-title-wrap {
+    min-width: 0;
+    flex: 1;
+  }
+  .todo-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .todo-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 650;
+    line-height: 1.5;
+    color: var(--s900);
+    cursor: pointer;
+  }
+  .todo-card.is-done .todo-title {
+    text-decoration: line-through;
+    color: var(--s500);
+  }
+  .todo-status {
+    display: inline-flex;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 650;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--warn-bg);
+    color: var(--warn);
+    border: 1px solid var(--amber-line);
+  }
+  .todo-card.is-done .todo-status {
+    background: var(--ok-bg);
+    color: var(--ok);
+    border-color: var(--teal-line);
+  }
+  .todo-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    margin-top: 6px;
+    font-size: 12.5px;
+    color: var(--s500);
+  }
+  .todo-meta a {
+    color: var(--b600);
+    text-decoration: none;
+  }
+  .todo-meta a:hover {
+    text-decoration: underline;
+  }
+  .todo-tag {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 5px;
+    background: var(--s100);
+    color: var(--s700);
+    border: 1px solid var(--s200);
+  }
+  .todo-body {
+    margin: 12px 0 0 30px;
+    font-size: 14.5px;
+    line-height: 1.8;
+    color: var(--s800);
+  }
+  .todo-body p {
+    margin: 0 0 8px;
+  }
+  .todo-body ul {
+    margin: 0 0 10px;
+    padding-inline-start: 20px;
+  }
+  .todo-body li + li {
+    margin-top: 4px;
+  }
+  .todo-empty {
+    padding: 28px 20px;
+    text-align: center;
+    font-size: 13.5px;
+    color: var(--s500);
+    background: var(--s50);
+    border: 1px dashed var(--s300);
+    border-radius: 10px;
+  }
+  @media (max-width: 720px) {
+    .todo-body {
+      margin-left: 0;
+    }
+  }
+</style>
+<script src="go/nav.js" defer></script>
+<script src="agent/nav.js" defer></script>
+<script src="infra/nav.js" defer></script>
+<script src="work/nav.js" defer></script>
+<script src="reading/nav.js" defer></script>
+<script src="assets/tutorial.js" defer></script>
+</head>
+<body class="todo-page">
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" href="index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+          <a class="chapter-link nav-home-link" href="index.html">书架总览</a>
+          <a class="chapter-link nav-home-link nav-todo-link active" href="#todo-top" aria-current="page">学习待办</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+
+  <main class="content">
+    <div class="reading">
+      <article class="chapter" id="todo-top">
+        <header class="chapter-header">
+          <span class="kind">STUDY NOTES · LEARNING TODO</span>
+          <h2>学习待办清单</h2>
+        </header>
+        <p class="todo-lead">记录精读和实战中遇到、但原书没展开或待进一步动手练习的知识点。勾选状态保存在本地浏览器 <code>localStorage</code>，也可直接维护本页条目。</p>
+
+        <div class="todo-toolbar" aria-label="待办统计与筛选">
+          <div class="todo-stats">
+            <span>待办 <strong id="todo-open-count">1</strong></span>
+            <span>已完成 <strong id="todo-done-count">0</strong></span>
+          </div>
+          <div class="todo-filters" role="group" aria-label="按状态筛选">
+            <button type="button" class="todo-filter-btn is-active" data-filter="all">全部</button>
+            <button type="button" class="todo-filter-btn" data-filter="open">待办</button>
+            <button type="button" class="todo-filter-btn" data-filter="done">已完成</button>
+          </div>
+        </div>
+
+        <!-- ==================== Go 语言 ==================== -->
+        <section class="lesson-section" id="sec-go">
+          <h3>Go 语言</h3>
+          <div class="lesson-body"><div class="am-md">
+            <div class="todo-list">
+              <article class="todo-card" data-todo-id="go-strings-pkg">
+                <div class="todo-card-head">
+                  <input class="todo-check" type="checkbox" id="chk-go-strings-pkg" aria-label="标记完成：补课 Go strings 标准库高频函数">
+                  <div class="todo-title-wrap">
+                    <div class="todo-title-row">
+                      <label class="todo-title" for="chk-go-strings-pkg">补课：Go <code>strings</code> 标准库高频函数与常见写法</label>
+                      <span class="todo-status">待办</span>
+                    </div>
+                    <div class="todo-meta">
+                      <span class="todo-tag">Go</span>
+                      <span>来源：<a href="go/ch03-composite-types.html#sec-strings">Ch.3 · 4. 字符串、Rune 与 Byte</a></span>
+                      <span>记录日期：2026-12-18</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="todo-body">
+                  <p>《Learning Go (2nd Ed.)》全书（含 Ch.13 标准库）没有单独讲 <code>strings</code> 包，但日常处理中文和用户输入 90% 直接用它。补课重点：</p>
+                  <ul>
+                    <li><strong>查找与判定</strong>：<code>Contains</code>、<code>HasPrefix</code> / <code>HasSuffix</code>、<code>Index</code></li>
+                    <li><strong>裁剪与拆分</strong>：<code>TrimSpace</code>、<code>TrimPrefix</code> / <code>TrimSuffix</code>、<code>Cut</code>（返回 <code>before, after, found</code>）、<code>CutPrefix</code> / <code>CutSuffix</code>、<code>Split</code>、<code>Fields</code></li>
+                    <li><strong>拼接、替换与大小写</strong>：<code>Join</code>、<code>ReplaceAll</code>、<code>ToLower</code> / <code>ToUpper</code>、<code>EqualFold</code>（忽略大小写比较）</li>
+                    <li><strong>循环内高频拼接</strong>：用 <code>strings.Builder</code>（<code>WriteString</code> + <code>String()</code>）替代 <code>+=</code>，避免不可变字符串反复分配拷贝</li>
+                    <li><strong>Go 1.24+ 新迭代器 API</strong>（学完 Ch.4 <code>for-range</code> 后顺带看）：<code>strings.SplitSeq</code>、<code>strings.FieldsSeq</code>、<code>strings.Lines</code>（零切片分配遍历）</li>
+                  </ul>
+
+                  <details class="am-fold am-fold--note">
+                    <summary><span class="am-fold-tag">速查对照</span>Python / TS → Go <code>strings</code> 高频函数与最小练习代码</summary>
+                    <div class="am-fold-body">
+                      <div class="am-table-wrap"><table>
+                        <thead>
+                          <tr>
+                            <th>需求</th>
+                            <th>Python / TS</th>
+                            <th>Go <code>strings</code> 包</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td>包含 / 前后缀</td>
+                            <td><code>"x" in s</code> / <code>s.startsWith()</code></td>
+                            <td><code>strings.Contains(s, "x")</code>、<code>HasPrefix</code>、<code>HasSuffix</code></td>
+                          </tr>
+                          <tr>
+                            <td>去空白 / 去前后缀</td>
+                            <td><code>s.strip()</code> / <code>s.removeprefix()</code></td>
+                            <td><code>strings.TrimSpace(s)</code>、<code>TrimPrefix</code>、<code>TrimSuffix</code></td>
+                          </tr>
+                          <tr>
+                            <td>按分隔符一分为二</td>
+                            <td><code>s.split(":", 1)</code></td>
+                            <td><code>k, v, ok := strings.Cut(s, ":")</code>（不越界、自带 <code>ok</code>）</td>
+                          </tr>
+                          <tr>
+                            <td>拆分 / 按空白拆</td>
+                            <td><code>s.split(",")</code> / <code>s.split()</code></td>
+                            <td><code>strings.Split(s, ",")</code>、<code>strings.Fields(s)</code></td>
+                          </tr>
+                          <tr>
+                            <td>拼接切片</td>
+                            <td><code>",".join(xs)</code> / <code>xs.join(",")</code></td>
+                            <td><code>strings.Join(xs, ",")</code></td>
+                          </tr>
+                          <tr>
+                            <td>替换 / 忽略大小写比较</td>
+                            <td><code>s.replace(a, b)</code> / <code>a.lower() == b.lower()</code></td>
+                            <td><code>strings.ReplaceAll(s, a, b)</code>、<code>strings.EqualFold(a, b)</code></td>
+                          </tr>
+                          <tr>
+                            <td>循环高频拼接</td>
+                            <td><code>"".join(parts)</code></td>
+                            <td><code>var b strings.Builder</code> + <code>b.WriteString(...)</code> + <code>b.String()</code></td>
+                          </tr>
+                        </tbody>
+                      </table></div>
+
+                      <figure class="am-codeblock">
+                        <figcaption class="am-code-head"><span class="am-code-title">strings 包常用函数上手练习</span><span class="am-code-lang">go</span></figcaption>
+                        <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	// 1. 查找、去空白与去前缀
+	raw := "  v1.27.5\n"
+	ver := strings.TrimPrefix(strings.TrimSpace(raw), "v") // "1.27.5"
+	fmt.Println(ver, strings.HasPrefix(ver, "1.27"))       // 1.27.5 true
+
+	// 2. Cut：按第一个分隔符切开（配置项 / Header 解析极高频）
+	host, port, ok := strings.Cut("127.0.0.1:8080", ":")
+	fmt.Println(host, port, ok) // 127.0.0.1 8080 true
+
+	// 3. Fields / Join / ReplaceAll / EqualFold
+	parts := strings.Fields("  foo   bar\tbaz ")          // ["foo" "bar" "baz"]
+	fmt.Println(strings.Join(parts, "-"))                 // foo-bar-baz
+	fmt.Println(strings.ReplaceAll("a-b-c", "-", "_"))    // a_b_c
+	fmt.Println(strings.EqualFold("GoLang", "golang"))    // true
+
+	// 4. 循环拼字符串用 strings.Builder（零冗余拷贝）
+	var b strings.Builder
+	for i, w := range parts {
+		if i > 0 {
+			b.WriteString(" / ")
+		}
+		b.WriteString(w)
+	}
+	fmt.Println(b.String()) // foo / bar / baz
+}</code></pre>
+                      </figure>
+                    </div>
+                  </details>
+                </div>
+              </article>
+            </div>
+          </div></div>
+        </section>
+
+        <div class="todo-empty" id="todo-empty" hidden>当前筛选条件下暂无待办条目。</div>
+      </article>
+
+      <footer class="footer">
+        <p>Study Notes · 学习待办清单（与左侧目录共用 <code>assets/tutorial.css</code> 与 <code>assets/tutorial.js</code>）</p>
+      </footer>
+    </div>
+  </main>
+</div>
+
+<script>
+(() => {
+  const STORAGE_KEY = 'study-notes:todo-checks';
+  const readState = () => {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {};
+    } catch {
+      return {};
+    }
+  };
+  const writeState = (obj) => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(obj));
+    } catch {
+      // Ignore storage errors under restricted file:// contexts.
+    }
+  };
+
+  const state = readState();
+  const cards = Array.from(document.querySelectorAll('.todo-card[data-todo-id]'));
+  const sections = Array.from(document.querySelectorAll('.lesson-section'));
+  const openCountEl = document.getElementById('todo-open-count');
+  const doneCountEl = document.getElementById('todo-done-count');
+  const emptyEl = document.getElementById('todo-empty');
+  const filterBtns = Array.from(document.querySelectorAll('.todo-filter-btn'));
+  let activeFilter = 'all';
+
+  const syncCard = (card, done) => {
+    card.classList.toggle('is-done', done);
+    const status = card.querySelector('.todo-status');
+    if (status) status.textContent = done ? '已完成' : '待办';
+  };
+
+  const refresh = () => {
+    let openCount = 0;
+    let doneCount = 0;
+    let visibleCount = 0;
+    for (const card of cards) {
+      const done = card.classList.contains('is-done');
+      if (done) doneCount++;
+      else openCount++;
+      const show =
+        activeFilter === 'all' ||
+        (activeFilter === 'open' && !done) ||
+        (activeFilter === 'done' && done);
+      card.hidden = !show;
+      if (show) visibleCount++;
+    }
+    for (const sec of sections) {
+      const secCards = sec.querySelectorAll('.todo-card[data-todo-id]');
+      if (!secCards.length) continue;
+      sec.hidden = !Array.from(secCards).some((c) => !c.hidden);
+    }
+    if (openCountEl) openCountEl.textContent = String(openCount);
+    if (doneCountEl) doneCountEl.textContent = String(doneCount);
+    if (emptyEl) emptyEl.hidden = visibleCount > 0;
+  };
+
+  for (const card of cards) {
+    const id = card.dataset.todoId;
+    const chk = card.querySelector('.todo-check');
+    if (!chk) continue;
+    const initialDone = Object.prototype.hasOwnProperty.call(state, id) ? Boolean(state[id]) : chk.checked;
+    chk.checked = initialDone;
+    syncCard(card, initialDone);
+    chk.addEventListener('change', () => {
+      state[id] = chk.checked;
+      writeState(state);
+      syncCard(card, chk.checked);
+      refresh();
+    });
+  }
+
+  for (const btn of filterBtns) {
+    btn.addEventListener('click', () => {
+      activeFilter = btn.dataset.filter || 'all';
+      for (const b of filterBtns) b.classList.toggle('is-active', b === btn);
+      refresh();
+    });
+  }
+
+  refresh();
+})();
+</script>
+</body>
+</html>

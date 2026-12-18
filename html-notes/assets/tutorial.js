@@ -135,7 +135,9 @@
   const isCurrentItem = (folderId, item) =>
     getPathSegments(new URL(`${rootPrefix}${folderId}/${item.file}`, location.href).pathname).join('/') === herePath;
   const isShelfPage = document.body.classList.contains('shelf-page');
+  const isTodoPage = document.body.classList.contains('todo-page');
   const homeHref = isShelfPage ? '#overview' : `${rootPrefix}index.html`;
+  const todoHref = isTodoPage ? '#todo-top' : `${rootPrefix}todo.html`;
 
   // ── 1. 左侧栏整体收起 / 展开控制（桌面端，持久化状态） ────────────────────
   const sidebarEl = document.querySelector('.sidebar');
@@ -373,7 +375,7 @@
     const parentDir = segments[segments.length - 2] || '';
 
     let activeFolderId = '';
-    if (!isShelfPage) {
+    if (!isShelfPage && !isTodoPage) {
       if (parentDir && collections[parentDir]) {
         activeFolderId = parentDir;
       } else if (initialNavId && collections[initialNavId]) {
@@ -419,6 +421,25 @@
         if (narrowLayout.matches && menu) menu.open = false;
       });
       frag.append(homeLink);
+
+      const todoLink = document.createElement('a');
+      todoLink.className = 'chapter-link nav-home-link nav-todo-link';
+      todoLink.href = todoHref;
+      todoLink.append(
+        createIcon(
+          '0 0 24 24',
+          '<rect x="3" y="5" width="6" height="6" rx="1"/><path d="m3 17 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>'
+        ),
+        document.createTextNode(isEn ? 'Study Todo' : '学习待办')
+      );
+      if (isTodoPage) {
+        todoLink.classList.add('active');
+        todoLink.setAttribute('aria-current', 'page');
+      }
+      todoLink.addEventListener('click', () => {
+        if (narrowLayout.matches && menu) menu.open = false;
+      });
+      frag.append(todoLink);
 
       const sectionLabel = document.createElement('div');
       sectionLabel.className = 'nav-section-label';

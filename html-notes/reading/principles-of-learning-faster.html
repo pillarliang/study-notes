@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>更快学习的原则 · Study Notes</title>
+<script src="../assets/boot.js"></script>
+<link rel="stylesheet" href="../assets/tutorial.css">
+<script src="nav.js" defer></script>
+<script src="../assets/tutorial.js" defer></script>
+<style>
+  .lf-sec-tag {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .1em;
+    color: var(--b600);
+    margin-bottom: 4px;
+  }
+  .lf-cover {
+    margin: 0 0 28px;
+  }
+  .lf-cover img {
+    display: block;
+    width: min(100%, 480px);
+    height: auto;
+    margin: 0 auto;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+  }
+  .lf-diagram {
+    padding: 12px 16px 14px;
+    margin: 20px 0;
+  }
+  .lf-diagram .diagram-actions {
+    margin: 0 0 8px;
+  }
+  .lf-diagram img {
+    width: min(100%, 360px);
+    height: auto;
+    border-radius: 6px;
+  }
+  .lf-diagram figcaption {
+    margin-top: 10px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--s600);
+  }
+  .lf-takeaway {
+    margin-top: 22px;
+    background: var(--s100);
+    border-color: var(--s200);
+    border-inline-start-color: var(--b900);
+  }
+  .lf-takeaway .am-callout-title {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: .08em;
+    color: var(--b900);
+    margin-bottom: 6px;
+  }
+  .lf-takeaway p {
+    margin: 0;
+    color: var(--s800);
+    font-weight: 600;
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+    <details id="chapter-menu" open>
+      <summary>展开 / 收起目录</summary>
+      <div class="menu-body">
+        <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+        <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+        <div class="search-count" id="search-count" aria-live="polite"></div>
+        <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+          <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+        </nav>
+      </div>
+    </details>
+  </aside>
+
+  <main class="content">
+    <div class="reading">
+      <p class="reading-rule"><a href="../index.html">← 笔记总书架</a> · 原文：<a href="https://x.com/0xHvdes/status/2094075106096009695" target="_blank" rel="noopener noreferrer">The Principles of Learning Faster.</a>（作者：Hades <code>@0xHvdes</code> · 2026-08-30 · 中文完整译本，保留全部 3 张原图）</p>
+
+      <article class="chapter" id="principles-of-learning-faster">
+        <header class="chapter-header">
+          <span class="kind">THE PRINCIPLES OF LEARNING FASTER · @0XHVDES</span>
+          <h2>更快学习的原则</h2>
+        </header>
+
+        <figure class="lf-cover">
+          <img src="../assets/learning-faster/cover.jpg" width="1983" height="793" alt="文章封面图：红底白色人物侧影与发亮的大脑">
+        </figure>
+
+        <div class="am-md">
+          <p>每天你都在学东西——从书里、对话里、播客里、犯过的错里、文章里、视频里，还有你身边的人身上。</p>
+          <p>但吸收更多信息，并不等于学到了更多东西。两个人同样花 <strong>100 个小时</strong>学同一项技能，最后的结果可能天差地别：</p>
+          <ol>
+            <li>一个人刷完所有教程、读完所有书，轮到真上手时还是用不出来。</li>
+            <li>另一个人直接动手做，一边犯错一边拿反馈，最后熟练到能靠这项技能谋生。</li>
+          </ol>
+          <p>拉开差距的往往不是聪明程度，<strong>而是怎么学。</strong></p>
+          <p>少数几项技能能顺带撬动你之后想学的几乎所有技能，「学习」就是其中之一。</p>
+          <p>会学习的人，能更快成为更优秀的写作者、创业者、设计师、工程师、投资人或创作者。行业变化时能迅速跟上，机会来临时能快速捡起新技能，也不用把大把时间耗在过一周就忘的信息上。</p>
+          <p>可几乎没人教过我们到底该怎么学。从小我们被教的是读书、背诵、记笔记、应付考试；但现实世界看重的，是快速理解、学以致用、从反馈里修正，以及把新想法和已有的理解连起来。</p>
+          <p>这就是这篇文章要讲的。<strong>更快学会几乎任何东西的七条原则：</strong></p>
+        </div>
+
+        <!-- PRINCIPLE I -->
+        <section class="lesson-section" id="sec-01">
+          <span class="lf-sec-tag">PRINCIPLE I · LEARN BY DOING</span>
+          <h3>01 边做边学</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>学新东西时，很容易掉进一个奇怪的陷阱：「学习」这件事本身让人觉得很充实。你又刷了一个教程，又读了一本书，又收藏了一条长帖，又报了一门课。因为一直在吸收信息，你会错以为自己正在往前走。</p>
+              <p>但「知道一件事怎么做」和「真的能做到」，<strong>完全是两码事</strong>。</p>
+              <ol>
+                <li>你可以读完十本写作书，照样写不出一篇好文章。</li>
+                <li>你可以看五十个小时编程教程，面对第一个真实产品依然无从下手。</li>
+                <li>你可以钻研好几个月销售技巧，真正客户一句「太贵了」就能让你当场卡壳。</li>
+              </ol>
+              <p>到了一定程度，再多信息也给不了你答案，你必须亲自去做。写下第一篇文章，会教会你任何写作书都教不了的东西；做出第一个产品，会暴露任何教程都猜不到的盲区；打通第一通销售电话，会抛给你从没想过要准备的客户异议。</p>
+              <p>因为行动会把抽象的知识变成具体的问题，而具体的问题会精准告诉你：接下来还缺什么。</p>
+              <p>与其花三个月把市场营销从头学到尾，不如<strong>试着拿下第一个客户</strong>——你很快就会明白，营销里到底哪几块真正管用。</p>
+              <p>与其再多看十小时编程教程，不如<strong>试着做一个稍微超出你当前能力的东西</strong>。每一次卡壳，都正好指出了你下一步该学什么。</p>
+              <p>这会跑出一个快得多的循环：</p>
+            </div>
+
+            <figure class="am-diagram lf-diagram">
+              <img src="../assets/learning-faster/01-learning-cycle.jpg" width="1774" height="887" alt="学习循环图：LEARN → DO → GET STUCK → LEARN WHAT YOU NEED → TRY AGAIN，并循环回到 LEARN" loading="lazy">
+              <figcaption>学习（Learn）→ 动手做（Do）→ 卡住（Get Stuck）→ 学当下需要的（Learn What You Need）→ 再试一次（Try Again），不断循环。</figcaption>
+            </figure>
+
+            <div class="am-md">
+              <p>所以，下次当你发现自己又在不停吸收信息时，问自己一句：<em>「拿我现在已经会的东西，能先做点什么出来？」</em>因为到了某个节点，继续变快的最短路径，恰恰是先停下「学」，直接开始「做」。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- PRINCIPLE II -->
+        <section class="lesson-section" id="sec-02">
+          <span class="lf-sec-tag">PRINCIPLE II · SHORTEN THE FEEDBACK LOOP</span>
+          <h3>02 缩短反馈回路</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>两个人练同一项技能、花同样多的时间，进步速度却可能完全不同。差别往往在于：他们能多快发现自己哪里做错了。</p>
+              <p>想象两个刚开始学写作的人：</p>
+              <ol>
+                <li>第一个人闷头写了一个月，攒够十篇文章才准备发布。</li>
+                <li>第二个人写完第一篇就发出去，看读者在哪里划走了、哪些观点被人转发了，收集反馈，再把这些信息用到下一篇里。</li>
+              </ol>
+              <p>十篇文章写完，从工作量上看两人都干了一样的活。但只有第二个人，实打实跑完了十轮反馈回路。</p>
+              <p>几乎所有领域都是如此。</p>
+              <p>创业者上线一个功能，观察用户怎么用，然后改进它。销售连续三次听到同一个质疑，马上调整话术。开发者上线改动、把线上搞挂、再把它修好，对整个系统的理解就比之前深了一层。</p>
+            </div>
+
+            <figure class="am-diagram lf-diagram">
+              <img src="../assets/learning-faster/02-feedback-loop.jpg" width="1774" height="887" alt="反馈回路图：ACTION → FEEDBACK → ADJUSTMENT → ACTION AGAIN，首尾相连持续闭环" loading="lazy">
+              <figcaption>行动（Action）→ 反馈（Feedback）→ 调整（Adjustment）→ 再次行动（Action Again），形成闭环。</figcaption>
+            </figure>
+
+            <div class="am-md">
+              <p>这个周期越短，你就越能在错误变成习惯之前把它改掉。</p>
+              <p>这就是为什么「练得久」并不自动等于「学得快」。如果在没有反馈的情况下把同一个错误重复 100 遍，你并没有进步 100 次，你只是越来越熟练地重复这个错误。</p>
+              <p>所以想精进一件事时，别只问<em>「我练了多久？」</em>更要问：<em>「我最快多久能知道自己做错了？」</em>因为学习的速度，往往卡在反馈的速度上。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- PRINCIPLE III -->
+        <section class="lesson-section" id="sec-03">
+          <span class="lf-sec-tag">PRINCIPLE III · STRUGGLE BEFORE YOU SEARCH</span>
+          <h3>03 先自己啃一会儿，再去搜</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>我们活在一个几乎所有答案都只需几秒就能拿到的时代：</p>
+              <ul>
+                <li>不懂什么？<strong>Google 一下。</strong></li>
+                <li>题解不出来？<strong>问 ChatGPT。</strong></li>
+                <li>代码跑不通？<strong>直接贴给 Claude。</strong></li>
+              </ul>
+              <p>这当然极其方便。但它也很容易让你跳过学习里最有价值的一步：<strong>自己和问题较劲。</strong></p>
+              <p>想象你在学写代码，碰到一个报错。你立刻把报错贴给 AI，复制给出的修法，接着往下走。</p>
+              <p>问题确实解决了。可你真的学会怎么解决它了吗？</p>
+              <p>再换一种情景：你先花十分钟自己试。读一遍报错信息，提出一个猜想，改点东西，把另一处又改崩了，再换个思路试。</p>
+              <p>就算最后你还是问了 AI，情况也已经不一样了。这时你脑子里有自己的思路，可以和答案对照着看，能清楚知道自己到底哪一步想岔了。几乎所有地方都适用这个道理：</p>
+              <ul>
+                <li>看答案之前，先自己试着解一遍。</li>
+                <li>看别人的分析之前，先形成自己的判断。</li>
+                <li>让 AI 解释一个概念之前，先试着用自己的话讲一遍。</li>
+              </ul>
+              <p>这么做不是为了故意给自己找罪受，也不是排斥好用的工具，而是在别人替你思考之前，先让自己的大脑真正转起来。</p>
+              <p>所以卡住的时候，先忍住立刻去搜的冲动。给自己几分钟——先想、先猜、先试，然后再搜。</p>
+              <p>因为「更快拿到答案」和「更快学会」，往往不是一回事。很多时候，你一直想绕开的那段卡壳和挣扎，恰恰是最长本事的那一段。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- PRINCIPLE IV -->
+        <section class="lesson-section" id="sec-04">
+          <span class="lf-sec-tag">PRINCIPLE IV · LEARN JUST IN TIME</span>
+          <h3>04 用到再学</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>学新东西时一个很常见的误区，是在真正碰到任何问题之前，就想先把所有可能遇到的问题都提前学完。</p>
+              <p>你想做一个产品，于是决定先把编程、设计、营销、销售，以及以后可能用得上的东西全都学一遍。半年过去，你什么都懂了一点，但手里还是连一个产品都没做出来。</p>
+              <p>更快的办法是把顺序反过来：<strong>从问题出发，问题需要什么，再学什么。</strong></p>
+              <ul>
+                <li>做第一个产品，不需要把编程彻底学透——够你把下一个功能写出来就行。</li>
+                <li>学销售，不需要把所有销售框架背下来——直接去聊十个潜在客户，他们抛出的疑问和拒绝理由，会很快告诉你最该补哪一块。</li>
+                <li>学写作，别花三个月光研究怎么写——先发一篇出去，看哪里效果不行，再针对性地学怎么把下一篇写好。</li>
+              </ul>
+              <p>这样一来，学习就不再是无止境地囤资料，而是对真实问题的回应。而且还有个额外的好处：当你手头正好有地方立刻能用上某条信息时，它理解起来会容易得多。真实的问题，往往最擅长替你排好学习课表。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- PRINCIPLE V -->
+        <section class="lesson-section" id="sec-05">
+          <span class="lf-sec-tag">PRINCIPLE V · RETRIEVAL BEATS RECOGNITION</span>
+          <h3>05 主动回忆胜过看个眼熟</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>有个很简单的办法，能立刻测出你到底学会了多少：读完书的一章，合上书，不看原文，把里面最重要的三个观点讲出来。</p>
+              <p>你会突然发现，刚才读着觉得清清楚楚的内容，真要自己讲出来却出乎意料地费劲。因为<strong>「看得眼熟」和「能自己调出来」，根本不是一回事。</strong></p>
+              <p>重读一页书、重看一遍视频、翻一遍笔记时，所有东西看起来都很熟。大脑认出了以前见过的东西，就给你发出一个信号：</p>
+              <blockquote>
+                <p><em>「嗯，这个我会。」</em></p>
+              </blockquote>
+              <p>但熟悉感很容易制造「我已经懂了」的错觉。</p>
+              <p>真正的考验，是在眼前没有提示的时候，你能不能自己把东西重新搭出来。这也是为什么「考一考自己」往往比单纯重读一遍管用得多：</p>
+              <ul>
+                <li>读完一本书，写下你还记得的东西。</li>
+                <li>看完一节课，合上笔记，把核心观点讲一遍。</li>
+                <li>学完一个新概念，试着去教给别人。</li>
+              </ul>
+              <p>那些被被动阅读遮住的知识漏洞，马上就会露出来。一旦看清漏洞在哪儿，你就知道该回去重补哪一块。所以，别拿「看着眼熟」来衡量自己学会了没有。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- PRINCIPLE VI -->
+        <section class="lesson-section" id="sec-06">
+          <span class="lf-sec-tag">PRINCIPLE VI · CONNECT BEFORE YOU COLLECT</span>
+          <h3>06 先建立连接，别光顾着囤积</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>人很容易把「囤积信息」当成「建立知识」。读完一本书，存下另一篇文章，收藏一条长帖，再把一期播客加进待听列表——<strong>你的资料库越来越满。</strong></p>
+              <p>可你的理解并不一定会跟着增长。真正管用的知识很少孤零零地存在；只有当你把它和自己原本就懂的东西连起来时，它才开始产生价值：</p>
+              <ul>
+                <li>学了心理学，营销里的很多做法突然就说得通了。</li>
+                <li>学了营销，你开始看懂某些销售策略为什么奏效。</li>
+                <li>学了销售，你逐渐明白为什么有些产品能自然传开，有些却推不动。</li>
+                <li>学了写作，你把上面所有这些事讲明白的能力都会跟着提升。</li>
+              </ul>
+              <p>每一个新想法，都在给你多提供一个视角去理解已有的想法。这也是为什么两个人读同一本书，收获却截然不同：</p>
+              <ol>
+                <li>一个人只看到了七个挺有意思的观点。</li>
+                <li>另一个人把这些观点和自己多年的经历、以前读过的书、聊过的天、踩过的坑，以及眼下正在解的问题全部连在了一起。</li>
+              </ol>
+              <p>信息一模一样，<strong>不一样的是连接的数量。</strong></p>
+              <p>少量彼此深度打通的想法，远比囤了几千条却从来没学会用的零散事实有用得多。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- PRINCIPLE VII -->
+        <section class="lesson-section" id="sec-07">
+          <span class="lf-sec-tag">PRINCIPLE VII · LEARNING COMPOUNDS</span>
+          <h3>07 学习会产生复利</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>学得越多，再往后学就会越轻松。</p>
+              <p>刚踏进任何一个新领域时，几乎所有东西都是陌生的。每个概念都得从头解释，每个新观点都像一条孤立的信息，只能硬塞进脑子里记。</p>
+              <p>但坚持一段时间后，变化会出现：新想法不再孤零零地冒出来，而是会自动挂到你已经懂的知识上。你已有的积累，让每一个新想法都有地方落脚。</p>
+              <p>这就是为什么有经验的创业者有时花二十分钟就能看懂一个新商业模式，而新手要琢磨好几天。</p>
+              <p>他们未必更聪明，只是在把新东西快速对接到自己攒下的几百个规律、教训、对话和概念上。这就是复利效应。</p>
+              <p><strong>今天学到的东西，不只是今天有用；它还会让你明天学新东西更容易懂。</strong></p>
+              <p>几年拉长来看，差距会大得惊人。持续学习的人并不是把新想法一条条平铺叠上去，而是在编织一张越来越大的网——每进来一个新节点，都会让原本网里的所有节点变得更有用。</p>
+              <p>你越擅长学习，在其他几乎任何事上变强就会越容易。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAKEAWAY -->
+        <section class="lesson-section" id="sec-takeaway">
+          <span class="lf-sec-tag">TAKEAWAY</span>
+          <h3>结语：真正想留给你的</h3>
+          <div class="lesson-body">
+            <div class="am-md">
+              <p>学得更快，说到底，就是更擅长把信息变成理解，再把理解变成行动。这件事做久了，一件有意思的事会发生：学习本身会越来越省力。</p>
+              <p>你练出来的每一项技能，都会让下一项技能更好懂；你解决掉的每一个问题，都会给下一个问题垫好经验；你掌握的每一个好想法，都会成为未来新想法的地基。</p>
+            </div>
+
+            <div class="am-callout lf-takeaway">
+              <div class="am-callout-title">核心结论 · TAKEAWAY</div>
+              <p>学会怎么学得更好，你就学会了怎么让自己持续变好。❤️</p>
+            </div>
+          </div>
+        </section>
+
+        <nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">
+          <a href="first-principles-thinking.html">← 上一篇：怎么用第一性原理解决任何问题</a>
+          <a href="#principles-of-learning-faster">回到本页顶部 ↑</a>
+        </nav>
+      </article>
+
+      <footer class="footer">
+        <p>译自 <a href="https://x.com/0xHvdes/status/2094075106096009695" target="_blank" rel="noopener noreferrer">Hades (@0xHvdes) — The Principles of Learning Faster.</a>（2026-08-30）· 保留全文七条原则与全部 3 张原图。</p>
+      </footer>
+    </div>
+  </main>
+</div>
+</body>
+</html>
