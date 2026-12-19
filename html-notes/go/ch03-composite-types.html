@@ -1132,9 +1132,16 @@ if ok {
                   接口”完成面向对象能力。</p>
 
                 <h4>6.2 定义、零值与三种初始化写法</h4>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">语法模板：定义结构体（struct）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">type 结构体名 struct { // 可定义在包级别，也可定义在函数或任意代码块内
+	字段名1 类型1 // 字段名在前、类型在后，用空格分隔（不写冒号，行尾不写逗号）
+	字段名2 类型2
+}</code></pre>
+                </figure>
                 <ul>
-                  <li><strong>定义语法</strong>：<code>type 结构体名 struct { 字段名 类型 }</code>——注意和 TypeScript
-                    的区别：<strong>定义结构体字段时用空格分隔、不写冒号、行尾不写逗号</strong>（初始化字面量时才写冒号和逗号，如
+                  <li><strong>与 TypeScript 的写法区别</strong>：<strong>定义结构体字段时用空格分隔、不写冒号、行尾不写逗号</strong>（初始化字面量时才写冒号和逗号，如
                     <code>字段名: 值,</code>）。结构体类型既可定义在包级别，也可定义在函数或任意代码块内（作用域仅限该块）。</li>
                   <li><strong>零值一致</strong>：<code>var 变量 结构体名</code> 与 <code>变量 := 结构体名{}</code>
                     <strong>完全等价</strong>——每个字段各自取零值，不存在 <code>nil</code> 结构体（这点和 Slice / Map 不同）。</li>
@@ -1420,7 +1427,7 @@ func main() {
           <nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">
             <a href="ch02-predeclared-types-and-declarations.html">← 上一章：Ch.2 预声明类型与变量声明</a>
             <a href="#ch03-composite">回到本页顶部 ↑</a>
-            <span class="chapter-nav-muted">待更新：Ch.4 代码块、变量遮蔽与控制结构</span>
+            <span class="chapter-nav-muted">待更新：Ch.4 代码块、同名变量与控制结构</span>
           </nav>
         </article>
 

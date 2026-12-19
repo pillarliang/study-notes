@@ -1,0 +1,1209 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ch.4 代码块、同名变量与控制结构 · Learning Go (2nd Ed.) · Study Notes</title>
+  <script src="../assets/boot.js"></script>
+  <link rel="stylesheet" href="../assets/tutorial.css">
+  <script src="nav.js" defer></script>
+  <script src="../assets/tutorial.js" defer></script>
+</head>
+
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+      <details id="chapter-menu" open>
+        <summary>展开 / 收起目录</summary>
+        <div class="menu-body">
+          <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+          <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+          <div class="search-count" id="search-count" aria-live="polite"></div>
+          <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+            <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+          </nav>
+        </div>
+      </details>
+    </aside>
+
+    <main class="content">
+      <div class="reading">
+        <p class="reading-rule"><a href="../index.html">← 笔记总书架</a> · 参考书目：<em>Learning Go: An Idiomatic Approach to
+            Real-World Go Programming, 2nd Edition</em>（Jon Bodner）· Chapter 4（pp. 67–92）· 校准版本：Go 1.27.5</p>
+
+        <article class="chapter" id="ch04-control-structures">
+          <header class="chapter-header">
+            <span class="kind">LEARNING GO (2ND ED.) · CHAPTER 4</span>
+            <h2>第 4 章：代码块、同名变量与控制结构</h2>
+          </header>
+
+          <div class="am-md">
+            <p><strong>本章主干：</strong>只讲两件事——<strong>① 变量在哪些大括号里有效</strong>；<strong>② Go 的流程控制</strong>（<code>if</code>、<code>for</code>、<code>switch</code>，外加极少用的 <code>goto</code>）。和 Python / TypeScript 在大方向上的 4 个不同：</p>
+            <div class="am-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>对比项</th>
+                    <th>Python / TypeScript</th>
+                    <th>Go 的大方向</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>变量作用域</strong></td>
+                    <td>Python 的 <code>if</code> / <code>for</code> 不建独立作用域；TS 的 <code>let</code> 建</td>
+                    <td>每对 <code>{}</code> 都是独立地盘；内层建同名变量不会改外层</td>
+                  </tr>
+                  <tr>
+                    <td><strong>条件分支 <code>if</code></strong></td>
+                    <td>Python 支持 truthy；TS 条件要加括号 <code>()</code></td>
+                    <td>不加括号、必须是 <code>bool</code>，还能把临时变量锁在 <code>if</code> 里</td>
+                  </tr>
+                  <tr>
+                    <td><strong>循环</strong></td>
+                    <td>有 <code>for</code>、<code>while</code> 等多种循环关键字</td>
+                    <td>全语言<strong>只有 <code>for</code> 一个关键字</strong>，靠变形包办所有循环</td>
+                  </tr>
+                  <tr>
+                    <td><strong><code>switch</code> 分支</strong></td>
+                    <td>TS / JS 每个 <code>case</code> 末尾都要写 <code>break</code>；Python 用 <code>match / case</code></td>
+                    <td>命中后<strong>自动退出</strong>，还能直接替代一长串 <code>if / else</code></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- ==================== 1. 代码块层级与内层同名变量 ==================== -->
+          <section class="lesson-section" id="sec-blocks-shadowing">
+            <h3>1. 代码块层级与内层同名变量</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>1.1 Go 的 5 层作用域：从里往外找名字</h4>
+                <p>先抓一条最底层的规则：代码里用到任何名字（变量、函数、包名），Go 只做一件事——<strong>从当前所在的最小大括号出发，一层层往外找，先撞见谁就用谁</strong>。外层看不到内层，内层能看到外层。</p>
+                <p>按这个逻辑，Go 的代码范围（代码块，Block）从外到内一共 5 层：</p>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 920 356" width="920" height="356"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="Go 5 层作用域嵌套与内层同名变量盖住外层示意图" xmlns="http://www.w3.org/2000/svg">
+                    <!-- 1. Universe Block -->
+                    <rect x="16" y="12" width="888" height="332" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" />
+                    <text x="34" y="36" font-size="13.5" font-weight="700" fill="#0f172a">1. 全局内置层（Universe Block）<tspan font-weight="400" fill="#475569"> — int / string / true / nil / len / make 等语言自带名字</tspan></text>
+
+                    <!-- 2. Package Block -->
+                    <rect x="36" y="50" width="848" height="278" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5" />
+                    <text x="54" y="74" font-size="13.5" font-weight="700" fill="#1e3a8a">2. 包层级（Package Block）<tspan font-weight="400" fill="#334155"> — 同目录所有 .go 文件顶层的 var / const / type / func</tspan></text>
+
+                    <!-- 3. File Block -->
+                    <rect x="56" y="88" width="808" height="224" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5" />
+                    <text x="74" y="112" font-size="13.5" font-weight="700" fill="#166534">3. 文件层级（File Block）<tspan font-weight="400" fill="#334155"> — 当前文件顶部 import 引入的包名（如 fmt、rand）</tspan></text>
+
+                    <!-- 4. Function Block -->
+                    <rect x="76" y="126" width="768" height="170" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5" />
+                    <text x="94" y="150" font-size="13.5" font-weight="700" fill="#92400e">4. 函数层级（Function Block）<tspan font-weight="400" fill="#334155"> — 函数参数 + 顶层局部变量（例如外层 x := 10）</tspan></text>
+
+                    <!-- 5. Control / Local Block -->
+                    <rect x="96" y="164" width="728" height="116" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+                    <text x="114" y="186" font-size="13" font-weight="700" fill="#0f172a">5. 局部块 &amp; 控制语句自带作用域</text>
+
+                    <!-- Left sub-card -->
+                    <rect x="114" y="198" width="336" height="68" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.2" />
+                    <text x="128" y="219" font-size="12.5" font-weight="700" fill="#1e293b">控制语句头部自带作用域（if / for / switch）</text>
+                    <text x="128" y="239" font-size="12" fill="#334155">if n := rand.IntN(10); n == 0 { ... } else { ... }</text>
+                    <text x="128" y="256" font-size="11.5" fill="#64748b">n 覆盖整条 if / else if / else，出块立刻失效</text>
+
+                    <!-- Right sub-card -->
+                    <rect x="470" y="198" width="336" height="68" rx="6" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5" />
+                    <text x="484" y="219" font-size="12.5" font-weight="700" fill="#991b1b">内层 {} 块（同名变量盖住外层高发区）</text>
+                    <text x="484" y="239" font-size="12" fill="#b91c1c">if x &gt; 5 { x := 5 } // 建了新 x，没改外层 x</text>
+                    <text x="484" y="256" font-size="11.5" fill="#7f1d1d">内层只看得到新 x=5；退出 {} 后外层 x 仍是 10</text>
+                  </svg>
+                </figure>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>层级（由外到内）</th>
+                        <th>里面有哪些名字</th>
+                        <th>Go 的规则</th>
+                        <th>对比 Python / TS</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>1. 全局内置层</strong><br>（Universe Block）</td>
+                        <td><code>int</code>、<code>string</code>、<code>true</code>、<code>nil</code>、<code>len</code>、<code>make</code> 等语言自带名字</td>
+                        <td>处处可用；但<strong>没锁死</strong>，写 <code>true := 10</code> 或 <code>len := 5</code> 能编译通过并盖掉内置功能</td>
+                        <td>Python 的 <code>True</code>、TS 的 <code>true</code> 被锁死，拿来当变量名直接报语法错</td>
+                      </tr>
+                      <tr>
+                        <td><strong>2. 包层级</strong></td>
+                        <td>函数外面的变量、常量、类型、函数</td>
+                        <td>同一文件夹下所有 <code>.go</code> 文件共享，不用互相 <code>import</code></td>
+                        <td>Python / TS 是单文件模块，同目录别的文件要用也必须先 <code>import</code></td>
+                      </tr>
+                      <tr>
+                        <td><strong>3. 文件层级</strong></td>
+                        <td>当前文件 <code>import</code> 的包名（如 <code>fmt</code>）</td>
+                        <td>只对当前文件有效，同包其他文件要用须各自 <code>import</code></td>
+                        <td>与 Python / TS 一致（每个文件各自 <code>import</code>）</td>
+                      </tr>
+                      <tr>
+                        <td><strong>4. 函数层级</strong></td>
+                        <td>函数参数与顶层局部变量</td>
+                        <td>整个函数内有效</td>
+                        <td>与 Python / TS 一致</td>
+                      </tr>
+                      <tr>
+                        <td><strong>5. 局部块</strong></td>
+                        <td>每对 <code>{}</code>、<code>if</code> / <code>for</code> / <code>switch</code> 头部和每个 <code>case</code></td>
+                        <td>离开当前块立刻失效</td>
+                        <td>与 TS 的 <code>let</code> / <code>const</code> 一致；Python 的 <code>if</code> / <code>for</code> <strong>不新建作用域</strong>，出来还能继续用</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <h4>1.2 内层同名变量把外层盖住：分清 <code>:=</code> 和 <code>=</code></h4>
+                <p>先抓住一条核心区别——全靠赋值符号决定行为：</p>
+                <ul>
+                  <li><strong><code>:=</code> 只管在「当前 <code>{}</code>」里建变量</strong>：一旦进了内层 <code>{}</code>，就算外层已有同名变量，<code>:=</code> 也<strong>绝不去改外层</strong>，而是原地新建一个同名变量把外层暂时盖住（英文常称 <strong>shadowing</strong>）；走出 <code>}</code> 后内层变量销毁，外层原封不动。</li>
+                  <li><strong><code>=</code> 只管改已有变量</strong>：当前 <code>{}</code> 里找不到，就会一层层往外找同名变量并真正修改它的值。</li>
+                </ul>
+                <p>第 2 章讲过“<code>:=</code> 左边只要有新变量，其余已有变量就会被复用”——<strong>这条规则只认同一层 <code>{}</code>，跨进内层 <code>{}</code> 直接失效</strong>：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">同层 := 会复用已有变量；跨 {} 后 := 只会新建内层同名变量</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">func main() {
+	x := 10
+	x, y := 5, 20 // 同一层 {}：复用上面的 x（改成 5），只新建 y
+	fmt.Println("同层修改后：", x, y) // 5 20
+
+	if x &gt; 0 {
+		// 跨进新 {}：:= 绝不改外层 x，而是新建只在 if 里活着的同名 x（本意多半是写 x = 99）
+		x := 99
+		fmt.Println("if 内：", x) // 99
+	}
+	fmt.Println("if 外：", x) // 仍然是 5（外层 x 从头到尾没动过）
+}</code></pre>
+                </figure>
+
+                <p>单变量多打一个冒号还算好发现，真正高频踩坑的是<strong>一次接收两个值</strong>（例如查 Map 的 <code>score, ok</code> 或接双返回值函数 <code>data, err := readFile()</code>）：你想把第一个结果写进<strong>外层已有变量</strong>，同时接住<strong>当前块的新变量</strong>，又没法拆成两行赋值——这时用 <code>:=</code> 会悄悄新建内层变量导致外层没改到，直接用 <code>=</code> 又会因新变量未声明而编译报错，<strong>必须先用 <code>var</code> 声明新变量，再用纯 <code>=</code> 同时接收</strong>：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">多值接收避坑：先 var 声明新变量，再用纯 = 修改外层变量</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">func main() {
+	scores := map[string]int{"alice": 95}
+	score := 0 // 外层变量：想在 if 里查表更新它，出了 if 继续用
+
+	if true {
+		// ❌ 用 :=：因为跨了 {}，不会改外层 score，而是新建内层 score 把外层盖住
+		score, ok := scores["alice"]
+		fmt.Println("错误写法 if 内：", score, ok) // 95 true
+	}
+	fmt.Println("错误写法 if 外：", score) // 仍然是 0！外层 score 压根没收到值
+
+	if true {
+		// ❌ 直接写 score, ok = scores["alice"] 会编译报错：undefined: ok
+		// ✓ 先声明新变量 ok，再用纯 = 赋值（纯 = 才会去改外层 score；接函数返回 data, err 同理）
+		var ok bool
+		score, ok = scores["alice"]
+		fmt.Println("正确写法 if 内：", score, ok) // 95 true
+	}
+	fmt.Println("正确写法 if 外：", score) // 95（外层 score 被真正修改）
+}</code></pre>
+                </figure>
+
+                <div class="am-callout am-callout--warn">
+                  <div class="am-callout-title"><code>go vet</code> 默认不查“内层同名盖住外层”</div>
+                  <p>有些时候工程师是故意这么写的（比如在局部 <code>if</code> 里另建一个局部 <code>err</code> 避免污染外层），所以编译器和默认 <code>go vet</code> 都不会报错。凡是在内层 <code>{}</code> 里写 <code>:=</code>，养成一眼扫过左边变量名、核对有没有跟外层重名的习惯。</p>
+                </div>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">工具补充</span>如何开启同名盖住外层的静态检查（官方 <code>shadow</code> 检查器）</summary>
+                  <div class="am-fold-body">
+                    <p>Go 官方扩展工具库提供了独立的 <code>shadow</code> 检查器，既可以挂给 <code>go vet</code> 单独跑，也可以在项目的 <code>golangci-lint</code> 里开启 <code>govet.enable: [shadow]</code>：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">安装并运行官方 shadow 检查器</span><span
+                          class="am-code-lang">bash</span></figcaption>
+                      <pre class="am-code"><code data-lang="bash">go install golang.org/x/tools/go/analysis/passes/shadow/cmd/shadow@latest
+go vet -vettool=$(which shadow) ./...</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <h4>1.3【避坑反例】同名局部变量把包名和内置名字盖住</h4>
+                <p>因为 <code>import</code> 的包名在文件层级、内置名字在全局内置层，它们全都在函数外面——按同一条“由近到远找名字”的规则，<strong>你甚至能建一个叫 <code>fmt</code> 或 <code>true</code> 的局部变量把它们盖住</strong>，编译器压根不拦你：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">同名变量盖住 fmt 包名（编译失败）与盖住 true（能编译但结果诡异）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 1. 盖住导入的包名：声明后函数里再也调不到 fmt 包
+func shadowPkg() {
+	x := 10
+	fmt.Println(x)
+	fmt := "oops"    // 局部变量 fmt 把文件层的 fmt 包盖住了
+	fmt.Println(fmt) // ❌ 编译报错：fmt.Println undefined (type string has no field or method Println)
+}
+
+// 2. 盖住全局内置名字：语法合法，但极其危险
+func shadowBuiltin() {
+	fmt.Println(true) // true
+	true := 10        // 局部变量 true 把内置布尔常量 true 盖住了！
+	fmt.Println(true) // 10
+}</code></pre>
+                </figure>
+
+                <p><strong>一条硬规矩：</strong>永远不要拿已导入的包名（<code>fmt</code>、<code>slices</code>、<code>maps</code> 等）或 Go 内置名字（<code>true</code>、<code>false</code>、<code>nil</code>、<code>int</code>、<code>string</code>、<code>len</code>、<code>cap</code>、<code>make</code>、<code>new</code>、<code>copy</code>、<code>min</code>、<code>max</code>、<code>clear</code>、<code>error</code>）当作局部变量名。尤其是 <code>len</code>、<code>copy</code>、<code>min</code>、<code>max</code>、<code>error</code>，从 Python / TS 转过来很容易随手用来命名，一旦重名，同函数后面就再也调不到对应的内置函数了。</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 2. 条件分支：if 与只活在分支里的临时变量 ==================== -->
+          <section class="lesson-section" id="sec-if">
+            <h3>2. 条件分支：<code>if</code> 与只活在分支里的临时变量</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>2.1 基本写法：无括号、强布尔、<code>else</code> 不换行</h4>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">语法模板：基本 if / else if / else</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">if 布尔条件 { // 不加 ()，条件必须是严格 bool
+	...
+} else if 布尔条件 { // } else { 必须与前一个 } 同行
+	...
+} else {
+	...
+}</code></pre>
+                </figure>
+                <p>和 Python / TypeScript 对比，记住三条硬规则：</p>
+                <ul>
+                  <li><strong>条件不加括号 <code>()</code></strong>：写 <code>if n == 0 {</code>，不像 TS 那样写 <code>if (n === 0)</code>（多写括号会被 <code>go fmt</code> 自动删掉）。</li>
+                  <li><strong>条件必须是严格 <code>bool</code></strong>：Go 彻底没有 truthy / falsy（第 2 章），不能写 <code>if n {</code> 或 <code>if s {</code>，必须明确写 <code>if n != 0 {</code> 或 <code>if s != "" {</code>。</li>
+                  <li><strong><code>} else {</code> 必须与前面的 <code>}</code> 在同一行</strong>：因为第 1 章讲过的分号插入规则会在行尾 <code>}</code> 后自动补分号，把 <code>else</code> 换到下一行直接编译报错。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">基础 if / else if / else</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"math/rand/v2" // 导入路径末尾带 /v2，但代码里包名仍是 rand
+)
+
+func main() {
+	n := rand.IntN(10) // 返回 [0, 10) 即 0 到 9 的随机整数（传入 &lt;= 0 会 panic）
+	if n == 0 {
+		fmt.Println("That's too low")
+	} else if n &gt; 5 {
+		fmt.Println("That's too big:", n)
+	} else {
+		fmt.Println("That's a good number:", n)
+	}
+}</code></pre>
+                </figure>
+
+                <h4>2.2 <code>if</code> 初始化语句：把临时变量锁死在整条分支里</h4>
+                <p>Go 的 <code>if</code> 支持在条件前面先写一条简短的初始化语句，中间用分号 <code>;</code> 隔开：</p>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">语法模板：带初始化语句的 if</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">if 初始化语句; 布尔条件 { // 只能用 := 或赋值，不能写 var
+	...
+} else if 条件 { // 初始化建的变量在整条分支内有效；else if 也可自带初始化
+	...
+} else {
+	...
+}
+// 走出最后的 }，初始化语句建的变量立刻失效</code></pre>
+                </figure>
+                <p>分号前面建的变量，<strong>只在整条 <code>if / else if / else</code> 里活着</strong>——每个分支的条件和花括号里都能用，一走出最后的 <code>}</code> 立刻失效（Python 的海象运算符 <code>if (n := f()) == 0:</code> 会把 <code>n</code> 漏到整个函数里，TS 则没有这种写法）。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">用 if 初始化语句把变量锁死在分支内 + 两种日常最高频用法</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 1. 变量 n 只在整条 if / else if / else 里有效
+if n := rand.IntN(10); n == 0 { // 初始化语句; 布尔条件
+	fmt.Println("That's too low")
+} else if n &gt; 5 {
+	fmt.Println("That's too big:", n)
+} else {
+	fmt.Println("That's a good number:", n)
+}
+// fmt.Println(n) // ❌ 编译报错：undefined: n
+
+// 2. 日常最高频用法 A：配合第 3 章的 Map comma ok 判存在
+scores := map[string]int{"alice": 95}
+if score, ok := scores["alice"]; ok {
+	fmt.Println("found score:", score)
+}
+
+// 3. 日常最高频用法 B：检查函数返回的 error（第 5 / 9 章每天都会写）
+// if err := saveFile(); err != nil {
+// 	return err
+// }</code></pre>
+                </figure>
+
+                <p>使用 <code>if</code> 初始化语句注意三条边界：</p>
+                <ul>
+                  <li><strong>只能用 <code>:=</code> 建新变量（或普通赋值），不能写 <code>var</code></strong>：写 <code>if var n = 1; n &gt; 0</code> 直接编译报错。</li>
+                  <li><strong>只拿它声明分支专用变量</strong>：虽然语法上分号前也能塞普通赋值或函数调用，但那样很难读，平时只用来建给当前 <code>if / else</code> 用的临时变量。</li>
+                  <li><strong>小心跟外层和头部重名</strong>：头部建的 <code>n</code> 会盖住函数外层的同名 <code>n</code>；而且头部本身在 <code>{}</code> 外面一层，如果在 <code>if</code> 的 <code>{}</code> 里又写 <code>n := 20</code>，还会把头部的 <code>n</code> 也盖住。另外 <code>else if</code> 也可以各自带初始化语句（如 <code>else if b := a + 5; b &gt; 3</code>）。</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 3. 唯一的循环关键字：for 的 4 种形态与现代 range ==================== -->
+          <section class="lesson-section" id="sec-for">
+            <h3>3. 唯一的循环关键字：<code>for</code> 的 4 种形态与现代 <code>range</code></h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <p>Go 没有 <code>while</code>，也没有 <code>do...while</code>，<strong>全语言只有 <code>for</code> 一个循环关键字</strong>，通过 4 种写法覆盖所有循环场景。日常使用频率差异很大，优先把前两种练熟：</p>
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>形态</th>
+                        <th>语法模板</th>
+                        <th>对应 Python / TS</th>
+                        <th>日常使用频率</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>1. <code>for-range</code> 循环</strong></td>
+                        <td><code>for 键或下标, 值 := range 目标 { ... }</code></td>
+                        <td>Python <code>for x in ...</code>；TS <code>for...of</code></td>
+                        <td><strong>天天用（主力）</strong></td>
+                      </tr>
+                      <tr>
+                        <td><strong>2. 完整三段式 <code>for</code></strong></td>
+                        <td><code>for 初始化; 布尔条件; 步进语句 { ... }</code></td>
+                        <td>TS <code>for (let i = 0; i &lt; n; i++)</code></td>
+                        <td><strong>常用</strong>（非全量遍历、自定义起止下标或步长）</td>
+                      </tr>
+                      <tr>
+                        <td><strong>3. 纯条件 <code>for</code></strong></td>
+                        <td><code>for 布尔条件 { ... }</code></td>
+                        <td>Python / TS 的 <code>while 条件</code></td>
+                        <td><strong>按需用</strong>（依赖动态计算结果停止）</td>
+                      </tr>
+                      <tr>
+                        <td><strong>4. 无限 <code>for</code></strong></td>
+                        <td><code>for { ... }</code></td>
+                        <td>Python <code>while True:</code>；TS <code>while (true)</code> / <code>do...while</code></td>
+                        <td><strong>按需用</strong>（常驻循环、中段退出、模拟 <code>do...while</code>）</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <h4>3.1 三种基础循环：三段式、纯条件与无限循环</h4>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">语法模板：for 的三种基础循环（均不加 ()）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 1. 三段式（初始化必须用 :=，禁止写 var）
+for 初始化; 布尔条件; 步进语句 {
+	...
+}
+
+// 2. 纯条件（替代 while；同时省略初始化和步进时不写分号）
+for 布尔条件 {
+	...
+}
+
+// 3. 无限循环（替代 while True / do...while，靠 break 或 return 退出）
+for {
+	...
+}</code></pre>
+                </figure>
+                <p>写三段式及省略写法前，先避开 3 个和 Python / TS 不同的细节：</p>
+                <ul>
+                  <li><strong>初始化段必须用 <code>:=</code>，禁止写 <code>var</code></strong>：<code>for var i = 0; i &lt; 10; i++</code> 编译报错；同样会盖住外层同名变量。</li>
+                  <li><strong><code>i++</code> / <code>i--</code> 是独立语句，不是表达式</strong>：Go <strong>没有前置 <code>++i</code></strong>，也<strong>不能写 <code>j := i++</code> 或 <code>s[i++]</code></strong>。<code>for</code> 步进段只能放一条语句，所以不能写 <code>i++, j--</code>，同时更新两个变量要写成一条多变量赋值：<code>for i, j := 0, 4; i &lt; j; i, j = i+1, j-1</code>。</li>
+                  <li><strong>任意一段都可以省略</strong>：只省初始化或步进时保留两个分号；<strong>同时省略初始化和步进时，连分号一起去掉</strong>，就成了纯条件 <code>for</code>（多写分号会被 <code>go fmt</code> 删掉）；三段全省就是无限循环 <code>for { ... }</code>。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">三段式、省略写法、纯条件（替代 while）与无限循环（模拟 do...while）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 1. 完整三段式：初始化; 布尔条件; 步进语句
+for i := 0; i &lt; 10; i++ {
+	fmt.Println(i)
+}
+
+// 1a. 省略初始化（保留前分号）或省略步进（保留后分号）
+i := 0
+for ; i &lt; 10; i++ {
+	fmt.Println(i)
+}
+for j := 0; j &lt; 10; {
+	fmt.Println(j)
+	if j%2 == 0 {
+		j++
+	} else {
+		j += 2
+	}
+}
+
+// 2. 纯条件 for（等价于其他语言的 while，不要写分号）
+n := 1
+for n &lt; 100 {
+	fmt.Println(n)
+	n *= 2
+}
+
+// 3. 无限循环 + break 模拟其他语言的 do { ... } while (cond)
+//    注意条件取反：Go 写的是“何时退出”，do...while 写的是“何时继续”
+attempt := 0
+for {
+	attempt++
+	if !(attempt &lt; 3) { // 至少执行 1 次，不满足继续条件时退出
+		break
+	}
+}</code></pre>
+                </figure>
+
+                <p><strong>循环里的两个流程控制关键字（与 Python / TS 用法一致）：</strong></p>
+                <ul>
+                  <li><strong><code>break</code></strong>：<strong>立刻终止整个当前循环</strong>，直接跳到循环 <code>}</code> 后面的下一行代码。</li>
+                  <li><strong><code>continue</code></strong>：<strong>只跳过本轮剩下的代码</strong>，立刻开始下一轮循环（三段式 <code>for</code> 会照常执行步进语句，不会漏掉 <code>i++</code>）。</li>
+                </ul>
+
+                <p><strong>惯用写法：用 <code>continue</code> 拍平嵌套 <code>if / else</code>。</strong>Go 社区推崇“左对齐、少缩进”的写法——在循环里先处理特殊分支并用 <code>continue</code> 跳过本轮剩余代码，把常规路径留在最外层左对齐，比层层嵌套的 <code>if / else</code> 好读得多：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">FizzBuzz 对比：嵌套 if/else（不推荐）vs continue 拍平（更清晰）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// ❌ 不地道：多层嵌套，条件散落在不同缩进里
+for i := 1; i &lt;= 100; i++ {
+	if i%3 == 0 {
+		if i%5 == 0 {
+			fmt.Println("FizzBuzz")
+		} else {
+			fmt.Println("Fizz")
+		}
+	} else if i%5 == 0 {
+		fmt.Println("Buzz")
+	} else {
+		fmt.Println(i)
+	}
+}
+
+// ✓ 更清晰：用 continue 拍平，所有条件左对齐（4.3 节不写比较值的 switch 还能写得更简洁）
+for i := 1; i &lt;= 100; i++ {
+	if i%3 == 0 &amp;&amp; i%5 == 0 {
+		fmt.Println("FizzBuzz")
+		continue
+	}
+	if i%3 == 0 {
+		fmt.Println("Fizz")
+		continue
+	}
+	if i%5 == 0 {
+		fmt.Println("Buzz")
+		continue
+	}
+	fmt.Println(i)
+}</code></pre>
+                </figure>
+
+                <h4>3.2 <code>for-range</code>：遍历切片、Map、字符串、整数与迭代器</h4>
+                <p><code>for-range</code> 专门用来遍历集合、字符串、整数计数、通道（Ch.12）和迭代器函数，共有 4 种左侧接收写法：</p>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">语法模板：for-range 的 4 种左侧接收写法</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">for 下标或键, 元素副本 := range 目标 { // 1. 收两个值（切片/字符串惯用 i, v；Map 惯用 k, v）
+	...
+}
+
+for _, 值 := range 目标 { // 2. 只要值，用 _ 丢弃不需要的下标或键
+	...
+}
+
+for 下标或键 := range 目标 { // 3. 只要下标或键，直接省略第二个变量
+	...
+}
+
+for range 目标 { // 4. 两个都不要（只计次，如 for range 10）
+	...
+}</code></pre>
+                </figure>
+                <ul>
+                  <li><strong>下划线 <code>_</code> 只写不读</strong>：只要值时用 <code>_</code> 扔掉第一个变量（第 2 章提过），就不会触发“局部变量没用到”的编译报错（Python 的 <code>_</code> 只是普通变量名，还能读出来）。</li>
+                  <li><strong>只取键 / 下标直接省掉第二个变量</strong>：最常用于遍历 <code>map[T]bool</code> 模拟的 Set；遍历切片时极少只取下标，除非要按 <code>s[i]</code> 原地改元素。</li>
+                  <li><strong>对 <code>nil</code> 安全</strong>：对 <code>nil</code> 切片或 <code>nil</code> Map 执行 <code>for-range</code> 会安全执行 0 次，不会 <code>panic</code>。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">for-range 遍历切片与 Map（含 _ 丢弃与只取键）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">evenVals := []int{2, 4, 6, 8, 10, 12}
+
+// 1. 同时拿下标 i 和元素值 v
+for i, v := range evenVals { // 下标, 元素副本 := range 切片
+	fmt.Println(i, v)
+}
+
+// 2. 只要值，用下划线 _ 扔掉下标（不写 _ 而写 i 却不读会编译报错）
+for _, v := range evenVals {
+	fmt.Println(v)
+}
+
+// 3. 遍历 Map 模拟的 Set：只要键，直接省略第二个变量
+uniqueNames := map[string]bool{"Fred": true, "Raul": true, "Wilma": true}
+for k := range uniqueNames {
+	fmt.Println(k)
+}</code></pre>
+                </figure>
+
+                <p><strong>除了切片和 Map，<code>for-range</code> 还能直接遍历整数和标准库迭代器，且每轮循环变量各自独立：</strong></p>
+                <ul>
+                  <li><strong>直接 <code>range</code> 整数</strong>：<code>for i := range 10</code> 依次产出 <code>0</code> 到 <code>9</code>（等价于 Python <code>range(10)</code>）；不需要下标直接写 <code>for range 10</code>；传入 <code>0</code> 或负数（如 <code>range -5</code>）安全执行 0 次不报错。</li>
+                  <li><strong>直接 <code>range</code> 标准库迭代器</strong>：例如 <code>slices.Backward(s)</code> 倒序遍历切片，<code>maps.Keys(m)</code> / <code>maps.Values(m)</code> 遍历 Map 的键或值（自定义迭代器写法见 Ch.5 / Ch.8）。</li>
+                  <li><strong>每轮循环都会建一份独立的循环变量</strong>：不管三段式 <code>for</code> 还是 <code>for-range</code>，在循环里写匿名函数（闭包）去读循环变量，每轮读到的都是各自独立的值（类似 JS 的 <code>for (let i = ...)</code>，不会像 Python <code>[lambda: i for i in range(3)]</code> 那样全都变成最后一个值）。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">遍历整数、倒序迭代切片与循环内闭包</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 1. 直接 range 整数（0 到 2）
+for i := range 3 {
+	fmt.Print(i, " ") // 输出：0 1 2
+}
+
+// 2. 直接 range 标准库迭代器（倒序遍历切片）
+for i, v := range slices.Backward([]string{"x", "y", "z"}) {
+	fmt.Printf("%d:%s ", i, v) // 输出：2:z 1:y 0:x
+}
+
+// 3. 循环内闭包拿到的 v 每轮各自独立，不会全变成最后一个值
+var fns []func() int // 存放“无参、返回 int 的函数”的切片（函数语法详见 Ch.5）
+for _, v := range []int{10, 20, 30} {
+	fns = append(fns, func() int { return v }) // 匿名函数（闭包），捕获本轮独立的 v
+}
+fmt.Println(fns[0](), fns[1](), fns[2]()) // 输出：10 20 30</code></pre>
+                </figure>
+
+                <p><strong>特例一：遍历 Map 时，顺序每次故意随机。</strong>这和 Python 3.7+ 的 <code>dict</code>、JavaScript 的 <code>Map</code>（两者都严格保持插入顺序）截然不同。Go 团队故意在每次创建 Map 时掺入随机哈希种子、且每次 <code>for-range</code> 从随机位置起步，原因有二：</p>
+                <ol>
+                  <li><strong>防止业务代码暗中依赖遍历顺序</strong>，避免底层哈希表扩容或 Go 版本升级后莫名其妙崩掉。</li>
+                  <li><strong>防御 Hash DoS 攻击</strong>：攻击者无法提前构造大量撞到同一个哈希桶的恶意 Key 把服务端 CPU 打满。</li>
+                </ol>
+                <p>唯一例外是调试打印：<strong><code>fmt.Println(m)</code> 会按 Key 升序排列输出</strong>，方便看日志。若业务代码本身就需要按 Key 有序遍历，用标准库一行搞定：<code>for _, k := range slices.Sorted(maps.Keys(m))</code>。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">Map 遍历顺序每次随机 vs 一行按 Key 排序遍历</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">m := map[string]int{"a": 1, "c": 3, "b": 2}
+
+// 1. 每次 for-range 顺序都可能不同（绝不能依赖遍历顺序）
+for i := range 3 {
+	fmt.Println("Loop", i)
+	for k, v := range m {
+		fmt.Println(k, v)
+	}
+}
+
+// 2. fmt.Println 打印时特意按 Key 升序输出，方便调试
+fmt.Println(m) // 固定输出：map[a:1 b:2 c:3]
+
+// 3. 业务需要有序遍历：maps.Keys 返回键迭代器，slices.Sorted 排成有序切片
+for _, k := range slices.Sorted(maps.Keys(m)) {
+	fmt.Println(k, m[k]) // 固定输出：a 1 / b 2 / c 3
+}</code></pre>
+                </figure>
+
+                <p><strong>特例二：遍历 String 时，自动按 UTF-8 解码成 <code>rune</code>（不是 <code>byte</code>）。</strong>第 3 章讲过 <code>len(s)</code> 是字节数、<code>s[i]</code> 是单个字节；但 <code>for i, r := range s</code> 是特例——它按字符遍历，记住两个变量各自的含义：</p>
+                <ul>
+                  <li><strong>第 1 个变量 <code>i</code></strong>：该字符在字符串里的<strong>起始字节偏移量</strong>（遇到多字节字符时会跳号，不是“第几个字符”）。</li>
+                  <li><strong>第 2 个变量 <code>r</code></strong>：解码后的 <strong><code>rune</code>（<code>int32</code> Unicode 码点）</strong>；如果遇到非法 UTF-8 字节，返回替换字符 <code>'\uFFFD'</code>（十六进制 <code>0xfffd</code>，显示为 <code>&#xFFFD;</code>）并前进 1 字节。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">for-range 遍历字符串：偏移量跳号（6 → 8），值自动解码为 rune</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">samples := []string{"hello", "apple_π!"}
+for _, sample := range samples {
+	for i, r := range sample {
+		fmt.Println(i, r, string(r))
+	}
+	fmt.Println()
+}
+// "apple_π!" 的输出：
+// 0 97 a
+// 1 112 p
+// 2 112 p
+// 3 108 l
+// 4 101 e
+// 5 95 _
+// 6 960 π   ← π 占 2 字节，解码为码点 960（超出单字节 255 上限）
+// 8 33 !    ← 字节偏移直接跳过 7，来到 8</code></pre>
+                </figure>
+
+                <h4>3.3 <code>for-range</code> 的“值拷贝”规则与循环形态选型</h4>
+                <p><strong>关键规则：<code>for-range</code> 给你的第 2 个变量 <code>v</code> 是元素的拷贝。</strong>直接改 <code>v</code> 绝对不会改动原切片、数组或 Map 里的元素；想原地修改必须通过下标 <code>s[i]</code> 或键 <code>m[k]</code> 写回。另外，<code>for-range</code> 开始前就会先记下当前切片的长度，在循环里继续 <code>append</code> 新元素不会让循环停不下来。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">改 v 无效（只是副本），原地修改必须写 evenVals[i]</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">evenVals := []int{2, 4, 6, 8, 10, 12}
+
+// ❌ 改的是副本 v，原切片纹丝不动
+for _, v := range evenVals {
+	v *= 2
+}
+fmt.Println(evenVals) // [2 4 6 8 10 12]
+
+// ✓ 原地修改：用下标写回原切片（Map 同理用 m[k] = ...）
+for i := range evenVals {
+	evenVals[i] *= 2
+}
+fmt.Println(evenVals) // [4 8 12 16 20 24]</code></pre>
+                </figure>
+
+                <p><strong>4 种 <code>for</code> 实战怎么选：</strong></p>
+                <ul>
+                  <li><strong>全量遍历切片、Map、字符串，或重复执行 N 次</strong>：优先 <code>for-range</code>（包括 <code>for i := range n</code>）。遍历字符串里的字符时<strong>必须用 <code>for-range</code></strong>，切忌用下标 <code>s[i]</code> 劈碎多字节字符。</li>
+                  <li><strong>掐头去尾、跳步长遍历切片</strong>：改用完整三段式 <code>for</code>，比在 <code>for-range</code> 里写一堆 <code>if</code> + <code>continue</code> / <code>break</code> 干净得多（但注意：若要跳过字符串开头几个字符，因为 UTF-8 变长，仍必须用 <code>for-range</code> 计数而不能靠字节下标）。</li>
+                  <li><strong>循环停止依赖动态条件</strong>：用纯条件 <code>for cond { ... }</code>。</li>
+                  <li><strong>至少执行一次或中段条件退出</strong>：用 <code>for { ... }</code>，但线上代码务必保证存在明确的 <code>break</code> 或 <code>return</code> 出口。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">跳过首尾元素遍历切片：三段式 for 比 for-range 更直接</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">evenVals := []int{2, 4, 6, 8, 10}
+
+// ❌ 啰嗦：用 for-range 强行跳过首尾
+for i, v := range evenVals {
+	if i == 0 {
+		continue
+	}
+	if i == len(evenVals)-1 {
+		break
+	}
+	fmt.Println(i, v)
+}
+
+// ✓ 清晰：起止下标一目了然
+for i := 1; i &lt; len(evenVals)-1; i++ {
+	fmt.Println(i, evenVals[i])
+}</code></pre>
+                </figure>
+
+                <h4>3.4 标签（Label）：从嵌套循环中跳到外层</h4>
+                <p>默认情况下，<code>break</code> 和 <code>continue</code> 只作用于<strong>紧包着它的最内层循环</strong>。如果要在内层循环里直接控制外层循环，在目标循环上方写一个 <code>标签名:</code>，再用 <code>continue 标签名</code> 或 <code>break 标签名</code>。四种组合的行为对照如下：</p>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>写法</th>
+                        <th>作用域</th>
+                        <th>动作</th>
+                        <th>常见场景</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><code>continue</code></td>
+                        <td>最内层循环</td>
+                        <td>跳过内层本轮剩余代码，进入内层下一轮</td>
+                        <td>过滤单个元素</td>
+                      </tr>
+                      <tr>
+                        <td><code>break</code></td>
+                        <td>最内层循环</td>
+                        <td>终止内层循环，外层后续代码与下一轮照常执行</td>
+                        <td>当前这组数据提前处理完</td>
+                      </tr>
+                      <tr>
+                        <td><code>continue 标签</code></td>
+                        <td>标签指向的外层循环</td>
+                        <td>跳过外层本轮剩余代码（含内层剩余迭代），直接进外层下一轮</td>
+                        <td>某条记录校验失败，整条放弃去处理下一条</td>
+                      </tr>
+                      <tr>
+                        <td><code>break 标签</code></td>
+                        <td>标签指向的外层循环</td>
+                        <td>彻底终止外层循环，外层后面的迭代全不执行</td>
+                        <td>嵌套搜索找到第一个目标就全局停止</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">带标签的 continue outer（跳过本词进下一词）vs break outer（直接终止整个外层循环）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">func main() {
+	samples := []string{"hello", "apple_π!"}
+
+	// 1. continue outer：遇到 'l' 时跳过 "hello" 剩余字符和空行，继续处理外层下一轮 "apple_π!"
+outer1: // 标签缩进由 go fmt 自动对齐到所在块的左缩进，便于一眼发现
+	for _, sample := range samples {
+		for i, r := range sample {
+			fmt.Println(i, r, string(r))
+			if r == 'l' {
+				continue outer1 // 结束外层本轮，进入下一个 sample
+			}
+		}
+		fmt.Println()
+	}
+	// 输出：h / e / l / a / p / p / l（跳过空行，两个词都会进）
+
+	// 2. break outer：遇到第一个 'l' 直接终止整个外层循环，"apple_π!" 根本不跑
+outer2:
+	for _, sample := range samples {
+		for i, r := range sample {
+			fmt.Println(i, r, string(r))
+			if r == 'l' {
+				break outer2 // 彻底退出外层循环
+			}
+		}
+		fmt.Println()
+	}
+	// 输出：h / e / l（到此为止）
+}</code></pre>
+                </figure>
+
+                <p>两条小规则：<code>go fmt</code> 会把标签对齐到外层代码块的缩进层级，故意让它醒目；<strong><code>continue 标签</code> 只能指向 <code>for</code></strong>，而 <strong><code>break 标签</code> 可以指向 <code>for</code>、<code>switch</code> 或 <code>select</code>（Ch.12）</strong>。</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 4. 分支选择：switch 与 break 陷阱 ==================== -->
+          <section class="lesson-section" id="sec-switch">
+            <h3>4. 分支选择：<code>switch</code> 与 <code>break</code> 陷阱</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>4.1 带比较值的 <code>switch</code>：执行完自动结束、逗号合写多值、空 <code>case</code> 什么都不做</h4>
+                <p>C / Java / JS / TS 的 <code>switch</code> 因为执行完一个分支后默认会顺着往下掉进下一个分支（漏写 <code>break</code> 就出事故），很多开发者平时干脆不用它；Go 直接把这套反人类的规则翻了过来。带比较值的 <code>switch</code> 语法模板如下（专门按接口类型分流的 <code>type switch</code> 在 Ch.7 展开）：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">语法模板：带比较值的 switch</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">switch 可选初始化语句; 比较表达式 { // 不加 ()；无初始化时省略分号
+case 值1, 值2: // 多值用逗号隔开；case 与 switch 齐平
+	... // 命中后自动退出，不用写 break
+case 值3: // 空 case 表示命中但什么都不做（不会继续执行下一分支）
+default: // 可选，无匹配时执行
+	...
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">带比较值的 switch 完整示例</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">words := []string{"a", "cow", "smile", "gopher", "octopus", "anthropologist"}
+for _, word := range words {
+	switch size := len(word); size { // 初始化 size 只在整段 switch 内有效，不加 ()
+	case 1, 2, 3, 4: // 多个匹配值直接用逗号分隔
+		fmt.Println(word, "is a short word!")
+	case 5:
+		wordLen := len(word) // 每个 case 自带独立作用域，不用加 {}
+		fmt.Println(word, "is exactly the right length:", wordLen)
+	case 6, 7, 8, 9: // 空 case 什么也不做（不会继续执行下面的 default！）
+	default:
+		fmt.Println(word, "is a long word!")
+	}
+}
+// 输出：
+// a is a short word!
+// cow is a short word!
+// smile is exactly the right length: 5
+// anthropologist is a long word!（gopher 与 octopus 命中空 case，什么都不做直接跳过）</code></pre>
+                </figure>
+
+                <p>与 JS / TS / C 相比，Go <code>switch</code> 的 5 条关键规则：</p>
+                <ul>
+                  <li><strong>命中一个分支后自动退出</strong>：不会顺着往下掉进下一个 <code>case</code>，<strong>不需要在每个 <code>case</code> 末尾手写 <code>break</code></strong>。</li>
+                  <li><strong>多值匹配用逗号隔开</strong>：写 <code>case 1, 2, 3, 4:</code>，不用再像 JS 那样堆一串空 <code>case</code>。</li>
+                  <li><strong>空 <code>case</code> 等于“命中但什么都不做”</strong>：上例中长度为 6–9 的单词命中 <code>case 6, 7, 8, 9:</code> 后直接退出，不会落进 <code>default</code>。</li>
+                  <li><strong>每个 <code>case</code> / <code>default</code> 自带独立作用域</strong>：不用套 <code>{}</code>，里面建的局部变量（如 <code>wordLen</code>）只在本分支里有效；头部也可像 <code>if</code> 一样写 <code>初始化;</code>，覆盖所有分支。</li>
+                  <li><strong>任何支持 <code>==</code> 比较的类型都能放进 <code>switch</code></strong>：不限于整数和字符串——数组、纯可比较字段的 <code>struct</code>、指针、接口、<strong>通道（<code>chan</code>）</strong>全都支持（Go 中只有 <code>slice</code>、<code>map</code>、<code>func</code> 以及含它们的 <code>struct</code> / 数组不可比较）。</li>
+                </ul>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">边缘语法</span><code>fallthrough</code> 关键字的真实行为（为什么几乎不要用）</summary>
+                  <div class="am-fold-body">
+                    <p>Go 确实保留了关键字 <code>fallthrough</code> 来强行继续执行下一个分支，但它有一个非常反直觉的规则：<strong><code>fallthrough</code> 会直接跳进下一个 <code>case</code> 执行，连下一个 <code>case</code> 的条件看都不看</strong>（且不能用在最后一个分支）。绝大多数场景用逗号合写多值或拆成函数更清楚，实战几乎不用它：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">fallthrough 不检查下一分支条件</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">x := 1
+switch x {
+case 1:
+	fmt.Println("命中 case 1")
+	fallthrough
+case 2:
+	// 尽管 x != 2，依然会被无条件执行！
+	fmt.Println("即使 x != 2 也会进入 case 2")
+}</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <h4>4.2 高频暗坑：<code>for</code> 里套 <code>switch</code> 时，无标签 <code>break</code> 只跳出 <code>switch</code></h4>
+                <p>虽然 <code>case</code> 末尾不用写 <code>break</code>，但 Go 允许你在 <code>case</code> 中途用 <code>break</code> 提前结束当前分支。这带来一个极易踩的坑：<strong>当 <code>switch</code> 嵌在 <code>for</code> 循环里，想在某个 <code>case</code> 中直接结束外层 <code>for</code> 循环时，直接写 <code>break</code> 只会跳出 <code>switch</code>，循环还会继续跑！</strong>必须给 <code>for</code> 贴标签再 <code>break 标签</code>：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">for 内套 switch：无标签 break 拦不住外层循环，必须配标签</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// ❌ Bug：i == 7 时的 break 只跳出了 switch，循环还会继续打印 8 和 9
+for i := 0; i &lt; 10; i++ {
+	switch i {
+	case 0, 2, 4, 6:
+		fmt.Println(i, "is even")
+	case 3:
+		fmt.Println(i, "is divisible by 3 but not 2")
+	case 7:
+		fmt.Println("exit the loop!")
+		break // 只退出 switch！
+	default:
+		fmt.Println(i, "is boring")
+	}
+}
+
+// ✓ 修复：给外层 for 加标签，用 break loop 真正结束循环
+loop:
+for i := 0; i &lt; 10; i++ {
+	switch i {
+	case 0, 2, 4, 6:
+		fmt.Println(i, "is even")
+	case 3:
+		fmt.Println(i, "is divisible by 3 but not 2")
+	case 7:
+		fmt.Println("exit the loop!")
+		break loop // 真正跳出外层 for，打印到此为止
+	default:
+		fmt.Println(i, "is boring")
+	}
+}</code></pre>
+                </figure>
+
+                <p><strong>顺手区分 <code>continue</code>：</strong>在 <code>for</code> 里的 <code>switch</code> 中，无标签 <code>break</code> 只作用于 <code>switch</code>，但<strong>无标签 <code>continue</code> 会直接跳到外层 <code>for</code> 的下一轮迭代</strong>——因为 <code>continue</code> 从不作用于 <code>switch</code>，只作用于 <code>for</code>。</p>
+
+                <h4>4.3 不写比较值的 <code>switch</code>（Blank Switch）与 <code>if / else</code> 怎么选</h4>
+                <p>Go 允许省略 <code>switch</code> 后面的比较值（原书称 <strong>blank switch</strong>），等价于 <code>switch true</code>，让你在每个 <code>case</code> 里直接写任意返回 <code>bool</code> 的条件判断。语法模板分两种：</p>
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">语法模板：不写比较值的 switch（无初始化 / 带初始化）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 1. 无初始化（等价于 switch true）
+switch {
+case 布尔条件1:
+	...
+case 布尔条件2:
+	...
+default:
+	...
+}
+
+// 2. 带初始化（注意 { 前面的分号 ; 必须保留）
+switch 初始化语句; {
+case 布尔条件1:
+	...
+default:
+	...
+}</code></pre>
+                </figure>
+                <p><strong>注意带初始化时的分号：</strong><code>switch 初始化语句; {</code> 里 <code>{</code> 前面的分号 <code>;</code> 必须保留，否则编译器会把初始化语句当成比较值而报错。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">不写比较值的 switch 示例 + 用它重写最干净的 FizzBuzz</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 1. 带初始化语句的不写比较值 switch（注意分号不可省略）
+words := []string{"hi", "salutations", "hello"}
+for _, word := range words {
+	switch wordLen := len(word); { // 初始化; 省略比较值
+	case wordLen &lt; 5:
+		fmt.Println(word, "is a short word!")
+	case wordLen &gt; 10:
+		fmt.Println(word, "is a long word!")
+	default:
+		fmt.Println(word, "is exactly the right length.")
+	}
+}
+
+// 2. 用不写比较值的 switch 重写 FizzBuzz：比嵌套 if/else 和 if+continue 都更清晰
+for i := 1; i &lt;= 100; i++ {
+	switch {
+	case i%3 == 0 &amp;&amp; i%5 == 0:
+		fmt.Println("FizzBuzz")
+	case i%3 == 0:
+		fmt.Println("Fizz")
+	case i%5 == 0:
+		fmt.Println("Buzz")
+	default:
+		fmt.Println(i)
+	}
+}</code></pre>
+                </figure>
+
+                <p><strong>三种条件写法怎么选：</strong></p>
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>场景</th>
+                        <th>首选写法</th>
+                        <th>理由</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>同一个变量做多项相等判断</strong></td>
+                        <td>带比较值的 <code>switch a { case 2: ... }</code></td>
+                        <td>别写成 <code>switch { case a == 2: ... }</code>，多此一举</td>
+                      </tr>
+                      <tr>
+                        <td><strong>围绕同一主题的 3 个及以上相关条件（区间/组合判断）</strong></td>
+                        <td><strong>不写比较值的 <code>switch { ... }</code></strong></td>
+                        <td>条件上下对齐、自带明确 <code>default</code>、省掉 <code>else if</code> 和 <code>continue</code></td>
+                      </tr>
+                      <tr>
+                        <td><strong>1–2 个简单判断、出错直接 <code>return</code>、或彼此毫不相干的条件</strong></td>
+                        <td><code>if</code> / <code>if-else</code></td>
+                        <td>强行把无关条件塞进 <code>switch { ... }</code> 会误导读者以为这些分支有关联</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 5. 带安全约束的 goto：为什么保留，何时才用 ==================== -->
+          <section class="lesson-section" id="sec-goto">
+            <h3>5. 带安全约束的 <code>goto</code>：为什么保留，何时才用</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <p><strong>先给结论：99% 的业务代码都不该用 <code>goto</code>。</strong>跳出多层循环用带标签的 <code>break</code> / <code>continue</code>，函数退出时的资源释放（关闭文件、解锁）用第 5 章的 <code>defer</code>。了解它的两条编译限制和极少数合理场景即可。</p>
+
+                <h4>5.1 <code>goto</code> 干什么用，以及编译期两条硬限制</h4>
+                <p><code>goto 标签名</code> 就像一个“传送门”：程序执行到 <code>goto 标签名</code> 时，直接跳到同一个函数里 <code>标签名:</code> 那一行继续往下跑，中间的代码全部跳过。为了防止随便乱跳把变量状态搞乱，Go 编译器定死了两条硬限制：</p>
+                <ol>
+                  <li><strong>不能跳过变量声明</strong>：同一层 <code>{}</code> 里，如果 <code>goto</code> 和目标标签之间夹着某个变量的声明（如 <code>b := 20</code>），跳过去之后 <code>b</code> 压根没被创建，下面的代码却还在 <code>b</code> 的作用域内——直接编译报错。</li>
+                  <li><strong>不能从外面跳进某个 <code>{}</code> 内部</strong>：只能跳到<strong>同级块</strong>或<strong>更外层的块</strong>（如从 <code>if</code> / <code>for</code> 里往外跳）；不能绕过 <code>if</code> / <code>for</code> 的入口条件，直接“翻墙”跳进内层 <code>{}</code> 或隔壁平行的另一个 <code>{}</code>。</li>
+                </ol>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">两类非法 goto（分开对照）与实际编译报错</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// ❌ 违规 1：跨过了同一层的变量声明 b := 20
+func badSkipVar() {
+	a := 10
+	goto skip // 编译报错：goto skip jumps over declaration of b
+	b := 20   // 这一行被跳过，b 压根没创建
+skip:
+	fmt.Println(a, b) // 如果真跳到了这里，b 根本不存在
+}
+
+// ❌ 违规 2：绕过入口条件，从外面跳进另一个 if 的 {} 内部
+func badJumpIntoBlock() {
+	a := 10
+	if a &gt; 5 {
+		goto inner // 编译报错：goto inner jumps into block
+	}
+	if a &lt; 20 {
+	inner: // 藏在隔壁 if 的 {} 里面，不允许从外面直接跳进来
+		fmt.Println("inside")
+	}
+}</code></pre>
+                </figure>
+
+                <h4>5.2 极少数合理场景：跳过中间步骤、直奔公共结尾</h4>
+                <p>如果一段逻辑存在“正常结束时先做 A，再做公共结尾 B；但中途触发某条件时要跳过 A，直接执行公共结尾 B”，不用 <code>goto</code> 往往只能加布尔标志位（<code>skipped := false</code>）或把 B 复制两份。在这类极少数场景下，一次向下跳转的 <code>goto done</code> 反而更直白：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">合法且清晰的 goto：跳过正常完成分支，直奔公共结尾</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">func main() {
+	a := rand.IntN(10)
+	for a &lt; 100 {
+		if a%5 == 0 {
+			goto done // 命中提前结束条件，跳过“正常跑完”那段逻辑
+		}
+		a = a*2 + 1
+	}
+	fmt.Println("do something when the loop completes normally")
+done:
+	fmt.Println("do complicated stuff no matter why we left the loop")
+	fmt.Println(a)
+}</code></pre>
+                </figure>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">标准库案例</span>Go 标准库解析浮点数源码里的真实 <code>goto</code></summary>
+                  <div class="am-fold-body">
+                    <p>Go 标准库的浮点数解析核心 <code>internal/strconv/atof.go</code>（<code>floatBits</code> 方法）里，就用了两个清晰的向下跳转出口 <code>overflow:</code> 和 <code>out:</code>——前面多处边界检查，有的要先做溢出处理再拼出结果，有的直接跳过溢出处理去拼结果，用 <code>goto</code> 省掉了层层布尔标志位：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">标准库 internal/strconv/atof.go（节选）</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">	if mant&amp;(1&lt;&lt;flt.mantbits) == 0 {
+		exp = flt.bias
+	}
+	goto out
+
+overflow:
+	// ±Inf
+	mant = 0
+	exp = 1&lt;&lt;flt.expbits - 1 + flt.bias
+	overflow = true
+
+out:
+	// Assemble bits.
+	bits := mant &amp; (uint64(1)&lt;&lt;flt.mantbits - 1)
+	bits |= uint64((exp-flt.bias)&amp;(1&lt;&lt;flt.expbits-1)) &lt;&lt; flt.mantbits
+	if d.neg {
+		bits |= 1 &lt;&lt; flt.mantbits &lt;&lt; flt.expbits
+	}
+	return bits, overflow</code></pre>
+                    </figure>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 6. 课后练习与本章总结 ==================== -->
+          <section class="lesson-section" id="sec-exercises">
+            <h3>6. 课后练习（含参考解答）与本章总结</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>6.1 原书课后练习（点击展开参考解答）</h4>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 1</span>用 <code>for</code> 循环向 <code>int</code> 切片写入 100 个随机数</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>写一个 <code>for</code> 循环，把 100 个 0 到 100 之间的随机整数放进一个 <code>int</code> 切片。</p>
+                    <p><strong>参考解答：</strong>结合第 3 章的预分配习惯（<code>make([]int, 0, 100)</code>）、<code>for range 100</code> 和 <code>math/rand/v2</code>（注意 <code>rand.IntN(100)</code> 生成 <code>[0, 100)</code> 即 0–99；若题目意图包含 100 本身，写成 <code>rand.IntN(101)</code>）：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">练习 1 参考代码</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"math/rand/v2"
+)
+
+func main() {
+	mySlice := make([]int, 0, 100)
+	for range 100 {
+		mySlice = append(mySlice, rand.IntN(100)) // [0, 100)，若要含 100 则改用 rand.IntN(101)
+	}
+	fmt.Println(mySlice)
+}</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 2</span>遍历随机数切片并用不写比较值的 <code>switch</code> 分类打印</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>遍历练习 1 生成的切片，对每个值按如下规则打印：能被 2 整除打印 <code>"Two!"</code>；能被 3 整除打印 <code>"Three!"</code>；能同时被 2 和 3 整除只打印 <code>"Six!"</code>（不再打印其他）；否则打印 <code>"Never mind"</code>。</p>
+                    <p><strong>参考解答：</strong>几个条件围绕同一个变量 <code>v</code>，最适合用<strong>不写比较值的 <code>switch</code></strong>。核心注意顺序：<strong><code>v%2 == 0 &amp;&amp; v%3 == 0</code>（即同时被 2 和 3 整除）必须写在最前面</strong>，否则会被前面的 <code>v%2 == 0</code> 或 <code>v%3 == 0</code> 提前截胡：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">练习 2 参考代码</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"math/rand/v2"
+)
+
+func main() {
+	mySlice := make([]int, 0, 100)
+	for range 100 {
+		mySlice = append(mySlice, rand.IntN(100))
+	}
+
+	for _, v := range mySlice {
+		switch {
+		case v%2 == 0 &amp;&amp; v%3 == 0: // 必须排第一，防止被单独的 %2 或 %3 截胡
+			fmt.Println("Six!")
+		case v%2 == 0:
+			fmt.Println("Two!")
+		case v%3 == 0:
+			fmt.Println("Three!")
+		default:
+			fmt.Println("Never mind")
+		}
+	}
+}</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 3</span>循环体内 <code>total := total + i</code> 为什么没加到外层 <code>total</code> 上</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>在 <code>main</code> 中声明 <code>var total int</code>，写一个 <code>for</code> 循环让 <code>i</code> 从 0（含）跑到 10（不含），循环体为：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">题目给定代码片段</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">total := total + i
+fmt.Println(total)</code></pre>
+                    </figure>
+                    <p>循环结束后打印 <code>total</code>。程序会输出什么？其中的 Bug 是什么？</p>
+                    <p><strong>参考解答：</strong>循环内依次打印 <code>0, 1, 2, 3, 4, 5, 6, 7, 8, 9</code>，<strong>循环结束后打印 <code>0</code></strong>（而不是 <code>45</code>）。原因：<code>total := total + i</code> 先算右边的 <code>total + i</code>——这时新变量还没生效，右边读到的一直是外层值为 <code>0</code> 的 <code>total</code>；接着左边 <code>:=</code> 在循环体里新建了一个同名 <code>total</code> 把外层盖住，每轮结束这个新变量就被销毁，外层 <code>total</code> 从头到尾都是 <code>0</code>。修复只需把 <code>:=</code> 改成 <code>=</code>：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">练习 3 修复版代码</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func main() {
+	var total int
+	for i := range 10 {
+		total = total + i // 改用 = 更新外层 total（原题写 := 导致每轮新建同名局部变量盖住外层）
+		fmt.Println(total)
+	}
+	fmt.Println("final total:", total) // 输出：final total: 45
+}</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <h4>6.2 写给 Python / TS 工程师：这一章真正新鲜的 6 件事</h4>
+                <ol>
+                  <li><strong><code>:=</code> 只复用“同一层 <code>{}</code>”的已有变量，进了内层就会新建同名变量盖住外层</strong>：在 <code>if</code> / <code>for</code> 里接多返回值（如 <code>score, ok</code> 或 <code>data, err</code>）时，想改外层变量必须先 <code>var</code> 声明新变量再用纯 <code>=</code> 赋值；连 <code>fmt</code>、<code>true</code>、<code>len</code>、<code>min</code> 这些包名和内置名字在语法上都能被同名局部变量盖住，且默认 <code>go vet</code> 不报错。</li>
+                  <li><strong><code>if</code> / <code>switch</code> 头部初始化把临时变量锁死在整条分支里</strong>：<code>if v, ok := m[k]; ok { ... }</code> 不会像 Python 海象运算符那样把变量漏到整个函数里，是 Go 最核心的日常写法之一。</li>
+                  <li><strong>全语言只有 <code>for</code>，还能直接 <code>range</code> 整数和迭代器</strong>：Go 没有 <code>while</code> / <code>do...while</code>，也不允许 <code>++i</code> 或 <code>j := i++</code>；<code>for i := range 10</code> 直接按次数循环，每轮循环变量各自独立，还能直接配合 <code>slices.Backward</code>、<code>maps.Keys</code> 等标准库迭代器使用。</li>
+                  <li><strong><code>for-range</code> 三个反直觉细节：Map 顺序随机、String 按 <code>rune</code> 跳字节、<code>v</code> 是副本</strong>：不要依赖 Map 遍历顺序（要排序用 <code>slices.Sorted(maps.Keys(m))</code>）；遍历非 ASCII 字符串必须用 <code>for-range</code>；原地改元素必须写 <code>s[i]</code> 而不是改 <code>v</code>。</li>
+                  <li><strong>Go 的 <code>switch</code> 执行完自动退出、能直接替代一长串 <code>if / else</code>，但 <code>for</code> 里套 <code>switch</code> 的 <code>break</code> 有坑</strong>：不需要在每个 <code>case</code> 写 <code>break</code>，多条件围绕同一主题优先写不写比较值的 <code>switch { ... }</code>；但在 <code>for</code> 里的 <code>switch</code> 想跳出外层循环，必须给 <code>for</code> 加标签并写 <code>break loop</code>。</li>
+                  <li><strong><code>goto</code> 定死了安全边界，但日常几乎用不到</strong>：Go 禁止 <code>goto</code> 跳过变量声明或跳进内层大括号，只在极少数“跳过中间步骤、直奔公共结尾”的底层逻辑里偶尔出场；日常跳多层循环用标签 <code>break</code> / <code>continue</code>，资源释放用第 5 章的 <code>defer</code>。</li>
+                </ol>
+              </div>
+            </div>
+          </section>
+
+          <nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">
+            <a href="ch03-composite-types.html">← 上一章：Ch.3 复合类型：数组、切片、字符串、Map 与结构体</a>
+            <a href="#ch04-control-structures">回到本页顶部 ↑</a>
+            <span class="chapter-nav-muted">待更新：Ch.5 函数</span>
+          </nav>
+        </article>
+
+        <footer class="footer">
+          <p>《Learning Go (2nd Ed.)》逐章精读笔记 · Chapter 4（Blocks, Shadows, and Control Structures）</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+</body>
+
+</html>

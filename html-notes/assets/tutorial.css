@@ -220,32 +220,55 @@ pre {
   font-family: var(--font-mono);
   tab-size: 4;
 }
-.am-md > :first-child {
-  margin-top: 0;
-}
-.am-md > :last-child {
-  margin-bottom: 0;
-}
 .am-md p {
-  margin: 0 0 8px;
+  margin: 0 0 16px;
 }
 .am-md ul,
 .am-md ol {
-  margin: 0 0 8px;
+  margin: 0 0 16px;
   padding-inline-start: 20px;
 }
 .am-md li + li {
-  margin-top: 3px;
+  margin-top: 6px;
+}
+.am-md li > ul,
+.am-md li > ol {
+  margin: 6px 0 0;
+}
+.am-md li > p {
+  margin: 4px 0 8px;
+}
+.am-md li > p:first-child {
+  margin-top: 0;
+}
+.am-md li > p:last-child {
+  margin-bottom: 0;
+}
+.am-md li:has(> p) + li {
+  margin-top: 12px;
 }
 .am-md h4 {
   margin: 14px 0 6px;
   font-size: 13px;
 }
 .am-md blockquote {
-  margin: 0 0 8px;
+  margin: 0 0 16px;
   padding: 2px 12px;
   border-inline-start: 3px solid var(--line-2);
   color: var(--ink-2);
+}
+.am-md blockquote > :last-child {
+  margin-bottom: 0;
+}
+.am-md .am-callout,
+.am-md .am-table-wrap {
+  margin: 16px 0;
+}
+.am-md > :first-child {
+  margin-top: 0;
+}
+.am-md > :last-child {
+  margin-bottom: 0;
 }
 .am-md :not(pre) > code {
   font-size: 0.9em;
@@ -357,6 +380,12 @@ pre {
   font-weight: 600;
   margin-bottom: 4px;
 }
+.am-callout p {
+  margin: 0 0 12px;
+}
+.am-callout > :last-child {
+  margin-bottom: 0;
+}
 .am-diagram {
   margin: 0;
   overflow-x: auto;
@@ -400,7 +429,7 @@ body {
   background: var(--page-bg);
   font-family: var(--font-sans);
   color: var(--s800);
-  line-height: 1.85;
+  line-height: 1.75;
 }
 /* ── 3. 页面布局与导航 ── */
 .layout {
@@ -524,9 +553,10 @@ body {
   letter-spacing: -0.02em;
   margin: 8px 0 26px;
 }
-.chapter .am-md {
+.chapter .am-md,
+.reading .am-md {
   font-size: 15px;
-  line-height: 1.9;
+  line-height: 1.75;
 }
 .lesson-section {
   margin: 34px 0 42px;
@@ -975,8 +1005,13 @@ body {
   padding: 2px 16px 14px 28px;
   border-top: 1px solid var(--s100);
   font-size: 14px;
-  line-height: 1.8;
+  line-height: 1.7;
   color: var(--s700);
+}
+.am-fold-body p,
+.am-fold-body ul,
+.am-fold-body ol {
+  margin: 0 0 12px;
 }
 .am-fold-body > :first-child {
   margin-top: 10px;
@@ -2283,6 +2318,9 @@ html.theme-switching * {
 .example-box > h4:first-child {
   margin-top: 0;
   color: var(--amber-ink);
+}
+.example-box > :last-child {
+  margin-bottom: 0;
 }
 .example-box :not(pre) > code {
   background: var(--surface);

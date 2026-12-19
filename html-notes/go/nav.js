@@ -8,7 +8,7 @@
     homeLabel: '← 返回笔记总书架',
     searchPlaceholder: '查找本系列章节',
     unitLabel: '章',
-    upcoming: 'Ch.4 代码块、变量遮蔽与控制结构',
+    upcoming: 'Ch.5 函数',
     groups: [
       {
         title: '《Learning Go (2nd Ed.)》',
@@ -24,6 +24,10 @@
           {
             file: 'ch03-composite-types.html',
             title: 'Ch.3 复合类型：数组、切片、字符串、Map 与结构体',
+          },
+          {
+            file: 'ch04-blocks-shadows-and-control-structures.html',
+            title: 'Ch.4 代码块、同名变量与控制结构',
           },
         ],
       },

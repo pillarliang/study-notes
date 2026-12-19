@@ -455,7 +455,7 @@ x, y := 30, "hello" // ✓ 合法：y 是新变量，x 被重新赋值为 30</co
                 <tr>
                   <td><strong>混合新旧变量且涉及嵌套作用域</strong></td>
                   <td>先 <code>var</code> 声明新变量，再用 <code>=</code> 赋值</td>
-                  <td><code>:=</code> 在内层代码块里很容易无意创建同名新变量把外层盖住（变量遮蔽，导致改了内层却没改到外层，第 4 章详讲）</td>
+                  <td><code>:=</code> 在内层代码块里很容易无意创建同名新变量把外层盖住（改了内层却没改到外层，第 4 章详讲）</td>
                 </tr>
                 <tr>
                   <td><strong>包级别声明</strong></td>
@@ -632,7 +632,7 @@ var ok int = typedX       // ✓
               <div class="am-callout-title">原书之后的新变化（Go 1.21–1.27）：新增预声明函数 <code>min</code> / <code>max</code> / <code>clear</code></div>
               <ul>
                 <li><strong>新增三个预声明函数</strong>：Go 1.21 起内置了 <code>min</code>、<code>max</code>（支持整数、浮点、字符串及无类型常量，如 <code>min(10, 20)</code>）和 <code>clear</code>（清空 slice / map）。</li>
-                <li><strong>别拿它们当局部变量名</strong>：这三个名字不是关键字，语法上允许遮蔽——一旦写了 <code>min := 0</code>，本函数里就不能再调用内置 <code>min(...)</code>。</li>
+                <li><strong>别拿它们当局部变量名</strong>：这三个名字不是关键字，语法上允许建同名局部变量把它们盖住——一旦写了 <code>min := 0</code>，本函数里就不能再调用内置 <code>min(...)</code>。</li>
               </ul>
             </div>
           </div></div>
