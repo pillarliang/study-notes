@@ -8,7 +8,7 @@
     homeLabel: '← 返回笔记总书架',
     searchPlaceholder: '查找本系列章节',
     unitLabel: '章',
-    upcoming: 'Ch.5 函数',
+    upcoming: 'Ch.6 指针',
     groups: [
       {
         title: '《Learning Go (2nd Ed.)》',
@@ -28,6 +28,10 @@
           {
             file: 'ch04-blocks-shadows-and-control-structures.html',
             title: 'Ch.4 代码块、同名变量与控制结构',
+          },
+          {
+            file: 'ch05-functions.html',
+            title: 'Ch.5 函数：多返回值、闭包、defer 与值传递',
           },
         ],
       },

@@ -1,0 +1,1588 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ch.5 函数：多返回值、闭包、defer 与值传递 · Learning Go (2nd Ed.) · Study Notes</title>
+  <script src="../assets/boot.js"></script>
+  <link rel="stylesheet" href="../assets/tutorial.css">
+  <script src="nav.js" defer></script>
+  <script src="../assets/tutorial.js" defer></script>
+</head>
+
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+      <details id="chapter-menu" open>
+        <summary>展开 / 收起目录</summary>
+        <div class="menu-body">
+          <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+          <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+          <div class="search-count" id="search-count" aria-live="polite"></div>
+          <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+            <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+          </nav>
+        </div>
+      </details>
+    </aside>
+
+    <main class="content">
+      <div class="reading">
+        <p class="reading-rule"><a href="../index.html">← 笔记总书架</a> · 参考书目：<em>Learning Go: An Idiomatic Approach to
+            Real-World Go Programming, 2nd Edition</em>（Jon Bodner）· Chapter 5（pp. 93–117）· 校准版本：Go 1.27.5</p>
+
+        <article class="chapter" id="ch05-functions">
+          <header class="chapter-header">
+            <span class="kind">LEARNING GO (2ND ED.) · CHAPTER 5</span>
+            <h2>第 5 章：函数：多返回值、闭包、<code>defer</code> 与值传递</h2>
+          </header>
+
+          <div class="am-md">
+            <p><strong>本章主干：</strong>涵盖 Go 函数的 4
+              块核心能力——<strong>声明与多返回值</strong>、<strong>一等函数与闭包</strong>、<strong><code>defer</code>
+                资源清理</strong>以及<strong>全语言一律按值传递的传参机制</strong>。和 Python / TypeScript 在大方向上的 4 个差异：</p>
+            <div class="am-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>对比项</th>
+                    <th>Python / TypeScript</th>
+                    <th>Go 的大方向</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>参数形式</strong></td>
+                    <td>支持默认参数、命名参数和可变参数</td>
+                    <td><strong>没有默认参数与命名参数</strong>（多选配置用结构体传入），保留可变参数 <code>...</code></td>
+                  </tr>
+                  <tr>
+                    <td><strong>返回值与报错</strong></td>
+                    <td>Python 靠元组打包多返回值；Python / TS 靠异常（<code>raise</code> / <code>throw</code>）报错</td>
+                    <td>原生支持<strong>多返回值</strong>（非元组），错误直接作为最后一个返回值带出</td>
+                  </tr>
+                  <tr>
+                    <td><strong>一等函数与闭包</strong></td>
+                    <td>函数可赋值、传参、返回；支持在函数体内写具名嵌套函数</td>
+                    <td>函数同样是一等值（零值 <code>nil</code>），但函数体内<strong>只能写匿名函数</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>清理与传参</strong></td>
+                    <td>Python 用 <code>with</code> / <code>finally</code>、TS 用 <code>try / finally</code>；对象按引用共享</td>
+                    <td>用 <strong><code>defer</code></strong> 把清理绑在函数退出时；<strong>所有参数一律按值拷贝传递</strong></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- ==================== 1. 函数声明、参数与多返回值 ==================== -->
+          <section class="lesson-section" id="sec-decl-and-returns">
+            <h3>1. 函数声明、参数与多返回值</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>1.1 基本语法模板与参数类型简写</h4>
+                <p>先纵向对齐看一眼三种语言的函数签名，差别一秒看清：</p>
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>语言</th>
+                        <th>函数签名写法</th>
+                        <th>符号差异</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>Python</strong></td>
+                        <td><code>def div(num: int, denom: int) -&gt; int:</code></td>
+                        <td>参数用 <code>:</code>，返回用 <code>-&gt;</code></td>
+                      </tr>
+                      <tr>
+                        <td><strong>TypeScript</strong></td>
+                        <td><code>function div(num: number, denom: number): number {</code></td>
+                        <td>参数用 <code>:</code>，返回用 <code>:</code></td>
+                      </tr>
+                      <tr>
+                        <td><strong>Go</strong></td>
+                        <td><code>func div(num int, denom int) int {</code></td>
+                        <td><strong>没有 <code>:</code> 也没有 <code>-&gt;</code></strong>，返回类型直贴在 <code>)</code> 和
+                          <code>{</code> 之间，<code>{</code> 同行不换行
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">基础函数声明、连续同类型参数简写与调用</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+// 参数 num 和 denom 都是 int，可简写成 (num, denom int)；返回单个 int
+func div(num, denom int) int {
+	if denom == 0 {
+		return 0
+	}
+	return num / denom
+}
+
+func main() {
+	result := div(5, 2) // 位置传参：5 → num，2 → denom
+	fmt.Println(result) // 2（整数相除向零截断）
+}</code></pre>
+                </figure>
+
+                <p>从 <code>div</code> 顺带记住 3 条骨架规则：① 连续同类型参数可简写（<code>num, denom int</code>）；② 无返回值时在 <code>)</code> 和 <code>{</code> 之间留空（不写 <code>void</code> 或 <code>None</code>），末尾可省略 <code>return</code>；③ 声明了返回值后每条路径必须显式 <code>return</code>，且多返回值类型加 <code>()</code>、<code>return</code> 后不加 <code>()</code>：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">语法模板：无返回值 / 单返回值 / 多返回值完整骨架</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 1. 无参数、无返回值：不写 void 或 None，() 与 { 之间留空
+func 函数名() {
+	... // 末尾可省略 return；仅提前退出时写 return
+}
+
+// 2. 单返回值：声明了返回类型，每条执行路径都必须显式 return
+func 函数名(参数名1 类型1, 参数名2 类型2) 返回类型 {
+	return 返回值
+}
+
+// 3. 连续同类型参数简写 + 多返回值（多个返回类型必须加括号 ()）
+func 函数名(参数名1, 参数名2 公共类型) (返回类型1, 返回类型2) {
+	return 返回值1, 返回值2 // return 后面逗号分隔，严禁加括号 ()
+}</code></pre>
+                </figure>
+
+                <h4>1.2 没有命名参数与可选参数？用结构体模拟 + 可变参数 <code>...</code></h4>
+                <p>除可变参数外，调用 Go 函数时<strong>必须按顺序传齐全部参数</strong>——Go 故意不支持 Python
+                  的默认参数（<code>def f(a=1)</code>）和命名参数（<code>f(age=50)</code>），理由很直接：参数少的函数一眼就能看懂，一旦需要靠命名和默认值才能调用，通常说明函数承担了太多职责。
+                </p>
+                <p>确实需要传递多项可选配置（例如 SDK 客户端选项、过滤条件）时，Go 的标准做法是<strong>定义一个配置结构体（<code>struct</code>）作为唯一参数</strong>。利用第
+                  2、3 章的零值机制，调用方只填关心的字段，没填的字段自动获得安全的零值：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">用配置结构体模拟命名参数与可选参数</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">type MyFuncOpts struct {
+	FirstName string // 省略时自动为零值 ""
+	LastName  string
+	Age       int    // 省略时自动为零值 0
+}
+
+func MyFunc(opts MyFuncOpts) {
+	fmt.Printf("FirstName=%q LastName=%q Age=%d\n", opts.FirstName, opts.LastName, opts.Age)
+}
+
+func main() {
+	MyFunc(MyFuncOpts{
+		LastName: "Patel",
+		Age:      50, // FirstName 省略，自动为 ""
+	})
+	MyFunc(MyFuncOpts{
+		FirstName: "Joe",
+		LastName:  "Smith", // Age 省略，自动为 0
+	})
+}
+// 输出：
+// FirstName="" LastName="Patel" Age=50
+// FirstName="Joe" LastName="Smith" Age=0</code></pre>
+                </figure>
+
+                <p>当参数个数不固定（比如 <code>fmt.Println</code> 可以传 0 个、1 个或 10 个参数）时，使用<strong>可变参数（Variadic
+                    Parameter）</strong>——直接看声明和 5 种调用写法：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">可变参数函数（vals ...int）与 5
+                      种合法调用方式</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 可变参数必须排在参数列表最后一位；函数体内 vals 就是普通 []int 切片
+func addTo(base int, vals ...int) []int {
+	out := make([]int, 0, len(vals)) // 未传实参时 vals 为 nil，len(vals) == 0
+	for _, v := range vals {
+		out = append(out, base+v)
+	}
+	return out
+}
+
+func main() {
+	fmt.Println(addTo(3))                         // []（未传变参，vals 为 nil）
+	fmt.Println(addTo(3, 2))                      // [5]
+	fmt.Println(addTo(3, 2, 4, 6, 8))             // [5 7 9 11]
+	a := []int{4, 3}
+	fmt.Println(addTo(3, a...))                   // [7 6]（展开切片变量：... 写在变量后面）
+	fmt.Println(addTo(3, []int{1, 2, 3, 4, 5}...)) // [4 5 6 7 8]（切片字面量后面同理）
+	// fmt.Println(addTo(3, a))                   // ❌ 编译报错：传切片漏写后面的 ...
+}</code></pre>
+                </figure>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>场景</th>
+                        <th>Python</th>
+                        <th>TypeScript</th>
+                        <th>Go</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>声明变参</strong></td>
+                        <td><code>def f(*vals):</code></td>
+                        <td><code>function f(...vals: number[])</code></td>
+                        <td><code>func f(vals ...int)</code></td>
+                      </tr>
+                      <tr>
+                        <td><strong>展开切片 / 列表</strong></td>
+                        <td><code>f(*a)</code></td>
+                        <td><code>f(...a)</code></td>
+                        <td><code>f(a...)</code></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p><strong>一句话记住位置：</strong>Python / TS 的符号都写在<strong>变量名前面</strong>，Go 的 <code>...</code>
+                  都写在<strong>变量名后面</strong>（<code>vals ...int</code>、<code>a...</code>）。</p>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">底层提醒</span>用 <code>a...</code> 传切片不会拷贝元素</summary>
+                  <div class="am-fold-body">
+                    <p>调用 <code>addTo(3, 2, 4)</code> 时，Go 会分配一个新底层数组把 <code>2, 4</code> 装成切片；但调用
+                      <code>addTo(3, a...)</code> 时，Go <strong>直接把切片 <code>a</code> 的切片头传给
+                        <code>vals</code></strong>，两者共享同一块底层数组。因此函数内如果执行 <code>vals[0] = 999</code>，外面的
+                      <code>a[0]</code> 也会一起被改掉（原理见第 5 节）。
+                    </p>
+                  </div>
+                </details>
+
+                <h4>1.3 多返回值、首次登场的 <code>error</code> 与忽略返回值 <code>_</code></h4>
+                <p>Go 没有 <code>try / except / catch</code>
+                  异常机制，函数出错不抛异常，而是靠<strong>多返回值</strong>把错误直接返回给调用方。这里先掌握首次正式登场的 <code>error</code> 的三条够用规则（第 9
+                  章会展开完整错误处理）：</p>
+                <ul>
+                  <li><strong>惯例放在最后一位</strong>：只要函数可能失败，就把 <code>error</code> 放在返回值列表的最后一个（或唯一一个）。</li>
+                  <li><strong><code>nil</code> 代表成功，非 <code>nil</code> 代表出错</strong>：<code>error</code> 是内置接口类型，零值为
+                    <code>nil</code>；最简单的错误用标准库 <code>"errors"</code> 包的 <code>errors.New("错误说明")</code> 创建。
+                  </li>
+                  <li><strong>调用方立刻检查 <code>if err != nil</code></strong>：拿到返回值后先判错再使用业务结果，绝不跳过错误检查。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">多返回值函数与标准错误检查（errors.New +
+                      os.Exit）</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+)
+
+// 多个返回类型必须加括号 ()；error 按惯例排最后
+func divAndRemainder(num, denom int) (int, int, error) {
+	if denom == 0 {
+		return 0, 0, errors.New("cannot divide by zero") // return 后的多个值严禁加括号 ()
+	}
+	return num / denom, num % denom, nil // 成功时 error 返回 nil
+}
+
+func main() {
+	result, remainder, err := divAndRemainder(5, 2) // 必须用 3 个变量一对一接住
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1) // 以非零状态码 1 立刻结束整个进程（0 表示正常退出）
+	}
+	fmt.Println(result, remainder) // 2 1
+}</code></pre>
+                </figure>
+
+                <p><strong>和 Python 不同，Go 不会把多个返回值打包成元组（Tuple）。</strong>Python 里
+                  <code>v = div_and_remainder(5, 2)</code> 可以用一个变量接住整个元组，Go 里不行——函数返回几个值，左边就必须写几个变量（用不上的写 <code>_</code>
+                  丢掉）：
+                </p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">接收与丢弃多返回值的 3 种写法</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 1. ❌ 不能像 Python 那样用一个变量打包接住
+// v := divAndRemainder(5, 2)           // 编译报错：返回 3 个值，左边只有 1 个变量
+
+// 2. ✓ 用不上的返回值必须写 _ 明确丢掉（否则编译报“未使用变量”）
+result, _, err := divAndRemainder(5, 2) // 不要余数，用 _ 占位
+
+// 3. ✓ 语法上也允许一个返回值都不接（但几乎只对 fmt.Print* 这么做）
+fmt.Println(result, err)                // fmt.Println 实际返回 (写入字节数, error)，平时直接省略不接</code></pre>
+                </figure>
+
+                <p>除 <code>fmt.Print*</code> 外，其他函数想丢弃返回值都建议显式写 <code>_</code>，并且<strong>几乎绝不要忽略
+                    <code>error</code></strong>。</p>
+
+                <h4>1.4 命名返回值（Named Return Values）与禁止裸返回（Blank Return）</h4>
+                <p>Go
+                  允许在签名里给返回值起名字——它<strong>不是</strong>给调用方看的字段名，而是相当于在函数开头<strong>预声明了几个初始化为零值的局部变量</strong>（调用方仍可用任意名字接，如
+                  <code>x, y, z := divAndRemainder(5, 2)</code>）：
+                </p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">命名返回值写法（哪怕只有 1 个也必须加括号）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 多个命名返回值：相当于函数开头自动 var result, remainder int; var err error
+func divAndRemainder(num, denom int) (result int, remainder int, err error) {
+	if denom == 0 {
+		err = errors.New("cannot divide by zero")
+		return result, remainder, err // result 和 remainder 未赋值，自动保持零值 0
+	}
+	result, remainder = num/denom, num%denom
+	return result, remainder, err
+}
+
+// 单个命名返回值也必须加括号 ()：写成 func save() err error 直接编译报错
+func save() (err error) {
+	return err
+}</code></pre>
+                </figure>
+
+                <p>日常滥用命名返回值容易踩两个坑（极少情况下只想命名其中几个，其余位置可写 <code>_</code>）：</p>
+                <ol>
+                  <li><strong>会被内层同名变量盖住</strong>：在函数里的 <code>if</code> / <code>for</code> 中不小心写了
+                    <code>err := ...</code>，改的是内层新变量，命名返回值 <code>err</code> 原封不动。
+                  </li>
+                  <li><strong>显式 <code>return 值1, 值2</code> 会直接覆盖命名返回值</strong>：下面这段代码先给 <code>result, remainder</code>
+                    赋了 <code>20, 30</code>，最后却返回 <code>2, 1</code>——因为 <code>return</code> 会把显式列出的值重新赋给命名返回值，前面的赋值白忙一场：
+                  </li>
+                </ol>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">反直觉陷阱：显式 return
+                      会直接覆盖之前给命名返回值赋的值</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">func divAndRemainderConfusing(num, denom int) (result int, remainder int, err error) {
+	result, remainder = 20, 30 // 就算前面改过命名返回值
+	if denom == 0 {
+		return 0, 0, errors.New("cannot divide by zero")
+	}
+	return num / denom, num % denom, nil // 最终返回的是这里的 2, 1, nil，不是 20, 30！
+}</code></pre>
+                </figure>
+
+                <p>配合命名返回值，Go 还允许只写光秃秃的 <code>return</code> 不列返回值（称<strong>裸返回，Blank / Naked Return</strong>），比上面更隐蔽：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">❌ 反例：裸返回（只写 return，不写返回值）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">func divAndRemainderBlank(num, denom int) (result int, remainder int, err error) {
+	if denom == 0 {
+		err = errors.New("cannot divide by zero")
+		return // ❌ 裸返回：暗中返回 (0, 0, err)，一眼看不出来
+	}
+	result, remainder = num/denom, num%denom
+	return // ❌ 裸返回：别这样写，老实写 return result, remainder, err
+}</code></pre>
+                </figure>
+
+                <div class="am-callout am-callout--err">
+                  <div class="am-callout-title">严禁使用裸返回（Blank / Naked Return）</div>
+                  <p>有了命名返回值后，Go 允许只写一个光秃秃的 <code>return</code>，自动返回命名返回值当前的最新值（函数末尾仍不可省略
+                    <code>return</code>）。<strong>工程铁律：只要函数有返回值，永远不要写裸返回</strong>——读代码的人必须往回翻每个分支才能猜出到底返回了什么；且如果内层
+                    <code>{}</code>
+                    建了同名变量盖住命名返回值，写裸返回还会直接编译报错（<code>result parameter ... not in scope at return</code>）。
+                  </p>
+                </div>
+
+                <p><strong>工程选型结论：</strong>平时<strong>默认写不带名字的返回值</strong>。命名返回值只在两种情况值得用：① 极短的函数返回多个同类型值（如 <code>(lat, lng float64)</code>），借名字当文档，且仍显式写 <code>return lat, lng</code>；② <strong>让 <code>defer</code> 闭包检查或改写最终返回的 <code>error</code></strong>（见 4.3 节）。</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 2. 函数是一等值：函数类型、映射表与匿名函数 ==================== -->
+          <section class="lesson-section" id="sec-func-values">
+            <h3>2. 函数是一等值：函数类型、映射表与匿名函数</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>2.1 什么是函数类型（函数签名）与函数变量</h4>
+                <p>和 Python / TypeScript 一样，Go 的函数也是普通的值——可以放进变量、存进 Map 或切片、当参数传入或当返回值返回。在静态类型的 Go
+                  里，想把函数装进变量，必须先说清楚<strong>这个变量能装哪种类型的函数</strong>。</p>
+                <p><strong>什么是函数类型 / 函数签名？</strong>把一个具体函数的<strong>函数名、参数名和 <code>{ 函数体 }</code> 全部拿掉</strong>，只留下
+                  <code>func</code> + 参数类型 +
+                  返回值类型，剩下的骨架就是它的<strong>函数类型</strong>（日常也常直接叫<strong>函数签名，Signature</strong>；严格区分时，签名指参数与返回值部分，加上
+                  <code>func</code> 构成完整函数类型）。例如 <code>func f1(a string) int { return len(a) }</code> 的类型就是
+                  <code>func(string) int</code>：
+                </p>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>语言</th>
+                        <th>“收 1 个字符串、返 1 个整数”的函数类型写法</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>Python</strong></td>
+                        <td><code>Callable[[str], int]</code></td>
+                      </tr>
+                      <tr>
+                        <td><strong>TypeScript</strong></td>
+                        <td><code>(a: string) =&gt; number</code></td>
+                      </tr>
+                      <tr>
+                        <td><strong>Go</strong></td>
+                        <td><code>func(string) int</code>（通常省去参数名；写 <code>func(a string) int</code> 也等价）</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <p>
+                  <strong>怎么判断两个函数是不是同一种类型？</strong>只看<strong>参数类型顺序</strong>和<strong>返回值类型</strong>是否完全一致——函数名、参数名、函数体全都不影响类型。声明函数变量时，把这整段
+                  <code>func(...) ...</code> 当成跟 <code>int</code> 一样的类型名填进 <code>var 变量名 类型</code> 即可：
+                </p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">把函数类型当成普通类型来声明变量（对照 var count
+                      int）</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">var count int              // 变量名：count | 类型：int（零值为 0）
+var fn    func(string) int // 变量名：fn    | 类型：func(string) int（整段都是类型；零值为 nil）</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">把相同签名的不同函数赋给同一个函数变量</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// f1 和 f2 参数、返回值类型完全一致，都属于 func(string) int 类型
+func f1(a string) int {
+	return len(a)
+}
+
+func f2(a string) int {
+	total := 0
+	for _, v := range a {
+		total += int(v) // 累加每个字符（rune）的 Unicode 码点值
+	}
+	return total
+}
+
+func main() {
+	var myFuncVariable func(string) int // 声明时自动为零值 nil
+	myFuncVariable = f1                 // 函数名后不加 ()：传递函数值本身，不是调用
+	fmt.Println(myFuncVariable("Hello")) // 5
+
+	myFuncVariable = f2
+	fmt.Println(myFuncVariable("Hello")) // 500（'H'+'e'+'l'+'l'+'o' = 72+101+108+108+111）
+}</code></pre>
+                </figure>
+
+                <p>使用函数变量记住两条边界：① <strong>零值是 <code>nil</code>，直接调用 <code>nil</code> 函数变量会立刻
+                    <code>panic</code>（运行时崩溃：<code>nil pointer dereference</code>）</strong>，拿不准是否已赋值时先判
+                  <code>if fn != nil</code>；② 和切片、Map 一样，<strong>函数之间不能用 <code>==</code> 比较</strong>，只能跟
+                  <code>nil</code> 比较。
+                </p>
+
+                <h4>2.2 实战：用函数 Map 写计算器 + <code>type</code> 命名函数类型</h4>
+                <p>把函数当值放进 Map，就能把一长串 <code>switch</code> 派发变成查表调用。如果一个函数类型（如
+                  <code>func(int, int) int</code>）要在多处重复写，可以像第 3 章用 <code>type Person struct { ... }</code> 定义结构体那样，用
+                  <code>type 类型名 函数类型</code> 给它起一个短名字。下面示例同时首次用到标准库 <code>strconv.Atoi(s)</code>（<em>ASCII to
+                    int</em>，把数字字符串转成 <code>int</code>，返回 <code>(int, error)</code>）：
+                </p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">函数 Map 计算器 + 用 type 给函数签名命名</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre
+                    class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+func add(i int, j int) int { return i + j }
+func sub(i int, j int) int { return i - j }
+func mul(i int, j int) int { return i * j }
+func div(i int, j int) int { return i / j } // 注意：这里暂未拦除零，课后练习 1 会补上
+
+// 用 type 给签名起名：比把 map[string]func(int, int) int 到处写一遍清晰得多
+type opFuncType func(int, int) int
+
+// 任何满足 func(int, int) int 签名的函数都能直接放进 opMap，无需改动函数本身
+var opMap = map[string]opFuncType{
+	"+": add,
+	"-": sub,
+	"*": mul,
+	"/": div,
+}
+
+func main() {
+	// 外层已写明 [][]string，内层每项可省略重复的 []string（等价于 []string{"2", "+", "3"}）
+	expressions := [][]string{
+		{"2", "+", "3"},
+		{"2", "-", "3"},
+		{"2", "*", "3"},
+		{"2", "/", "3"},
+		{"2", "%", "3"},
+		{"two", "+", "three"},
+		{"5"},
+	}
+	for _, expression := range expressions {
+		if len(expression) != 3 {
+			fmt.Println("invalid expression:", expression)
+			continue
+		}
+		p1, err := strconv.Atoi(expression[0]) // 把字符串转成 int，失败返回非 nil error
+		if err != nil {
+			fmt.Println(err)
+			continue
+		}
+		op := expression[1]
+		opFunc, ok := opMap[op] // 用第 3 章的 comma ok 检查运算符是否存在，防止拿到 nil 函数
+		if !ok {
+			fmt.Println("unsupported operator:", op)
+			continue
+		}
+		p2, err := strconv.Atoi(expression[2])
+		if err != nil {
+			fmt.Println(err)
+			continue
+		}
+		result := opFunc(p1, p2) // 像调用普通函数一样调用函数变量
+		fmt.Println(result)
+	}
+}
+// 输出：5 / -1 / 6 / 0 / unsupported operator: % / strconv.Atoi: parsing "two": invalid syntax / invalid expression: [5]</code></pre>
+                </figure>
+
+                <p>留意上面的代码比例：循环体里大约 6 行在做计算，其余 16 行全在做输入校验和错误检查——Go
+                  靠显式防御性校验避免崩溃。给函数签名起名（<code>type opFuncType ...</code>）除了让反复出现的签名更好读，第 7 章还能给命名函数类型挂方法，直接满足接口（如标准库
+                  <code>http.HandlerFunc</code>）。
+                </p>
+
+                <h4>2.3 匿名函数（Anonymous Functions）的三种用法与取舍</h4>
+                <p><strong>和 Python / TS 的唯一语法差别：Go 不允许在函数内部写带名字的函数</strong>（写 <code>func helper() {}</code>
+                  直接编译报错），函数体内只能写匿名函数——<code>func</code> 后面紧跟 <code>(参数列表)</code>，不写函数名：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">三种匿名函数形态：局部赋值、立即调用、包级可改变量</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 1. 赋给局部变量 f（函数内只能这样写，不能写 func f(j int) {}）
+func demoLocal() {
+	f := func(j int) {
+		fmt.Println("printing", j, "from inside of an anonymous function")
+	}
+	for i := range 5 {
+		f(i)
+	}
+}
+
+// 2. 定义后末尾紧跟 (i) 立即调用（演示语法；实际业务只在 defer 或启动并发协程 goroutine 时这样写）
+func demoIIFE() {
+	for i := range 5 {
+		func(j int) {
+			fmt.Println("printing", j, "from inside of an anonymous function")
+		}(i)
+	}
+}
+
+// 3. 包级匿名函数变量：和普通 func 的区别是运行时可被重新赋值（非必要别这么写）
+var addFn = func(i, j int) int { return i + j }
+
+func changeAdd() {
+	addFn = func(i, j int) int { return i + j + j } // 改写了全局 addFn 的行为
+}
+
+func main() {
+	fmt.Println(addFn(2, 3)) // 5
+	changeAdd()
+	fmt.Println(addFn(2, 3)) // 8（同样的调用，结果变了）
+}</code></pre>
+                </figure>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>写法形态</th>
+                        <th>典型用途</th>
+                        <th>工程建议</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>1. 局部匿名函数变量</strong><br><code>f := func(j int) { ... }</code></td>
+                        <td>抽离只给当前函数内部重复调用的辅助逻辑，不污染包级命名空间</td>
+                        <td><strong>常用</strong></td>
+                      </tr>
+                      <tr>
+                        <td><strong>2. 立即调用匿名函数</strong><br><code>func(j int) { ... }(i)</code></td>
+                        <td>普通流程里纯属多余，但搭配 <strong><code>defer</code></strong>（第 4 节）和启动并发协程
+                          <strong><code>goroutine</code></strong>（第 12 章）非常常见
+                        </td>
+                        <td><strong>仅用于 <code>defer</code> / <code>go</code></strong></td>
+                      </tr>
+                      <tr>
+                        <td><strong>3. 包级匿名函数变量</strong><br><code>var addFn = func(i, j int) int { ... }</code></td>
+                        <td>允许在运行时被重新赋值替换</td>
+                        <td><strong>尽量少用</strong>（全局行为可变，难排查数据流）</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 3. 闭包与高阶函数 ==================== -->
+          <section class="lesson-section" id="sec-closures">
+            <h3>3. 闭包与高阶函数：捕获外层变量、当参数传、当返回值返回</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>3.1 闭包（Closure）的本质：内层函数直接读写外层变量</h4>
+                <p>
+                  定义在函数内部的匿名函数天生都是<strong>闭包（Closure）</strong>：它不用把外层局部变量当参数传进来，就能直接<strong>读取并修改</strong>它们；即使外层函数已经返回，只要闭包本身还被引用，它捕获到的外层变量就会继续活在内存里。
+                </p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">闭包读写外层变量：= 真正修改 vs := 盖住外层</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 1. 用 = 修改外层变量 a
+func closureModify() {
+	a := 20
+	f := func() {
+		fmt.Println(a) // 20（读取外层 a）
+		a = 30         // 修改外层 a
+	}
+	f()
+	fmt.Println(a) // 30（外层 a 已被改掉）
+}
+
+// 2. 不小心用了 :=，结果新建内层 a 把外层盖住
+func closureShadow() {
+	a := 20
+	f := func() {
+		fmt.Println(a) // 20（新 a 尚未声明，先读到外层 a）
+		a := 30        // 新建只在闭包里活着的 a，没动外层！
+		fmt.Println(a) // 30
+	}
+	f()
+	fmt.Println(a) // 20（外层 a 压根没变）
+}</code></pre>
+                </figure>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>场景</th>
+                        <th>Python</th>
+                        <th>TypeScript</th>
+                        <th>Go</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>改外层变量</strong></td>
+                        <td>须先写 <code>nonlocal a</code>（直接 <code>=</code> 建局部）</td>
+                        <td>直接 <code>a = 30</code></td>
+                        <td>直接 <code>a = 30</code>（写成 <code>:=</code> 会盖住外层）</td>
+                      </tr>
+                      <tr>
+                        <td><strong><code>for</code> 循环捕获 <code>i</code></strong></td>
+                        <td>共享同一个 <code>i</code>，全输出最后一个值</td>
+                        <td><code>let</code> 每轮独立</td>
+                        <td><code>for</code> 头部 <code>:=</code> 声明的变量每轮独立（见 Ch.4 3.2 节）</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <h4>3.2 把函数当参数传入（如自定义排序与查找）</h4>
+                <p>把函数或闭包当参数传给另一个函数，最常见的用途是<strong>把“怎么遍历/怎么排序”的骨架留在通用函数里，把“具体怎么比/怎么筛”的业务规则交给调用方</strong>。标准库里对切片自定义排序首选
+                  <code>slices.SortFunc</code> 搭配 <code>cmp.Compare</code>：
+                </p>
+                <ul>
+                  <li><code>slices.SortFunc(切片, 比较函数)</code>：原地排序切片，比较函数接收两个元素 <code>(a, b 元素类型)</code>，返回
+                    <code>int</code>（负数表示 <code>a &lt; b</code>，<code>0</code> 表示相等，正数表示 <code>a &gt; b</code>，和 JS 的
+                    <code>Array.prototype.sort</code> 约定一致）。
+                  </li>
+                  <li><code>cmp.Compare(x, y)</code>：标准库 <code>"cmp"</code> 包提供的通用比较函数，支持所有可比大小的整数、浮点数和字符串，直接返回
+                    <code>-1</code>、<code>0</code> 或 <code>+1</code>。
+                  </li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">用 slices.SortFunc +
+                      闭包按不同字段和方向排序结构体切片</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+)
+
+type Person struct {
+	FirstName string
+	LastName  string
+	Age       int
+}
+
+func main() {
+	people := []Person{
+		{"Pat", "Patterson", 37},
+		{"Tracy", "Bobdaughter", 23},
+		{"Fred", "Fredson", 18},
+	}
+	fmt.Println("原序：", people)
+
+	// 1. 传入匿名比较函数：按 LastName 升序排序
+	slices.SortFunc(people, func(a, b Person) int {
+		return cmp.Compare(a.LastName, b.LastName)
+	})
+	fmt.Println("按姓氏升序：", people)
+	// [{Tracy Bobdaughter 23} {Fred Fredson 18} {Pat Patterson 37}]
+
+	// 2. 闭包捕获外层变量 desc：把局部状态带进通用排序算法
+	desc := true
+	slices.SortFunc(people, func(a, b Person) int {
+		if desc { // 捕获外层 desc，无需改动 SortFunc 的参数签名
+			return cmp.Compare(b.Age, a.Age) // 反过来比就是降序
+		}
+		return cmp.Compare(a.Age, b.Age)
+	})
+	fmt.Println("按年龄降序：", people)
+	// [{Pat Patterson 37} {Tracy Bobdaughter 23} {Fred Fredson 18}]
+}</code></pre>
+                </figure>
+
+                <p>第 2 段示例正是闭包的典型威力：<code>slices.SortFunc</code> 的比较函数签名固定只收 <code>(a, b Person)</code>，靠闭包直接捕获外层变量 <code>desc</code>，就能把局部状态带进通用算法。标准库的 <code>slices.BinarySearchFunc</code>（二分查找）、<code>slices.DeleteFunc</code>（按条件删除）和 <code>slices.IndexFunc</code>（按条件找下标）都采用同一模式。</p>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">读老代码常见</span>基于下标的 <code>sort.Slice</code> 写法</summary>
+                  <div class="am-fold-body">
+                    <p>在早期 Go 代码库和原书示例中，常见 <code>sort.Slice</code>：它只给比较函数传下标 <code>(i, j int)</code>，因此闭包必须直接捕获外层切片
+                      <code>people</code> 自己取值：
+                    </p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">老代码常见：sort.Slice
+                          闭包捕获切片并通过下标比较</span><span class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">sort.Slice(people, func(i, j int) bool {
+	return people[i].LastName &lt; people[j].LastName
+})</code></pre>
+                    </figure>
+                    <p><code>sort.Slice</code> 诞生在 Go 有泛型之前，内部靠反射（第 16 章）实现；写新代码优先用
+                      <code>slices.SortFunc</code>——编译期类型检查更严、免反射性能更好，也不容易在比较函数里误改外层切片。
+                    </p>
+                  </div>
+                </details>
+
+                <h4>3.3 从函数返回函数（函数工厂与状态封装）</h4>
+                <p>反过来，函数也能<strong>返回一个闭包</strong>，把外层传入的参数“封”进返回的函数里反复复用（把函数当参数或当返回值的函数，函数式编程里统称<strong>高阶函数，Higher-Order
+                    Functions</strong>）：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">返回闭包：动态生成绑定了不同底数的乘法器</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 返回类型本身就是一个函数签名：func(int) int
+func makeMult(base int) func(int) int {
+	return func(factor int) int {
+		return base * factor // 捕获各自的 base，即使 makeMult 已返回依然有效
+	}
+}
+
+func main() {
+	twoBase := makeMult(2)   // 封住 base = 2
+	threeBase := makeMult(3) // 封住 base = 3（与 twoBase 各自独立，互不干扰）
+	for i := range 3 {
+		fmt.Println(twoBase(i), threeBase(i))
+	}
+}
+// 输出：
+// 0 0
+// 2 3
+// 4 6</code></pre>
+                </figure>
+
+                <p>返回闭包在 Go 真实工程里有两个极高频落点：一是编写 HTTP 服务中间件（给处理函数套一层鉴权或日志，第 13 章）；二是<strong>分配资源的同时返回一个清理闭包交给调用方
+                    <code>defer</code></strong>（见第 4.4 节）。</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 4. defer：把资源清理绑在函数退出时 ==================== -->
+          <section class="lesson-section" id="sec-defer">
+            <h3>4. <code>defer</code>：把资源清理绑在函数退出时</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>4.1 为什么 Go 用 <code>defer</code>，不用 <code>try / finally</code> 或 <code>with</code>？</h4>
+                <p>打开文件、拿到数据库连接、加互斥锁后，无论函数正常结束还是中途出错返回，都必须释放资源。Python 用 <code>with open(...) as f:</code> 或
+                  <code>try / finally</code>，TypeScript 用
+                  <code>try / finally</code>——它们的共同问题是<strong>每管一个资源就多嵌一层缩进</strong>，且 <code>finally</code>
+                  里的清理代码离打开资源的地方隔了老远。
+                </p>
+                <p>Go 的 <strong><code>defer</code></strong>
+                  把清理动作直接写在“拿到资源的下一行”（格式为 <code>defer 函数或方法名(实参...)</code>，末尾必须带 <code>()</code> 调用），不增加任何缩进，并保证<strong>在当前外层函数真正退出前自动执行</strong>：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">用 defer 关闭文件：简易 cat 命令</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"io"
+	"log"
+	"os"
+)
+
+func main() {
+	if len(os.Args) &lt; 2 {
+		log.Fatal("no file specified")
+	}
+	f, err := os.Open(os.Args[1])
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer f.Close() // 紧跟在判错之后注册：main 正常返回前自动关闭文件
+
+	data := make([]byte, 2048) // 复用 2KB 缓冲区逐块读取
+	for {
+		count, err := f.Read(data)           // 把读到的字节写入 data，返回实际字节数 count 和 err
+		_, _ = os.Stdout.Write(data[:count]) // 只输出本次真正读到的前 count 个字节
+		if err != nil {
+			if err != io.EOF { // 非文件末尾的真实 I/O 报错
+				log.Fatal(err)
+			}
+			break // 读到文件末尾，跳出循环，随后触发 defer f.Close()
+		}
+	}
+}</code></pre>
+                </figure>
+
+                <p>看 <code>defer f.Close()</code> 的位置：刚拿到有效文件句柄 <code>f</code>，下一行就注册关闭——不管下面循环是跑完 1 次还是 1000 次、从哪个 <code>break</code> 或 <code>return</code> 离开函数，<code>f.Close()</code> 都会在函数退出前自动执行，且主体循环完全不用多套一层 <code>try / finally</code> 缩进。</p>
+
+                <p><strong>代码里首次登场的标准库 API 速认：</strong></p>
+                <ul>
+                  <li><code>os.Args</code>：命令行参数切片（<code>[]string</code>），<code>os.Args[0]</code>
+                    是程序自身路径，<code>os.Args[1]</code> 是用户传的第一个参数。</li>
+                  <li><code>os.Open(文件名)</code>：只读打开文件，返回文件句柄和 <code>error</code>。</li>
+                  <li>
+                    <code>f.Close()</code>、<code>f.Read(data)</code>、<code>os.Stdout.Write(...)</code>：挂在具体对象上的<strong>方法（Method）</strong>，先按
+                    Python / TS 的 <code>obj.method()</code> 理解即可（本质是绑定了接收者的函数，第 7 章细讲）。
+                  </li>
+                  <li><code>io.EOF</code>：标准库预定义的“已读到文件末尾”错误值（<em>End of File</em>），代表文件正常读完，不算故障。</li>
+                  <li><code>log.Fatal(...)</code>：打印带时间戳的错误信息，随后立刻调用 <code>os.Exit(1)</code> 终止进程。</li>
+                </ul>
+
+                <div class="am-callout am-callout--warn">
+                  <div class="am-callout-title">用 <code>defer</code> 最容易踩的 3 个实战坑</div>
+                  <ol>
+                    <li><strong>必须在确认 <code>err == nil</code> 之后再写 <code>defer f.Close()</code></strong>：文件没打开时
+                      <code>f</code> 是 <code>nil</code>，提前注册会导致关闭空句柄出错（若是接口类型的资源甚至会直接 <code>panic</code>）。
+                    </li>
+                    <li><strong><code>os.Exit</code> / <code>log.Fatal</code> 会直接杀掉进程，跳过所有已注册的
+                        <code>defer</code></strong>：上面示例若在循环里遇到 I/O 错误走了
+                      <code>log.Fatal(err)</code>，<code>defer f.Close()</code> 不会执行（刷缓冲、删临时文件等清理都会丢）。生产代码通常把核心逻辑放进返回
+                      <code>error</code> 的子函数，只在 <code>main</code> 最外层统一调 <code>log.Fatal</code>。
+                    </li>
+                    <li><strong><code>defer</code> 绑的是「外层函数退出」，不是「当前 <code>for</code> / <code>if</code>
+                        代码块退出」</strong>：Python 的 <code>with</code> 出循环体就立刻关文件，Go 在 <code>for</code> 循环里直接写
+                      <code>defer f.Close()</code> 会把所有句柄攒到函数结束才关，循环几千次就可能耗尽文件句柄。循环内处理资源时，把单次操作抽成独立子函数，让每轮退出子函数时立刻触发
+                      <code>defer</code>。
+                    </li>
+                  </ol>
+                </div>
+
+                <h4>4.2 <code>defer</code> 的三条执行铁律</h4>
+                <p>除了直接延迟已有函数，<code>defer</code> 还经常跟匿名函数/闭包搭配（<code>defer func(...) { ... }(实参...)</code>，<strong>新手最常忘写末尾的 <code>()</code>，漏写直接编译报错</strong>）。先看两段实测代码和输出结果，再对照下面的时序图拆解底层顺序：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">实测 defer 执行顺序：实参快照 vs 无参闭包捕获</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 1. 传参注册：实参在 defer 那一行就立刻求值锁死；多个 defer 后进先出（LIFO）
+func deferExample() int {
+	a := 10
+	defer func(val int) {
+		fmt.Println("first:", val)
+	}(a) // 注册时立刻把 a 的当前值 10 传给 val
+	a = 20
+	defer func(val int) {
+		fmt.Println("second:", val)
+	}(a) // 注册时立刻把 a 的当前值 20 传给 val
+	a = 30
+	fmt.Println("exiting:", a)
+	return a
+}
+// 输出：
+// exiting: 30
+// second: 20
+// first: 10
+
+// 2. 对比：传参快照 vs 不传参闭包直接读外层变量
+func deferClosureVsParam() {
+	a := 10
+	defer func(val int) { fmt.Println("param snapshot:", val) }(a) // 注册时锁死 10
+	defer func() { fmt.Println("closure latest:", a) }()           // 退出时才读最新 a
+	a = 30
+}
+// 输出（LIFO）：
+// closure latest: 30
+// param snapshot: 10</code></pre>
+                </figure>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 920 348" width="920" height="348"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="Go defer 参数立刻求值、LIFO 栈顺序与 return 后执行时序图" xmlns="http://www.w3.org/2000/svg">
+                    <!-- Column 1: 函数体顺序执行 -->
+                    <rect x="16" y="14" width="318" height="318" rx="10" fill="#f8fafc" stroke="#94a3b8"
+                      stroke-width="1.5" />
+                    <text x="32" y="39" font-size="13.5" font-weight="700" fill="#0f172a">① 顺序执行函数体（注册时立刻快照实参）</text>
+
+                    <rect x="30" y="54" width="290" height="34" rx="6" fill="#ffffff" stroke="#cbd5e1"
+                      stroke-width="1.2" />
+                    <text x="42" y="75" font-size="12" fill="#1e293b">a := 10</text>
+
+                    <rect x="30" y="96" width="290" height="44" rx="6" fill="#eff6ff" stroke="#60a5fa"
+                      stroke-width="1.4" />
+                    <text x="42" y="115" font-size="12" font-weight="700" fill="#1e3a8a">defer func(val int){...}(a)</text>
+                    <text x="42" y="132" font-size="11" fill="#334155">不立刻执行函数体，但把实参 a=10 立刻锁死</text>
+
+                    <rect x="30" y="148" width="290" height="30" rx="6" fill="#ffffff" stroke="#cbd5e1"
+                      stroke-width="1.2" />
+                    <text x="42" y="167" font-size="12" fill="#1e293b">a = 20</text>
+
+                    <rect x="30" y="186" width="290" height="44" rx="6" fill="#f0fdf4" stroke="#4ade80"
+                      stroke-width="1.4" />
+                    <text x="42" y="205" font-size="12" font-weight="700" fill="#166534">defer func(val int){...}(a)</text>
+                    <text x="42" y="222" font-size="11" fill="#334155">把实参 a=20 立刻锁死，压入栈顶</text>
+
+                    <rect x="30" y="238" width="290" height="36" rx="6" fill="#ffffff" stroke="#cbd5e1"
+                      stroke-width="1.2" />
+                    <text x="42" y="260" font-size="12" fill="#1e293b">a = 30；打印 exiting: 30</text>
+
+                    <rect x="30" y="282" width="290" height="36" rx="6" fill="#fffbeb" stroke="#f59e0b"
+                      stroke-width="1.4" />
+                    <text x="42" y="304" font-size="12" font-weight="700" fill="#92400e">return a → 先把 30 写入返回值</text>
+
+                    <!-- Arrows Col 1 -> Col 2 -->
+                    <line x1="320" y1="118" x2="358" y2="210" stroke="#60a5fa" stroke-width="1.6"
+                      stroke-dasharray="4 3" />
+                    <polygon points="354,213 364,214 360,205" fill="#60a5fa" />
+                    <line x1="320" y1="208" x2="358" y2="128" stroke="#22c55e" stroke-width="1.6"
+                      stroke-dasharray="4 3" />
+                    <polygon points="354,126 363,123 361,133" fill="#22c55e" />
+
+                    <!-- Column 2: defer 栈（LIFO） -->
+                    <rect x="366" y="14" width="222" height="318" rx="10" fill="#f8fafc" stroke="#94a3b8"
+                      stroke-width="1.5" />
+                    <text x="382" y="39" font-size="13.5" font-weight="700" fill="#0f172a">② defer 栈（后进先出）</text>
+                    <text x="382" y="60" font-size="11.5" fill="#475569">栈顶（后注册，先弹出执行）</text>
+
+                    <rect x="382" y="76" width="190" height="86" rx="8" fill="#f0fdf4" stroke="#4ade80"
+                      stroke-width="1.6" />
+                    <text x="394" y="100" font-size="12.5" font-weight="700" fill="#166534">栈顶：second</text>
+                    <text x="394" y="121" font-size="12" fill="#1e293b">快照参数 val = 20</text>
+                    <text x="394" y="142" font-size="11" fill="#475569">第 1 个弹出执行</text>
+
+                    <rect x="382" y="176" width="190" height="86" rx="8" fill="#eff6ff" stroke="#60a5fa"
+                      stroke-width="1.6" />
+                    <text x="394" y="200" font-size="12.5" font-weight="700" fill="#1e3a8a">栈底：first</text>
+                    <text x="394" y="221" font-size="12" fill="#1e293b">快照参数 val = 10</text>
+                    <text x="394" y="242" font-size="11" fill="#475569">第 2 个弹出执行</text>
+
+                    <rect x="382" y="276" width="190" height="42" rx="6" fill="#fef2f2" stroke="#fca5a5"
+                      stroke-width="1.2" />
+                    <text x="392" y="294" font-size="11" font-weight="700" fill="#991b1b">对比：无参闭包直接读外层 a</text>
+                    <text x="392" y="310" font-size="11" fill="#7f1d1d">不快照参数，弹出时读到最新 30</text>
+
+                    <!-- Arrow Col 2 -> Col 3 -->
+                    <line x1="588" y1="168" x2="614" y2="168" stroke="#64748b" stroke-width="1.8" />
+                    <polygon points="614,163 624,168 614,173" fill="#64748b" />
+
+                    <!-- Column 3: 退出前实际输出与返回 -->
+                    <rect x="626" y="14" width="278" height="318" rx="10" fill="#f8fafc" stroke="#94a3b8"
+                      stroke-width="1.5" />
+                    <text x="642" y="39" font-size="13.5" font-weight="700" fill="#0f172a">③ 实际执行与输出顺序</text>
+
+                    <rect x="642" y="60" width="246" height="44" rx="6" fill="#ffffff" stroke="#cbd5e1"
+                      stroke-width="1.2" />
+                    <text x="654" y="79" font-size="12" font-weight="700" fill="#1e293b">Step 1 · 函数体打印</text>
+                    <text x="654" y="96" font-size="11.5" fill="#475569">输出：exiting: 30</text>
+
+                    <rect x="642" y="114" width="246" height="44" rx="6" fill="#fffbeb" stroke="#f59e0b"
+                      stroke-width="1.3" />
+                    <text x="654" y="133" font-size="12" font-weight="700" fill="#92400e">Step 2 · return 赋值</text>
+                    <text x="654" y="150" font-size="11.5" fill="#78350f">先把 30 写入返回值</text>
+
+                    <rect x="642" y="168" width="246" height="44" rx="6" fill="#f0fdf4" stroke="#4ade80"
+                      stroke-width="1.4" />
+                    <text x="654" y="187" font-size="12" font-weight="700" fill="#166534">Step 3 · 弹出栈顶 second</text>
+                    <text x="654" y="204" font-size="11.5" fill="#334155">输出：second: 20</text>
+
+                    <rect x="642" y="222" width="246" height="44" rx="6" fill="#eff6ff" stroke="#60a5fa"
+                      stroke-width="1.4" />
+                    <text x="654" y="241" font-size="12" font-weight="700" fill="#1e3a8a">Step 4 · 弹出栈底 first</text>
+                    <text x="654" y="258" font-size="11.5" fill="#334155">输出：first: 10</text>
+
+                    <rect x="642" y="276" width="246" height="42" rx="6" fill="#f1f5f9" stroke="#64748b"
+                      stroke-width="1.3" />
+                    <text x="654" y="295" font-size="12" font-weight="700" fill="#0f172a">Step 5 · 真正返回调用方</text>
+                    <text x="654" y="311" font-size="11.5" fill="#475569">将返回值 30 交回给调用方</text>
+                  </svg>
+                </figure>
+
+                <p>结合上面代码和图，记住 <strong>3 条铁律</strong>：</p>
+                <ol>
+                  <li><strong>参数在注册那一刻立刻求值并快照保存</strong>：<code>defer func(val int){...}(a)</code> 会立刻把当前 <code>a</code> 锁进 <code>val</code>；而无参闭包 <code>defer func() { ... a ... }()</code> 退出时才去读 <code>a</code> 的最新值。</li>
+                  <li><strong>多个 <code>defer</code> 按后进先出（LIFO）顺序执行</strong>：最后注册的最先跑，正好对应“先加锁再开文件 → 先关文件再解锁”的嵌套释放顺序。</li>
+                  <li><strong>在 <code>return</code> 给返回值赋值之后、真正离开函数之前执行</strong>：并且被 <code>defer</code> 调用的函数自身的返回值会被直接丢弃，调用方读不到。</li>
+                </ol>
+
+                <h4>4.3 <code>defer</code> + 命名返回值：在函数退出前检查并改写返回值</h4>
+                <p>第 1.4 节说过命名返回值只有一个不可替代的用途——<strong>让 <code>defer</code>
+                    闭包在函数退出前读取、甚至改写最终要返回的值</strong>。先看 10 行最小对照代码：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">最小对照：命名返回值能被 defer 改写，普通局部变量不行</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">func deferModifyNamed() (res int) {
+	defer func() { res += 10 }()
+	return 5 // 返回 15
+}
+
+func deferModifyUnnamed() int {
+	res := 5
+	defer func() { res += 10 }()
+	return res // 返回 5
+}</code></pre>
+                </figure>
+
+                <p><strong>为什么一个返回 <code>15</code>，另一个仍是 <code>5</code>？</strong>对照 4.2 节第 3 条铁律——<code>return</code>
+                  实际按 <strong>① 写入返回值 → ② 执行 <code>defer</code> → ③ 离开函数</strong> 三步走：</p>
+                <ul>
+                  <li><strong>命名返回值 <code>(res int)</code></strong>：函数里的 <code>res</code> 就是最终要交出去的返回值本身。第 ① 步 <code>return 5</code> 先把 <code>res</code> 设为 <code>5</code>，第 ② 步 <code>defer</code> 执行 <code>res += 10</code> 直接把它改成 <code>15</code>，第 ③ 步交出去的就是 <code>15</code>。</li>
+                  <li><strong>不命名返回值 <code>int</code></strong>：<code>res := 5</code> 只是普通局部变量。第 ① 步 <code>return res</code> 已经把 <code>5</code> 拷贝到了一个看不见的匿名返回值里，第 ② 步 <code>defer</code> 改的只是局部变量 <code>res</code>，影响不到已经拷走的 <code>5</code>。</li>
+                </ul>
+
+                <p>落地到真实工程里，最经典的场景是<strong>数据库事务统一提交 / 回滚</strong>——既要让 <code>defer</code> <strong>读</strong>前面有没有出错，又要在提交失败时把 <code>return nil</code> <strong>改写</strong>成真实的提交错误（下面签名里 <code>*sql.DB</code> 的 <code>*</code> 表示指向该类型的<strong>指针</strong>，存内存地址、零值 <code>nil</code>，第 6 章细讲）：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">命名返回值 (err error) + defer 处理数据库事务提交与回滚</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// ctx 传递超时与取消信号（Ch.14）；*sql.DB 是数据库连接池指针（Ch.6）
+// 关键点：把返回值命名为 (err error)，defer 闭包才能读写最终返回的错误
+func DoSomeInserts(ctx context.Context, db *sql.DB, value1, value2 string) (err error) {
+	tx, err := db.BeginTx(ctx, nil) // 与命名返回值 err 在同一层块，:= 只新建 tx、直接复用 err
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err == nil {
+			err = tx.Commit() // 改写命名返回值：即使下面走了 return nil，提交失败也会把错误带出去
+		}
+		if err != nil {
+			_ = tx.Rollback() // 读取命名返回值：前面插入出错或 Commit 失败，统一回滚
+		}
+	}()
+
+	_, err = tx.ExecContext(ctx, "INSERT INTO foo (val) VALUES ($1)", value1)
+	if err != nil {
+		return err // ① 把插入错误写进 err → ② defer 读到 err != nil 执行回滚 → ③ 返回该错误
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO foo (val) VALUES ($1)", value2)
+	if err != nil {
+		return err
+	}
+	return nil // ① 把 err 设为 nil → ② defer 读到 err == nil 尝试 Commit（失败则改写 err 并回滚）
+}</code></pre>
+                </figure>
+
+                <p>把上面这段代码的两条退路直接对应回“<strong>读</strong>”和“<strong>改</strong>”两个动作：</p>
+                <ul>
+                  <li><strong>中途插入失败（走 <code>return err</code>）</strong>：先把插入错误写进命名返回值 <code>err</code> → <code>defer</code> <strong>读到</strong> <code>err != nil</code>，跳过 <code>Commit()</code> 直接执行 <code>Rollback()</code>，原样返回插入错误。</li>
+                  <li><strong>全部插入成功（走到末尾 <code>return nil</code>）</strong>：先把命名返回值 <code>err</code> 设为 <code>nil</code> → <code>defer</code> 读到 <code>err == nil</code>，执行 <code>err = tx.Commit()</code>。如果提交本身失败，<code>defer</code> 会把刚才的 <code>return nil</code> <strong>改写</strong>成提交错误、再触发下面 <code>if err != nil</code> 回滚，调用方最终拿到的就是真实的提交错误（如果没用命名返回值，这里改的只是局部 <code>err</code>，调用方会误以为 <code>return nil</code> 成功了）。</li>
+                </ul>
+
+                <h4>4.4 返回清理闭包模式（Resource + Cleanup Closure）</h4>
+                <p>如果一个辅助函数负责打开或分配某种资源，Go 社区很喜欢<strong>顺手返回一个无参清理闭包 <code>func()</code></strong> 交给调用方用 <code>defer</code> 挂上（如下面返回文件指针 <code>*os.File</code> 与清理闭包）：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">返回资源句柄 + 清理闭包（提醒调用方别忘 defer）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">func getFile(name string) (*os.File, func(), error) {
+	file, err := os.Open(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	return file, func() {
+		file.Close() // 清理闭包捕获 file，对外隐藏关闭细节
+	}, nil
+}
+
+func main() {
+	f, closer, err := getFile(os.Args[1])
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer closer() // 因为 Go 禁止存在未使用的变量，不调 closer 就编译不通过！
+	fmt.Println("opened:", f.Name())
+}</code></pre>
+                </figure>
+
+                <p>这个设计非常巧妙：借用 Go “局部变量不用就编译报错”的硬约束，把 <code>closer</code> 返回出来，强迫调用方必须处理它（标准库
+                  <code>context.WithCancel</code> 返回 <code>(ctx, cancel)</code> 也是同一个套路）。
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 5. Go 一律按值传递（Call by Value） ==================== -->
+          <section class="lesson-section" id="sec-call-by-value">
+            <h3>5. Go 一律按值传递（Call by Value）：从“变量存什么”看清所有传参</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <p><strong>一条底层规则管全语言：Go 压根没有“值传递 vs 引用传递”两套规则——调函数传参时，永远只把变量本身存的内容原样拷贝一份给形参。</strong>各种类型表现不同，唯一区别在于变量本身存的是<strong>数据本身</strong>，还是<strong>内存地址</strong>。</p>
+
+                <h4>5.1 数值、<code>struct</code> 与 <code>string</code>：函数内怎么改，外层都不变</h4>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">int、string 与 struct
+                      传参：函数内修改全部影响不到外层</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">type person struct {
+	age  int
+	name string
+}
+
+func modifyFails(i int, s string, p person) {
+	i = i * 2
+	s = "Goodbye"
+	p.name = "Bob" // 改的是 p 的局部副本，外层 p 毫发无伤
+}
+
+func main() {
+	p := person{}
+	i := 2
+	s := "Hello"
+	modifyFails(i, s, p)
+	fmt.Println(i, s, p) // 输出：2 Hello {0 }（三个全都没变）
+}</code></pre>
+                </figure>
+
+                <p>上面三个结果都没变，但底层要分清两类，不能混为一谈：</p>
+                <ul>
+                  <li><strong>数值、<code>bool</code>、数组与 <code>struct</code></strong>：变量里存的就是<strong>数据本身</strong>。传参时整份数据完整拷贝给形参，所以改 <code>i</code> 或 <code>p.name</code> 只动了局部副本，外层彻底不受影响（这和 Python 传对象、TS 传对象完全不同；想在函数里原地修改结构体，第 6 章显式传指针 <code>*person</code> 即可）。</li>
+                  <li><strong><code>string</code>（别误以为会拷贝整串文本）</strong>：<code>string</code> 变量里存的不是整串字符，而是 <strong><code>{底层只读字节地址, 长度}</code></strong>——就算字符串装着 10MB 文本，传参也只拷贝地址和长度，不会复制整篇文本。它之所以对外层同样绝对安全，是因为两点：① Go 语法禁止修改字符串里的字节（不能写 <code>s[0] = 'X'</code>）；② 函数里写 <code>s = "Goodbye"</code> 只改了形参手里的地址和长度，外层 <code>s</code> 存的地址和长度纹丝不动。</li>
+                </ul>
+
+                <h4>5.2 <code>map</code> 与 <code>slice</code>：拷贝的是内存地址，所以“能改内容，换不掉外层”</h4>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">Map 能改键值但换不掉外层；Slice 能改元素但拉不长外层</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">func modMap(m map[int]string) {
+	m[2] = "hello"           // 顺着地址改共享哈希表 → 外层可见
+	m[3] = "goodbye"         // 外层可见
+	delete(m, 1)             // 外层可见
+	m = make(map[int]string) // 申请新表，只把形参 m 自己存的地址换掉 → 外层仍指着旧表！
+	m[99] = "new"            // 写在新表上 → 外层看不见 99
+}
+
+func modSlice(s []int) {
+	for k, v := range s {
+		s[k] = v * 2 // 顺着底层数组地址改元素 → 外层可见
+	}
+	s = append(s, 10) // 只改了形参 s 自己的 len 和扩容后的新地址 → 外层看不见 10
+}
+
+func main() {
+	m := map[int]string{
+		1: "first",
+		2: "second",
+	}
+	modMap(m)
+	fmt.Println(m) // map[2:hello 3:goodbye]（没有被清空，也没有 99）
+
+	s := []int{1, 2, 3}
+	modSlice(s)
+	fmt.Println(s) // [2 4 6]（元素翻倍了，但长度仍是 3，没有 10）
+}</code></pre>
+                </figure>
+
+                <p><strong>不要用“Map 和切片是引用类型”这种不准确的说法硬记</strong>，直接按“变量本身存什么、传参就拷贝什么”一推就全通：</p>
+                <ul>
+                  <li><strong><code>map</code> 变量存的是一个指向底层哈希表的内存地址</strong>：调 <code>modMap(m)</code> 时，把外层 <code>m</code> 里的地址（如 <code>0xA100</code>）拷贝给形参 <code>m</code>。因此 <code>m[2] = "hello"</code> 和 <code>delete(m, 1)</code> 顺着 <code>0xA100</code> 改同一张表，外层立刻看到；但 <code>m = make(...)</code> 申请了新表（如 <code>0xC300</code>），只把形参 <code>m</code> 自己存的地址换成了 <code>0xC300</code>，外层 <code>m</code> 依然指着 <code>0xA100</code>。同理，如果外面传进 <code>nil</code> Map，函数里 <code>m = make(...)</code> 也救不活外层，必须把新 Map <code>return</code> 出去。</li>
+                  <li><strong><code>slice</code> 变量存的是三字段切片头 <code>{底层数组地址, len, cap}</code></strong>：调 <code>modSlice(s)</code> 时，把这三个字段拷贝给形参 <code>s</code>。因此 <code>s[k] = v * 2</code> 顺着同一块底层数组地址 <code>0xB200</code> 改元素，外层立刻看到；但 <code>s = append(s, 10)</code> 只改了形参自己那份的 <code>len</code>（容量不够时还会扩容换新地址），外层存的 <code>len</code> 依然是 <code>3</code>——这也是第 3 章里 <code>append</code> 必须写成 <code>s = append(s, x)</code> 的根因。</li>
+                </ul>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 920 330" width="920" height="330"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="Go 按值传递底层内存对比：struct 拷贝字段、map 拷贝哈希表内存地址、slice 拷贝三字段切片头"
+                    xmlns="http://www.w3.org/2000/svg">
+                    <!-- Card 1: struct -->
+                    <rect x="16" y="14" width="284" height="302" rx="10" fill="#f8fafc" stroke="#94a3b8"
+                      stroke-width="1.5" />
+                    <text x="32" y="40" font-size="13.5" font-weight="700" fill="#0f172a">1. 数值 / struct</text>
+                    <text x="32" y="58" font-size="11.5" fill="#475569">拷贝完整数据，内外彻底隔离</text>
+
+                    <rect x="32" y="74" width="252" height="58" rx="6" fill="#eff6ff" stroke="#60a5fa"
+                      stroke-width="1.3" />
+                    <text x="44" y="96" font-size="12" font-weight="700" fill="#1e3a8a">调用方 p（原值）</text>
+                    <text x="44" y="117" font-size="12" fill="#1e293b">{ age: 0, name: "" }</text>
+
+                    <text x="116" y="152" font-size="11.5" font-weight="700" fill="#64748b">↓ 拷贝全部字段</text>
+
+                    <rect x="32" y="164" width="252" height="68" rx="6" fill="#fffbeb" stroke="#f59e0b"
+                      stroke-width="1.3" />
+                    <text x="44" y="186" font-size="12" font-weight="700" fill="#92400e">函数内形参 p（独立副本）</text>
+                    <text x="44" y="206" font-size="12" fill="#1e293b">p.name = "Bob"</text>
+                    <text x="44" y="223" font-size="11" fill="#78350f">只改了这份副本，退出即销毁</text>
+
+                    <rect x="32" y="248" width="252" height="52" rx="6" fill="#f1f5f9" stroke="#cbd5e1"
+                      stroke-width="1.2" />
+                    <text x="44" y="269" font-size="11.5" font-weight="700" fill="#0f172a">结果：外层完全不受影响</text>
+                    <text x="44" y="288" font-size="11" fill="#475569">string 拷只读地址+长度，同样安全</text>
+
+                    <!-- Card 2: map -->
+                    <rect x="318" y="14" width="284" height="302" rx="10" fill="#f8fafc" stroke="#94a3b8"
+                      stroke-width="1.5" />
+                    <text x="334" y="40" font-size="13.5" font-weight="700" fill="#0f172a">2. map（存哈希表内存地址）</text>
+                    <text x="334" y="58" font-size="11.5" fill="#475569">拷贝内存地址，指向同一张哈希表</text>
+
+                    <rect x="334" y="74" width="118" height="62" rx="6" fill="#eff6ff" stroke="#60a5fa"
+                      stroke-width="1.3" />
+                    <text x="344" y="95" font-size="11.5" font-weight="700" fill="#1e3a8a">调用方 m</text>
+                    <text x="344" y="114" font-size="11" fill="#334155">地址: 0xA100</text>
+                    <text x="344" y="129" font-size="10.5" fill="#64748b">（始终未变）</text>
+
+                    <rect x="468" y="74" width="118" height="62" rx="6" fill="#fffbeb" stroke="#f59e0b"
+                      stroke-width="1.3" />
+                    <text x="478" y="95" font-size="11.5" font-weight="700" fill="#92400e">形参副本 m</text>
+                    <text x="478" y="114" font-size="11" fill="#334155">0xA100 → 0xC300</text>
+                    <text x="478" y="129" font-size="10.5" fill="#78350f">make 后换新址</text>
+
+                    <!-- Arrows pointing to shared hash table -->
+                    <line x1="393" y1="136" x2="440" y2="168" stroke="#2563eb" stroke-width="1.6" />
+                    <polygon points="435,170 445,171 441,162" fill="#2563eb" />
+                    <line x1="527" y1="136" x2="480" y2="168" stroke="#d97706" stroke-width="1.6"
+                      stroke-dasharray="4 3" />
+                    <polygon points="479,162 475,171 485,170" fill="#d97706" />
+
+                    <rect x="334" y="172" width="252" height="62" rx="6" fill="#f0fdf4" stroke="#4ade80"
+                      stroke-width="1.4" />
+                    <text x="346" y="193" font-size="12" font-weight="700" fill="#166534">原哈希表（0xA100）</text>
+                    <text x="346" y="213" font-size="11.5" fill="#1e293b">2:"hello", 3:"goodbye"（1 已删）</text>
+                    <text x="346" y="228" font-size="10.5" fill="#475569">make 前顺着 0xA100 改在这张表上</text>
+
+                    <rect x="334" y="248" width="252" height="52" rx="6" fill="#f1f5f9" stroke="#cbd5e1"
+                      stroke-width="1.2" />
+                    <text x="346" y="269" font-size="11.5" font-weight="700" fill="#0f172a">增删改键值对：外层立刻看到</text>
+                    <text x="346" y="288" font-size="11" fill="#475569">m = make(...) 只换形参地址，外层不变</text>
+
+                    <!-- Card 3: slice -->
+                    <rect x="620" y="14" width="284" height="302" rx="10" fill="#f8fafc" stroke="#94a3b8"
+                      stroke-width="1.5" />
+                    <text x="636" y="40" font-size="13.5" font-weight="700" fill="#0f172a">3. slice（存 3 字段切片头）</text>
+                    <text x="636" y="58" font-size="11.5" fill="#475569">拷贝切片头，len / cap 各自独立</text>
+
+                    <rect x="636" y="74" width="118" height="66" rx="6" fill="#eff6ff" stroke="#60a5fa"
+                      stroke-width="1.3" />
+                    <text x="645" y="93" font-size="11.5" font-weight="700" fill="#1e3a8a">调用方 s 头</text>
+                    <text x="645" y="110" font-size="11" fill="#1e293b">地址: 0xB200</text>
+                    <text x="645" y="127" font-size="11" font-weight="700" fill="#1e3a8a">len: 3 cap: 3</text>
+
+                    <rect x="770" y="74" width="118" height="66" rx="6" fill="#fffbeb" stroke="#f59e0b"
+                      stroke-width="1.3" />
+                    <text x="779" y="93" font-size="11.5" font-weight="700" fill="#92400e">形参副本 s 头</text>
+                    <text x="779" y="110" font-size="11" fill="#1e293b">新地址（扩容）</text>
+                    <text x="779" y="127" font-size="11" font-weight="700" fill="#b45309">len: 4 cap: 6</text>
+
+                    <!-- Arrow from caller slice to original backing array -->
+                    <line x1="695" y1="140" x2="695" y2="168" stroke="#2563eb" stroke-width="1.6" />
+                    <polygon points="690,166 695,174 700,166" fill="#2563eb" />
+                    <!-- Dashed arrow showing s[k]=v*2 wrote to original array before append -->
+                    <line x1="795" y1="140" x2="735" y2="168" stroke="#d97706" stroke-width="1.4"
+                      stroke-dasharray="4 3" />
+                    <polygon points="734,163 729,171 739,170" fill="#d97706" />
+
+                    <rect x="636" y="176" width="252" height="58" rx="6" fill="#f0fdf4" stroke="#4ade80"
+                      stroke-width="1.4" />
+                    <text x="648" y="197" font-size="12" font-weight="700" fill="#166534">原底层数组（0xB200）</text>
+                    <text x="648" y="217" font-size="12" fill="#1e293b">[ 2, 4, 6 ] ← s[k]=v*2 改在这里</text>
+
+                    <rect x="636" y="248" width="252" height="52" rx="6" fill="#fef2f2" stroke="#fca5a5"
+                      stroke-width="1.3" />
+                    <text x="648" y="269" font-size="11.5" font-weight="700" fill="#991b1b">改元素外层可见，但拉不长外层</text>
+                    <text x="648" y="288" font-size="11" fill="#7f1d1d">想追加元素必须把新切片 return 出去</text>
+                  </svg>
+                </figure>
+
+                <p><strong>把四类常见类型归到一张速查表里：</strong>结构体里嵌套的 <code>map</code> 或 <code>slice</code> 字段同样遵守这条规则——拷贝结构体时里面的内存地址或切片头也会一并拷过去，因此改嵌套切片或 Map 的内容外层同样可见。</p>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>参数类型</th>
+                        <th>变量本身存什么（传参即拷贝这份）</th>
+                        <th>能否改外层里的元素 / 字段？</th>
+                        <th>能否拉长外层或把外层换成新值？</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>数值 / <code>bool</code> / <code>array</code> / <code>struct</code></strong></td>
+                        <td>完整数据本身</td>
+                        <td><strong>不能</strong>（改的是独立副本）</td>
+                        <td><strong>不能</strong></td>
+                      </tr>
+                      <tr>
+                        <td><strong><code>string</code></strong></td>
+                        <td><code>{底层只读字节地址, 长度}</code></td>
+                        <td><strong>不能</strong>（内容只读，禁止修改字节）</td>
+                        <td><strong>不能</strong>（只换形参的地址与长度）</td>
+                      </tr>
+                      <tr>
+                        <td><strong><code>map[K]V</code></strong></td>
+                        <td>指向底层哈希表的内存地址</td>
+                        <td><strong>能</strong>（顺着同一地址改哈希表）</td>
+                        <td><strong>不能</strong>（<code>m = make(...)</code> 只换形参地址）</td>
+                      </tr>
+                      <tr>
+                        <td><strong><code>[]T</code>（切片）</strong></td>
+                        <td>切片头 <code>{底层数组地址, len, cap}</code></td>
+                        <td><strong>能</strong>（顺着同一数组地址改元素）</td>
+                        <td><strong>不能</strong>（<code>append</code> 只改形参的 <code>len</code>，必须把新切片 <code>return</code> 出去）</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 6. 课后练习与本章总结 ==================== -->
+          <section class="lesson-section" id="sec-exercises">
+            <h3>6. 课后练习（含参考解答）与本章总结</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>6.1 原书课后练习（点击展开参考解答）</h4>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 1</span>给计算器程序补上除以零错误检查</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>第 2.2 节的简易计算器没有处理除以零的情况。把四个数学运算函数的签名改成同时返回 <code>int</code> 和
+                      <code>error</code>；在 <code>div</code> 函数里，除数为 <code>0</code> 时返回
+                      <code>errors.New("division by zero")</code>，其余正常情况返回 <code>nil</code>；并修改 <code>main</code>
+                      函数检查运算返回的错误。
+                    </p>
+                    <p><strong>参考解答：</strong>同步修改 <code>opFuncType</code>、四个运算函数签名，并在 <code>main</code> 中用
+                      <code>result, err := opFunc(p1, p2)</code> 检查错误（顺带加一条 <code>{"2", "/", "0"}</code> 测试用例验证）：
+                    </p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">练习 1 参考代码</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+)
+
+func add(i int, j int) (int, error) { return i + j, nil }
+func sub(i int, j int) (int, error) { return i - j, nil }
+func mul(i int, j int) (int, error) { return i * j, nil }
+func div(i int, j int) (int, error) {
+	if j == 0 {
+		return 0, errors.New("division by zero")
+	}
+	return i / j, nil
+}
+
+type opFuncType func(int, int) (int, error)
+
+var opMap = map[string]opFuncType{
+	"+": add,
+	"-": sub,
+	"*": mul,
+	"/": div,
+}
+
+func main() {
+	expressions := [][]string{
+		{"2", "+", "3"},
+		{"2", "-", "3"},
+		{"2", "*", "3"},
+		{"2", "/", "3"},
+		{"2", "/", "0"},
+		{"2", "%", "3"},
+		{"two", "+", "three"},
+		{"5"},
+	}
+	for _, expression := range expressions {
+		if len(expression) != 3 {
+			fmt.Println("invalid expression:", expression)
+			continue
+		}
+		p1, err := strconv.Atoi(expression[0])
+		if err != nil {
+			fmt.Println(err)
+			continue
+		}
+		op := expression[1]
+		opFunc, ok := opMap[op]
+		if !ok {
+			fmt.Println("unsupported operator:", op)
+			continue
+		}
+		p2, err := strconv.Atoi(expression[2])
+		if err != nil {
+			fmt.Println(err)
+			continue
+		}
+		result, err := opFunc(p1, p2)
+		if err != nil {
+			fmt.Println(err)
+			continue
+		}
+		fmt.Println(result)
+	}
+}</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 2</span>编写 <code>fileLen</code> 统计文件字节数并用 <code>defer</code>
+                    关闭文件</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>编写函数
+                      <code>fileLen(filename string) (int, error)</code>，接收文件名并返回文件里的字节总数；如果打开或读取文件出错则返回错误；使用
+                      <code>defer</code> 确保文件被正确关闭。
+                    </p>
+                    <p><strong>参考解答：</strong>先用 <code>os.Open</code> 打开文件并判错，<strong>确认无错后再注册
+                        <code>defer f.Close()</code></strong>，随后循环用缓冲区调用 <code>f.Read</code> 累加字节数，遇到
+                      <code>io.EOF</code> 跳出并返回总数（注：真实项目若仅需查普通磁盘文件大小且不读内容，也可用 <code>f.Stat()</code> 的
+                      <code>Size()</code>；用 <code>Read</code> 循环既练习本章模式，也适用于管道等无法预先知道大小的流式输入）：
+                    </p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">练习 2 参考代码</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"io"
+	"log"
+	"os"
+)
+
+func fileLen(filename string) (int, error) {
+	f, err := os.Open(filename)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+
+	data := make([]byte, 2048)
+	total := 0
+	for {
+		count, err := f.Read(data)
+		total += count
+		if err != nil {
+			if err != io.EOF {
+				return 0, err // 退出前自动触发 defer f.Close()
+			}
+			break
+		}
+	}
+	return total, nil
+}
+
+func main() {
+	if len(os.Args) &lt; 2 {
+		log.Fatal("no file specified")
+	}
+	count, err := fileLen(os.Args[1])
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(count)
+}</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 3</span>编写返回闭包的 <code>prefixer</code> 字符串前缀函数</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>编写函数 <code>prefixer</code>，接收一个 <code>string</code> 参数，并返回一个签名为
+                      <code>func(string) string</code> 的函数；返回的函数在调用时给输入加上当初传入 <code>prefixer</code> 的前缀并用空格隔开，使给定的
+                      <code>main</code> 打印 <code>Hello Bob</code> 和 <code>Hello Maria</code>。
+                    </p>
+                    <p><strong>参考解答：</strong>返回捕获了外层 <code>prefix</code> 的闭包：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">练习 3 参考代码</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func prefixer(prefix string) func(string) string {
+	return func(body string) string {
+		return prefix + " " + body
+	}
+}
+
+func main() {
+	helloPrefix := prefixer("Hello")
+	fmt.Println(helloPrefix("Bob"))   // Hello Bob
+	fmt.Println(helloPrefix("Maria")) // Hello Maria
+}</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <h4>6.2 写给 Python / TS 工程师：这一章真正新鲜的 6 件事</h4>
+                <ol>
+                  <li><strong>没有命名参数和默认参数，有原生多返回值（非元组）且把 <code>error</code> 放最后</strong>：多选配置用 <code>struct</code>
+                    传参靠零值兜底；函数返回几个值左边就必须写几个变量，用不上的写 <code>_</code> 丢掉，拿到 <code>err</code> 先判 <code>if err != nil</code>。
+                  </li>
+                  <li><strong>可变参数 <code>...</code> 一律写在变量名后面（与 Python / TS 写在前面相反）</strong>：声明写
+                    <code>vals ...int</code>，调用展开切片写 <code>a...</code>，且传 <code>a...</code> 直接复用原切片底层数组、不拷贝元素。
+                  </li>
+                  <li><strong>平时别用命名返回值，更绝不要写裸返回（Blank Return）</strong>：命名返回值只是在函数开头预声明的局部变量，容易被内层同名变量盖住或被显式
+                    <code>return</code> 覆盖；它唯一不可替代的场景，是让 <code>defer</code> 闭包在退出前检查或改写返回的 <code>error</code>。
+                  </li>
+                  <li><strong>函数体内不能写具名嵌套函数，闭包改外层用 <code>=</code>、循环捕获无晚绑定坑</strong>：局部辅助逻辑用
+                    <code>f := func(...) { ... }</code>；闭包里千万别手滑把改外层的 <code>=</code> 写成新建局部变量的
+                    <code>:=</code>；<code>for</code> 头部用 <code>:=</code> 声明的循环变量每轮独立，不会像 Python <code>lambda: i</code> 那样全都拿到最后一个值。
+                  </li>
+                  <li><strong><code>defer</code> 绑在「函数退出」而非代码块退出，且记住三条铁律</strong>：注册时立刻求值快照实参、多个按 LIFO 逆序执行、在
+                    <code>return</code> 赋值之后跑；切记在 <code>err == nil</code> 后再注册、别在 <code>for</code> 循环里直接攒
+                    <code>defer</code>，以及 <code>os.Exit</code> / <code>log.Fatal</code> 会直接跳过所有 <code>defer</code>。
+                  </li>
+                  <li><strong>Go 只有一条传参规则：永远拷贝变量本身存的内容（没有“引用类型”）</strong>：<code>struct</code> 存数据本身，传参拷全字段、改不动外层；<code>string</code> 存 <code>{只读字节地址, 长度}</code>，不拷整串文本且只读安全；<code>map</code> 存哈希表地址、<code>slice</code> 存 <code>{数组地址, len, cap}</code>——所以能顺着地址改内容，但 <code>m = make(...)</code> 换不掉外层、<code>append</code> 也拉不长外层长度。</li>
+                </ol>
+              </div>
+            </div>
+          </section>
+
+          <nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">
+            <a href="ch04-blocks-shadows-and-control-structures.html">← 上一章：Ch.4 代码块、同名变量与控制结构</a>
+            <a href="#ch05-functions">回到本页顶部 ↑</a>
+            <span class="chapter-nav-muted">待更新：Ch.6 指针</span>
+          </nav>
+        </article>
+
+        <footer class="footer">
+          <p>《Learning Go (2nd Ed.)》逐章精读笔记 · Chapter 5（Functions）</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+</body>
+
+</html>
