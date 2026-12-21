@@ -1,0 +1,1272 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ch.6 指针：内存语义、可变性与垃圾回收 · Learning Go (2nd Ed.) · Study Notes</title>
+  <script src="../assets/boot.js"></script>
+  <link rel="stylesheet" href="../assets/tutorial.css">
+  <script src="nav.js" defer></script>
+  <script src="../assets/tutorial.js" defer></script>
+</head>
+
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+      <details id="chapter-menu" open>
+        <summary>展开 / 收起目录</summary>
+        <div class="menu-body">
+          <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+          <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+          <div class="search-count" id="search-count" aria-live="polite"></div>
+          <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+            <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+          </nav>
+        </div>
+      </details>
+    </aside>
+
+    <main class="content">
+      <div class="reading">
+        <p class="reading-rule"><a href="../index.html">← 笔记总书架</a> · 参考书目：<em>Learning Go: An Idiomatic Approach to
+            Real-World Go Programming, 2nd Edition</em>（Jon Bodner）· Chapter 6（pp. 119–141）· 校准版本：Go 1.27.5</p>
+
+        <article class="chapter" id="ch06-pointers">
+          <header class="chapter-header">
+            <span class="kind">LEARNING GO (2ND ED.) · CHAPTER 6</span>
+            <h2>第 6 章：指针：内存语义、可变性与垃圾回收</h2>
+          </header>
+
+          <div class="am-md">
+            <p><strong>本章主干：</strong>讲透 Go 指针的 4
+              块核心内容——<strong>基础语法与内存模型</strong>、<strong>值与指针的可变性语义</strong>、<strong>Map / 切片底层的指针行为与缓冲区复用</strong>，以及<strong>栈堆逃逸分析与垃圾回收（GC）调优</strong>。和 Python / TypeScript / C 在大方向上的 4 个差异：</p>
+            <div class="am-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>对比项</th>
+                    <th>Python / TypeScript / C</th>
+                    <th>Go 的大方向</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>对象是值还是指针</strong></td>
+                    <td>Python / TS 类实例清一色在堆上按指针共享；C 暴露原始裸指针</td>
+                    <td><strong>显式二选一</strong>：默认用值（数据隔离、走栈），仅在确有需要时用指针</td>
+                  </tr>
+                  <tr>
+                    <td><strong>指针安全性</strong></td>
+                    <td>C 允许指针算术、手动 <code>free</code>、返回局部地址会悬垂</td>
+                    <td><strong>禁止指针算术、有自动 GC</strong>，返回局部地址由编译器安全移到堆上</td>
+                  </tr>
+                  <tr>
+                    <td><strong>表达参数可修改</strong></td>
+                    <td>TS 有 <code>readonly</code>，C 有 <code>const</code> 修饰参数</td>
+                    <td>没有运行时只读修饰符，<strong>用值参数表示不改原数据、用指针参数表示允许改原数据</strong></td>
+                  </tr>
+                  <tr>
+                    <td><strong>内存布局与 GC</strong></td>
+                    <td>Python / TS 列表装满对象指针，对象散落堆中；GC 负担重</td>
+                    <td><code>[]Struct</code> 连续排布对缓存友好；靠<strong>少制造堆垃圾</strong>配合低延迟 GC</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- ==================== 1. 指针基础语法与内存模型 ==================== -->
+          <section class="lesson-section" id="sec-pointer-basics">
+            <h3>1. 指针基础语法与内存模型</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>1.1 内存地址与指针的本质</h4>
+                <p>每个变量都存放在内存中一段连续的字节里，这段字节的起始编号就是它的<strong>内存地址</strong>；不同类型占的字节数不同（如 <code>int32</code> 占 4 字节，<code>bool</code> 占 1 字节）。<strong>指针（Pointer）本身也是一个普通变量，只不过它里面存的值不是业务数据，而是另一个变量的内存地址。</strong></p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">普通变量与指针变量的声明</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">var x int32 = 10   // 占 4 字节，存数值 10
+var y bool = true  // 占 1 字节，存布尔值 true
+
+pointerX := &amp;x     // 类型 *int32，存的是 x 的起始内存地址
+pointerY := &amp;y     // 类型 *bool，存的是 y 的内存地址
+var pointerZ *string // 零值为 nil，尚未指向任何地址</code></pre>
+                </figure>
+
+                <p>无论指向 1 字节的 <code>bool</code> 还是几千字节的 <code>struct</code>，<strong>所有指针变量本身占用的内存大小完全相同</strong>（现代 64 位机器上是 8 字节，下图按 4 字节示意地址排布）。没赋值的指针变量零值是 <code>nil</code>，代表不指向任何有效内存。</p>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 880 234" width="880" height="234"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="普通变量与指针在连续内存地址中的排布示意：pointerX 存 x 的地址，pointerY 存 y 的地址，pointerZ 为 nil"
+                    xmlns="http://www.w3.org/2000/svg">
+                    <!-- Title strip -->
+                    <text x="20" y="26" font-size="12.5" font-weight="700" fill="#0f172a">连续内存单元（每格 1 字节，按 4 字节指针示意）</text>
+
+                    <!-- Memory blocks row -->
+                    <!-- x: addr 1..4 -->
+                    <rect x="20" y="48" width="160" height="62" rx="6" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" />
+                    <text x="100" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e3a8a">x (int32)</text>
+                    <text x="100" y="90" text-anchor="middle" font-size="12" fill="#1e293b">值 = 10（4 字节）</text>
+                    <text x="100" y="128" text-anchor="middle" font-size="11" fill="#475569">地址 1 ~ 4</text>
+
+                    <!-- y: addr 5 -->
+                    <rect x="190" y="48" width="108" height="62" rx="6" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.5" />
+                    <text x="244" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="#166534">y (bool)</text>
+                    <text x="244" y="90" text-anchor="middle" font-size="12" fill="#1e293b">true（1 字节）</text>
+                    <text x="244" y="128" text-anchor="middle" font-size="11" fill="#475569">地址 5</text>
+
+                    <!-- pointerX: addr 6..9 -->
+                    <rect x="322" y="48" width="170" height="62" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.5" />
+                    <text x="407" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="#92400e">pointerX (*int32)</text>
+                    <text x="407" y="90" text-anchor="middle" font-size="12" fill="#1e293b">存地址：1（指向 x）</text>
+                    <text x="407" y="128" text-anchor="middle" font-size="11" fill="#475569">地址 6 ~ 9</text>
+
+                    <!-- pointerY: addr 10..13 -->
+                    <rect x="504" y="48" width="170" height="62" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.5" />
+                    <text x="589" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="#92400e">pointerY (*bool)</text>
+                    <text x="589" y="90" text-anchor="middle" font-size="12" fill="#1e293b">存地址：5（指向 y）</text>
+                    <text x="589" y="128" text-anchor="middle" font-size="11" fill="#475569">地址 10 ~ 13</text>
+
+                    <!-- pointerZ: addr 14..17 -->
+                    <rect x="686" y="48" width="174" height="62" rx="6" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5 3" />
+                    <text x="773" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="#334155">pointerZ (*string)</text>
+                    <text x="773" y="90" text-anchor="middle" font-size="12" fill="#64748b">零值：nil（未指向）</text>
+                    <text x="773" y="128" text-anchor="middle" font-size="11" fill="#475569">地址 14 ~ 17</text>
+
+                    <!-- Curved pointer arrows beneath -->
+                    <!-- pointerX -> x -->
+                    <path d="M 407 136 C 407 182, 100 182, 100 138" fill="none" stroke="#2563eb" stroke-width="1.7" />
+                    <polygon points="95,142 100,132 105,142" fill="#2563eb" />
+                    <text x="172" y="158" text-anchor="middle" font-size="11" font-weight="700" fill="#1d4ed8">&amp;x 取得地址 1</text>
+
+                    <!-- pointerY -> y -->
+                    <path d="M 589 136 C 589 216, 244 216, 244 138" fill="none" stroke="#16a34a" stroke-width="1.7" />
+                    <polygon points="239,142 244,132 249,142" fill="#16a34a" />
+                    <text x="488" y="216" text-anchor="middle" font-size="11" font-weight="700" fill="#15803d">&amp;y 取得地址 5</text>
+                  </svg>
+                </figure>
+
+                <h4>1.2 三个核心符号：<code>*T</code>、<code>&amp;x</code>、<code>*p</code> 与结构体自动解引用</h4>
+                <p>下面用 <code>T</code> 代表任意类型（如 <code>int</code>、<code>string</code>、<code>User</code>）。把普通变量声明和指针变量声明并排对照，写法立刻清晰：<code>*</code> 贴在<strong>类型名前</strong>表示“指针类型”，贴在<strong>指针变量名前</strong>表示“顺着地址读写目标值”（即<strong>解引用</strong>，dereference）；<code>&amp;</code> 贴在<strong>普通变量名前</strong>表示“取它的内存地址”。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">指针类型声明、取地址、解引用与结构体自动解引用</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">var x int = 10     // 普通 int 变量
+var p *int         // 指针类型变量：* 紧贴类型 int 前，零值为 nil
+p = &amp;x             // &amp;x 取出 x 的内存地址，赋给 p
+
+fmt.Println(p)     // 打印十六进制内存地址，例如 0x140000100a0
+fmt.Println(*p)    // *p 解引用，读出该地址里存的值：10
+*p = 20            // 通过解引用改写原内存，x 跟着变成 20
+fmt.Println(x)     // 20
+fmt.Println(5 + *p) // 25
+
+// 结构体指针直接用点号 . 访问字段（Go 没有 C 的 -&gt; 运算符）
+type User struct {
+	Name string
+	Age  int
+}
+u := &amp;User{Name: "Alice", Age: 30}
+u.Age = 31         // Go 规范写法：底层自动解引用改原字段，日常不要写成 (*u).Age = 31
+fmt.Println(u.Name, u.Age) // Alice 31
+
+// 注意：自动解引用只针对结构体字段和方法，切片指针下标仍需手动 (*ps)[0]
+s := []int{10, 20}
+ps := &amp;s
+fmt.Println((*ps)[0]) // 10（直接写 ps[0] 会编译报错）</code></pre>
+                </figure>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>写法</th>
+                        <th>出现位置</th>
+                        <th>作用</th>
+                        <th>示例</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><code>*T</code></td>
+                        <td>类型名之前</td>
+                        <td>声明“指向类型 <code>T</code> 的指针类型”（零值 <code>nil</code>）</td>
+                        <td><code>var p *int</code></td>
+                      </tr>
+                      <tr>
+                        <td><code>&amp;x</code></td>
+                        <td>可寻址变量或复合字面量之前</td>
+                        <td>取出 <code>x</code> 的内存地址，得到对应类型的指针（<code>x</code> 是 <code>int</code> 得到 <code>*int</code>，是 <code>User</code> 得到 <code>*User</code>）</td>
+                        <td><code>p := &amp;x</code>、<code>u := &amp;User{}</code></td>
+                      </tr>
+                      <tr>
+                        <td><code>*p</code></td>
+                        <td>指针变量之前</td>
+                        <td>解引用运算符，顺着地址读取或改写目标内存的值</td>
+                        <td><code>v := *p</code>、<code>*p = 20</code></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <p><strong>代码里的两个核心写法规则：</strong></p>
+                <ul>
+                  <li><strong>结构体指针统一用 <code>.</code> 访问字段（没有 C 的 <code>-&gt;</code>）</strong>：日常规范写法就是 <code>u.Age = 31</code>，编译器自动解引用修改原字段，不要手写 <code>(*u).Age = 31</code>。</li>
+                  <li><strong>自动解引用只作用于结构体字段和方法</strong>：指向切片或 Map 的指针取下标时不会自动解引用，必须手动加括号写成 <code>(*ps)[0]</code>（直接写 <code>ps[0]</code> 会编译报错）。</li>
+                </ul>
+
+                <div class="am-callout am-callout--err">
+                  <div class="am-callout-title">解引用 <code>nil</code> 指针会直接触发运行时崩溃（<code>panic</code>）</div>
+                  <p>对零值为 <code>nil</code> 的指针执行 <code>*p</code>（或读写 <code>nil</code> 结构体指针的字段 <code>u.Name</code>），程序会立刻抛出 <code>panic: runtime error: invalid memory address or nil pointer dereference</code>。凡是来源不确定的指针，解引用前必须先检查 <code>if p != nil</code>。</p>
+                </div>
+
+                <p>关于 <code>nil</code> 顺带记住两条边界：</p>
+                <ul>
+                  <li><strong><code>nil</code> 不是数字 <code>0</code></strong>（不同于 C 的 <code>NULL</code>），不能和整数互转；切片、Map、函数、通道、接口的零值同样是 <code>nil</code>，因为它们底层都包含指针。</li>
+                  <li><strong>永远不要把变量或函数命名为 <code>nil</code></strong>：<code>nil</code> 定义在全局内置层（Universe Block），语法上允许被内层同名变量盖住，一旦重名会导致后续 <code>== nil</code> 判空行为错乱。</li>
+                </ul>
+
+                <h4>1.3 创建指针的三种方式：<code>&amp;x</code>、<code>&amp;Struct{}</code> 与 <code>new</code></h4>
+                <p>日常创建指针有三种方式，其中<strong>把字面量或表达式直接变成指针，用内置函数 <code>new(表达式)</code></strong>：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">创建指针的三种常规写法与字面量限制</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">type Person struct {
+	FirstName  string
+	MiddleName *string // 字符串指针字段
+	LastName   string
+}
+
+// 1. 对已有变量取地址
+age := 30
+pAge := &amp;age
+
+// 2. 对结构体（或切片/Map/数组）复合字面量直接取地址
+p1 := &amp;Person{
+	FirstName: "Pat",
+	LastName:  "Peterson",
+}
+
+// 3. 内置 new：传类型分配零值并返回非 nil 指针；传字面量或表达式返回对应值的指针
+pZero := new(int)     // *int，指向新分配的 int 零值 0（pZero != nil）
+pInt := new(10)       // *int，指向 10（无类型整数字面量默认按 int 分配）
+p32 := new(int32(10)) // *int32，指向 10（显式指定目标类型）
+p2 := Person{
+	FirstName:  "Pat",
+	MiddleName: new("Perry"), // *string，指向 "Perry"
+	LastName:   "Peterson",
+}
+
+// ❌ 编译报错：cannot take address of "Perry" (untyped string constant)
+// bad := &amp;"Perry"
+fmt.Println(*pAge, p1.FirstName, *pZero, *pInt, *p32, *p2.MiddleName)</code></pre>
+                </figure>
+
+                <p><strong>这段代码的 4 个核心要点：</strong></p>
+                <ul>
+                  <li><strong>别把 <code>var p *int</code> 和 <code>var p = new(int)</code> 搞混</strong>：<code>var p *int</code> 只声明了一个 <code>nil</code> 空指针，没有分配存放 <code>int</code> 的内存，直接读写 <code>*p</code> 会立刻 <code>panic</code>；<code>new(int)</code> 会真的分配一个初始值为 <code>0</code> 的 <code>int</code> 并返回它的地址，因此 <code>p != nil</code>，可以直接读写 <code>*p</code>。</li>
+                  <li><strong>基本类型字面量和 <code>const</code> 不能直接用 <code>&amp;</code> 取地址</strong>：写 <code>&amp;"Perry"</code> 或 <code>&amp;10</code> 会直接编译报错（<code>cannot take address of ...</code>）；要拿字面量的指针，直接用 <code>new("Perry")</code>、<code>new(10)</code>。</li>
+                  <li><strong>无类型字面量传给 <code>new</code> 按默认类型分配</strong>：<code>new(10)</code> 默认得到 <code>*int</code>；如果要指定具体类型（如 <code>*int32</code>），需先显式转换再传入：<code>new(int32(10))</code>。</li>
+                  <li><strong>日常使用频率</strong>：结构体最常用 <code>&amp;Person{...}</code>（切片/Map/数组复合字面量同理），已有变量直接 <code>&amp;x</code>，字面量用 <code>new("Perry")</code>；只分配零值的 <code>new(int)</code> 平时用得较少。</li>
+                </ul>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">概念补注</span>为什么 <code>&amp;"Perry"</code> 会报错？以及老代码里常见的 <code>makePointer[T]</code></summary>
+                  <div class="am-fold-body">
+                    <p>数字、布尔、字符串字面量以及 <code>const</code> 常量只存在于编译期，在运行时没有独立的内存槽位，因此不能直接用 <code>&amp;</code> 取地址。<code>new(expr)</code> 会在内存中分配一个对应类型的变量、把表达式的值填进去，再返回它的地址。</p>
+                    <p>在较早期的 Go 代码库里，你会经常看到一个泛型辅助函数 <code>ptr</code> / <code>makePointer</code>，原理是“把字面量传给函数参数时，实参会被拷贝进形参变量 <code>t</code>，而变量有内存地址”：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">老代码库中常见的泛型指针包装函数</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">// 遇到这种函数直接认出它的用途即可；新代码直接用内置 new("Perry")
+func makePointer[T any](t T) *T {
+	return &amp;t // t 是函数形参变量，拥有合法的内存地址
+}</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <h4>1.4 给有 C 经验的读者：Go 指针与 C 指针的 4 个硬区别</h4>
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>能力</th>
+                        <th>C 语言</th>
+                        <th>Go 语言</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>内存释放</strong></td>
+                        <td>手动 <code>malloc</code> / <code>free</code>，漏释放泄漏、重复释放崩溃</td>
+                        <td>自动垃圾回收（GC）托管，无需手动释放</td>
+                      </tr>
+                      <tr>
+                        <td><strong>返回局部变量地址</strong></td>
+                        <td>产生悬垂指针（未定义行为，读到脏内存或崩溃）</td>
+                        <td><strong>完全合法安全</strong>，编译器自动把该变量分配到堆上</td>
+                      </tr>
+                      <tr>
+                        <td><strong>指针算术</strong></td>
+                        <td>允许 <code>p++</code>、<code>p + 4</code> 偏移遍历内存</td>
+                        <td><strong>语法直接禁止</strong>（极少数底层场景才用第 16 章的 <code>unsafe</code>）</td>
+                      </tr>
+                      <tr>
+                        <td><strong>访问结构体字段</strong></td>
+                        <td>值用 <code>.</code>，指针必须写 <code>-&gt;</code></td>
+                        <td><strong>一律用 <code>.</code></strong>，没有 <code>-&gt;</code> 运算符</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 2. 指针与可变性 ==================== -->
+          <section class="lesson-section" id="sec-mutability">
+            <h3>2. 指针与可变性：对照 Python / TS 看透传参行为</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>2.1 对照 Python / TS：它们的对象底层其实就是 Go 指针</h4>
+                <p><strong>Python / TS 里所有类实例和普通对象的行为，和 Go 指针完全一致</strong>；不同的是，Python / TS 强制所有对象都走指针，而 Go 像 C 一样把选择权交给开发者——既可以用指针 <code>*Foo</code>，也可以直接用值结构体 <code>Foo</code>。先看两段等价的 Python 和 Go 代码：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">Python 类实例传参行为（底层拷贝的是对象指针）</span><span
+                      class="am-code-lang">python</span></figcaption>
+                  <pre class="am-code"><code data-lang="python">class Foo:
+    def __init__(self, x: int):
+        self.x = x
+
+def inner1(f: Foo):
+    f.x = 20          # 顺着指针改字段 → 外层可见
+
+def inner2(f: Foo | None):
+    f = Foo(30)       # 只重绑形参变量 f → 外层完全不受影响
+
+f = Foo(10)
+inner1(f)
+print(f.x)            # 20
+inner2(f)
+print(f.x)            # 仍是 20
+
+g = None
+inner2(g)
+print(g is None)      # True（函数里给 None 形参重新赋值救不活外层）</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">Go 指针 *Foo 传参：和 Python 对象行为完全一致</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">type Foo struct {
+	X int
+}
+
+func inner1(f *Foo) {
+	f.X = 20          // 顺着地址改字段 → 外层可见
+}
+
+func inner2(f *Foo) {
+	f = &amp;Foo{X: 30}   // 只改形参 f 自己存的地址 → 外层完全不受影响
+}
+
+func main() {
+	f := &amp;Foo{X: 10}
+	inner1(f)
+	fmt.Println(f.X)      // 20
+	inner2(f)
+	fmt.Println(f.X)      // 仍是 20
+
+	var g *Foo            // g 是 nil
+	inner2(g)
+	fmt.Println(g == nil) // true
+}</code></pre>
+                </figure>
+
+                <p>网上常把 Python / JS / Java 的对象传参说成“按引用传递”，其实不准确——如果真是按引用传递，<code>inner2</code> 把 <code>f</code> 重新指向 <code>Foo(30)</code> 时外层的 <code>f</code> 和 <code>g</code> 都会跟着变。这些语言和 Go 一样，<strong>全都是按值传递</strong>，只不过类实例变量本身存的就是指向堆对象的指针，传参时拷贝了这份指针地址。区别在于：Python / TS 强制所有对象都是指针；Go 把选择权交给了你——可以传值结构体 <code>Foo</code>，也可以传指针 <code>*Foo</code>。</p>
+
+                <h4>2.2 Go 没有只读参数，靠“值 vs 指针”表达是否允许修改</h4>
+                <p>Go 的 <code>const</code> 只能定义编译期常量，无法像 TypeScript 那样给参数标 <code>readonly</code>，也无法声明某个运行时结构体不可变。Go 换了一种更直接的约定来防止数据被意外篡改：</p>
+                <ul>
+                  <li><strong>参数写成值类型（如 <code>func calc(p Person)</code>）</strong>：调用时拷贝整份数据，函数里无论怎么改，外层原值绝对安全——<strong>值参数天生表达“只读 / 不改原数据”</strong>。</li>
+                  <li><strong>参数写成指针类型（如 <code>func mutate(p *Person)</code>）</strong>：函数拿到指向原数据的地址，<strong>指针参数本身就在向调用方宣告“我可能会修改你的数据”</strong>。</li>
+                </ul>
+
+                <h4>2.3 指针本身按值拷贝带来的两个必踩坑</h4>
+                <p>因为指针变量传进函数时拷贝的是它存的<strong>地址值</strong>，写指针修改函数时有两条直接推论——先看两段对比代码：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">坑 1：传 nil 指针无法在函数内“初始化外层”；坑 2：改原值必须解引用 *px</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 坑 1：外层传入 nil 指针，函数里把形参改指向新变量，外层仍是 nil
+func failedUpdateNil(g *int) {
+	x := 10
+	g = &amp;x // 只把局部形参 g 的地址从 nil 换成了 &amp;x
+}
+
+// 坑 2：外层传入有效地址 &amp;x，但函数里只改了形参 px 的指向，没解引用
+func failedUpdate(px *int) {
+	x2 := 20
+	px = &amp;x2 // px 指向了局部 x2，原变量 x 纹丝不动
+}
+
+// 正确改法：用 *px 解引用，直接往共享地址里写新值
+func update(px *int) {
+	*px = 20 // 顺着 px 存的地址，改写外层 x 所在的内存
+}
+
+func main() {
+	var f *int // nil
+	failedUpdateNil(f)
+	fmt.Println(f) // &lt;nil&gt;
+
+	x := 10
+	failedUpdate(&amp;x)
+	fmt.Println(x) // 10（没改掉）
+	update(&amp;x)
+	fmt.Println(x) // 20（成功改掉）
+}</code></pre>
+                </figure>
+
+                <p><strong>对照上面代码记住这两点：</strong></p>
+                <ul>
+                  <li><strong>改指向永远只改局部副本，改外层只能靠解引用</strong>：无论 <code>g = &amp;x</code> 还是 <code>px = &amp;x2</code>，改的都是形参自己存的地址；想改外层数据，必须用 <code>*px = 20</code>（或 <code>p.Field = ...</code>）顺着地址写进已有内存。</li>
+                  <li><strong>因此传 <code>nil</code> 指针两条路全堵死</strong>：改指向无效，解引用（<code>*g = 10</code>）又因没有底层内存直接 <code>panic</code>。想把函数里新建的值带出去，直接 <code>return</code>（不写 C 风格的二级指针 <code>**int</code>）。</li>
+                </ul>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 900 306" width="900" height="306"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="指针按值拷贝的内存过程对比：A 和 B 只改形参指向未碰外层内存，C 通过解引用直接写回 main 的 x"
+                    xmlns="http://www.w3.org/2000/svg">
+                    <!-- Left panel: Case 1 nil pointer -->
+                    <rect x="14" y="14" width="276" height="278" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" />
+                    <text x="30" y="38" font-size="13" font-weight="700" fill="#0f172a">A. failedUpdateNil(f)</text>
+                    <text x="30" y="56" font-size="11" fill="#475569">g = &amp;x 只改副本指向</text>
+
+                    <rect x="30" y="72" width="112" height="62" rx="6" fill="#eff6ff" stroke="#60a5fa" stroke-width="1.3" />
+                    <text x="40" y="93" font-size="11.5" font-weight="700" fill="#1e3a8a">main 的 f</text>
+                    <text x="40" y="113" font-size="11.5" fill="#1e293b">值：nil</text>
+                    <text x="40" y="128" font-size="10.5" fill="#64748b">无底层内存</text>
+
+                    <rect x="162" y="72" width="112" height="62" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.3" />
+                    <text x="172" y="93" font-size="11.5" font-weight="700" fill="#92400e">形参 g（副本）</text>
+                    <text x="172" y="113" font-size="11" fill="#1e293b">nil → &amp;x</text>
+                    <text x="172" y="128" font-size="10.5" fill="#78350f">仅改了副本</text>
+
+                    <line x1="218" y1="134" x2="218" y2="162" stroke="#d97706" stroke-width="1.6" />
+                    <polygon points="213,160 218,168 223,160" fill="#d97706" />
+
+                    <rect x="162" y="170" width="112" height="46" rx="6" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.2" />
+                    <text x="172" y="190" font-size="11.5" font-weight="700" fill="#92400e">局部 x = 10</text>
+                    <text x="172" y="207" font-size="10.5" fill="#78350f">仅 g 指向这里</text>
+
+                    <rect x="30" y="232" width="244" height="46" rx="6" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.2" />
+                    <text x="42" y="252" font-size="11.5" font-weight="700" fill="#991b1b">退出后：f 仍是 nil</text>
+                    <text x="42" y="269" font-size="10.5" fill="#7f1d1d">改指向无效、解引用又 panic → 用 return</text>
+
+                    <!-- Middle panel: Case 2 failedUpdate -->
+                    <rect x="312" y="14" width="276" height="278" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" />
+                    <text x="328" y="38" font-size="13" font-weight="700" fill="#0f172a">B. failedUpdate(&amp;x)</text>
+                    <text x="328" y="56" font-size="11" fill="#475569">px = &amp;x2 只改副本指向</text>
+
+                    <rect x="328" y="72" width="112" height="62" rx="6" fill="#eff6ff" stroke="#60a5fa" stroke-width="1.3" />
+                    <text x="338" y="93" font-size="11.5" font-weight="700" fill="#1e3a8a">main 的 x</text>
+                    <text x="338" y="113" font-size="11" fill="#1e293b">地址 0x10</text>
+                    <text x="338" y="128" font-size="11" font-weight="700" fill="#1e3a8a">值：10（未变）</text>
+
+                    <rect x="460" y="72" width="112" height="62" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.3" />
+                    <text x="470" y="93" font-size="11.5" font-weight="700" fill="#92400e">形参 px（副本）</text>
+                    <text x="470" y="113" font-size="11" fill="#1e293b">0x10 → 0x20</text>
+                    <text x="470" y="128" font-size="10.5" fill="#78350f">改指新地址</text>
+
+                    <!-- dashed old link -->
+                    <line x1="460" y1="103" x2="444" y2="103" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="3 2" />
+                    <!-- new link to x2 -->
+                    <line x1="516" y1="134" x2="516" y2="162" stroke="#d97706" stroke-width="1.6" />
+                    <polygon points="511,160 516,168 521,160" fill="#d97706" />
+
+                    <rect x="460" y="170" width="112" height="46" rx="6" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.2" />
+                    <text x="470" y="190" font-size="11.5" font-weight="700" fill="#92400e">局部 x2 = 20</text>
+                    <text x="470" y="207" font-size="10.5" fill="#78350f">地址 0x20</text>
+
+                    <rect x="328" y="232" width="244" height="46" rx="6" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.2" />
+                    <text x="340" y="252" font-size="11.5" font-weight="700" fill="#991b1b">退出后：x 仍是 10</text>
+                    <text x="340" y="269" font-size="10.5" fill="#7f1d1d">0x10 里的数值从未被改写</text>
+
+                    <!-- Right panel: Case 3 update -->
+                    <rect x="610" y="14" width="276" height="278" rx="10" fill="#f0fdf4" stroke="#4ade80" stroke-width="1.6" />
+                    <text x="626" y="38" font-size="13" font-weight="700" fill="#166534">C. update(&amp;x)（正确）</text>
+                    <text x="626" y="56" font-size="11" font-weight="700" fill="#15803d">核心：必须解引用 *px 才改外层</text>
+
+                    <rect x="626" y="72" width="114" height="62" rx="6" fill="#dcfce7" stroke="#22c55e" stroke-width="1.5" />
+                    <text x="636" y="93" font-size="11.5" font-weight="700" fill="#166534">main 的 x</text>
+                    <text x="636" y="113" font-size="11" fill="#14532d">地址 0x10</text>
+                    <text x="636" y="128" font-size="11.5" font-weight="700" fill="#166534">10 → 20</text>
+
+                    <rect x="758" y="72" width="112" height="62" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.3" />
+                    <text x="768" y="93" font-size="11.5" font-weight="700" fill="#92400e">形参 px（副本）</text>
+                    <text x="768" y="113" font-size="11" fill="#1e293b">地址 0x10</text>
+                    <text x="768" y="128" font-size="10.5" fill="#78350f">指向不变</text>
+
+                    <!-- Direct dereference write-back arrow from px into main's x -->
+                    <path d="M 814 134 L 814 156 L 683 156 L 683 142" fill="none" stroke="#16a34a" stroke-width="2" />
+                    <polygon points="678,144 683,134 688,144" fill="#16a34a" />
+
+                    <!-- Highlighted core action box -->
+                    <rect x="626" y="170" width="244" height="46" rx="6" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5" />
+                    <text x="748" y="190" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">*px = 20（解引用写入）</text>
+                    <text x="748" y="207" text-anchor="middle" font-size="10.5" fill="#15803d">顺着 0x10 直接覆盖 main 的原内存</text>
+
+                    <rect x="626" y="232" width="244" height="46" rx="6" fill="#ffffff" stroke="#86efac" stroke-width="1.2" />
+                    <text x="638" y="252" font-size="11.5" font-weight="700" fill="#166534">退出后：x 变成 20</text>
+                    <text x="638" y="269" font-size="10.5" fill="#15803d">0x10 原地更新，改动成功带回 main</text>
+                  </svg>
+                </figure>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 3. 什么时候该用指针，什么时候该用值 ==================== -->
+          <section class="lesson-section" id="sec-when-to-use">
+            <h3>3. 什么时候该用指针，什么时候该用值</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>3.1 默认原则：把指针当最后手段</h4>
+                <p>滥用指针有两重代价：数据流变难追踪（任何拿到指针的地方都可能改字段），而且容易把本该留在栈上的对象推到堆上增加 GC 负担。<strong>构造数据时，不要让调用方先声明空结构体再传指针进去填字段——直接实例化并返回值。</strong></p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">反例 vs 正例：构造结构体直接返回值，别传指针进去填字段</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">type Foo struct {
+	Field1 string
+	Field2 int
+}
+
+// ❌ 不推荐：让调用方传指针进来，由函数往里填字段
+func MakeFooBad(f *Foo) error {
+	f.Field1 = "val"
+	f.Field2 = 20
+	return nil
+}
+
+// ✅ 推荐：在函数里构造好，直接按值返回
+func MakeFoo() (Foo, error) {
+	f := Foo{
+		Field1: "val",
+		Field2: 20,
+	}
+	return f, nil
+}</code></pre>
+                </figure>
+
+                <p><code>MakeFooBad</code> 让调用方先建好空变量再把指针传进去填字段，不仅多写一步，而且一旦误传 <code>nil</code>（语法合法、编译不拦），跑到 <code>f.Field1 = "val"</code> 就会在运行时直接 <code>panic</code>；写成 <code>MakeFoo() (Foo, error)</code> 彻底消除了传 <code>nil</code> 的可能，而且中小结构体按值返回走栈/寄存器，比返回指针更快。</p>
+
+                <h4>3.2 必须或适合用指针的 4 类真实场景</h4>
+                <p>日常写业务代码，90% 的结构体都适合直接传值、返回值；只有遇到以下 4 类明确场景时才用指针：</p>
+
+                <p><strong>场景 1：调用 <code>json.Unmarshal</code> 这类通用解析函数，把结果填进任意目标结构体</strong></p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">encoding/json.Unmarshal 必须传结构体指针 &amp;f</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+func main() {
+	// struct tag：指定对应的 JSON 键名
+	f := struct {
+		Name string `json:"name"`
+		Age  int    `json:"age"`
+	}{}
+
+	// json.Unmarshal(data []byte, v any) error：第二个参数必须是指针
+	err := json.Unmarshal([]byte(`{"name": "Bob", "age": 30}`), &amp;f)
+	fmt.Println(f, err) // {Bob 30} &lt;nil&gt;
+
+	// 漏写 &amp; 直接传值会报错
+	err = json.Unmarshal([]byte(`{"name": "Bob", "age": 30}`), f)
+	fmt.Println(err)
+}</code></pre>
+                </figure>
+
+                <p><strong>这段代码的两个语法与避坑要点：</strong></p>
+                <ul>
+                  <li>字段后面的反引号 <code>`json:"name"`</code> 是<strong>结构体标签（struct tag）</strong>，用来告诉 <code>encoding/json</code> 该字段对应哪个 JSON 键名（第 13 章详讲）。</li>
+                  <li>如果漏写 <code>&amp;</code> 直接按值传入 <code>f</code>，<code>go vet</code> 会提前报警告，运行时也会返回 <code>json: Unmarshal(non-pointer ...)</code> 错误。</li>
+                </ul>
+
+                <p>为什么 <code>json.Unmarshal</code> 不直接返回解析好的结构体、非要传 <code>&amp;f</code>？原因有两个：</p>
+                <ol>
+                  <li><strong>历史与类型限制</strong>：它的签名是 <code>func Unmarshal(data []byte, v any) error</code>。这套 API 诞生早于 Go 泛型，函数只拿到 <code>any</code>，无法知道该构造并返回什么具体类型，只能由调用方先建好变量、把地址传进去写入。</li>
+                  <li><strong>循环复用内存</strong>：在循环里逐条解析大量 JSON 时，传入 <code>&amp;f</code> 可以反复复用同一份结构体内存，避免每轮循环都分配新对象。</li>
+                </ol>
+                <p><strong>注意：</strong>这是标准库为了支持任意目标类型和循环复用内存做的特例，不要照搬到自己的普通业务函数里。</p>
+
+                <p><strong>场景 2：与 JSON / SQL / 外部协议交互时，区分“零值”和“未传值（null）”</strong></p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">用指针字段区分 JSON 里的 0 和字段缺失</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">type Config struct {
+	Name  string `json:"name"`
+	Limit *int   `json:"limit"` // nil = 没传或 null；*Limit == 0 = 显式设为 0
+}
+
+var c1, c2 Config
+_ = json.Unmarshal([]byte(`{"name":"a","limit":0}`), &amp;c1)
+_ = json.Unmarshal([]byte(`{"name":"b"}`), &amp;c2)
+
+fmt.Println(c1.Limit != nil, *c1.Limit) // true 0（显式传了 0）
+fmt.Println(c2.Limit == nil)            // true（字段缺失或传了 null）</code></pre>
+                </figure>
+
+                <p>普通 <code>int</code> 字段的零值是 <code>0</code>，解析完无法分辨对方是“显式传了 <code>0</code>”还是“根本没传这个字段”；改成指针字段 <code>*int</code> 后，<code>c1.Limit != nil</code> 且 <code>*c1.Limit == 0</code> 表示显式设为 <code>0</code>，<code>c2.Limit == nil</code> 表示字段缺失或为 <code>null</code>。</p>
+
+                <div class="am-callout am-callout--warn">
+                  <div class="am-callout-title">内部 Go API 不要用 <code>nil</code> 指针表示“没找到”</div>
+                  <p>指针同时带着“允许修改”的语义和空指针崩溃风险，因此只在 JSON / 数据库 / 外部协议这些确实有 <code>null</code> 概念的边界结构里用指针字段区分“无值”。</p>
+                  <p>在自己写的内部 Go 代码里：函数要表达“可能没找到”，一律返回 <code>(T, bool)</code>（<code>comma ok</code> 模式）或 <code>(T, error)</code>；纯内部结构体若只需记录某个值字段有没有被赋值过，也更推荐搭配一个 <code>bool</code> 标记，而不是把它改成指针。</p>
+                </div>
+
+                <p><strong>场景 3：持有内部可变状态或禁止复制的类型</strong>——例如打开的文件句柄 <code>*os.File</code>（第 13 章）或并发互斥锁 <code>*sync.Mutex</code>（第 12 章）。如果按值拷贝，函数拿到的是另一份独立副本或另一把锁，根本管不住同一份底层资源，因此必须传指针共享同一个实例。</p>
+
+                <p><strong>场景 4：超大结构体传参 / 返回的性能拐点</strong></p>
+                <p><strong>实测结果常和直觉相反：对绝大多数中小结构体，返回指针反而比返回值更慢。</strong></p>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>操作</th>
+                        <th>中小结构体（如 100 字节）</th>
+                        <th>超大结构体（数百 KB ～ 10 MB）</th>
+                        <th>根因</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>作为参数传入</strong></td>
+                        <td>值与指针都在纳秒级，肉眼无感</td>
+                        <td>指针恒定 ~1 ns；10 MB 值拷贝约 0.7 ms</td>
+                        <td>指针大小固定，值拷贝随体积线性增长</td>
+                      </tr>
+                      <tr>
+                        <td><strong>作为结果返回</strong></td>
+                        <td><strong>返回值（~10 ns）比返回指针（~30 ns）快约 3 倍</strong></td>
+                        <td>返回指针反超（Apple M1 约 100 KB 拐点，x86 约 10 MB 拐点）</td>
+                        <td>返回局部指针会把对象推到堆上并增加 GC 追踪（详见第 5 节）；返回值走栈/寄存器</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <p><strong>选型速查：</strong>日常几十到几百字节的结构体，放心用值；别凭直觉“为了快”把所有返回值都写成 <code>*Struct</code>。真正涉及几百 KB 以上的大数据结构时，用 <code>go test -bench=.</code>（第 15 章）测出瓶颈后再改指针。</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 4. 用指针视角看透 Map、切片与缓冲区复用 ==================== -->
+          <section class="lesson-section" id="sec-maps-slices-buffers">
+            <h3>4. 用指针视角看透 Map、切片与缓冲区复用</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>4.1 Map 底层是哈希表指针：公开 API 少传 Map、多用 Struct</h4>
+                <p>第 5 章实测过：往函数里传 <code>map</code>，函数里增删改键值外层立刻可见，因为<strong>Go 运行时把 <code>map</code> 实现为一个指向底层哈希表结构体的指针</strong>，传参拷贝的就是这个指针。</p>
+                <p>从工程设计看，这也决定了<strong>尽量不要在公开函数参数或返回值里用 <code>map</code> 代替 <code>struct</code></strong>：</p>
+                <ul>
+                  <li><strong>看不出数据结构</strong>：函数签名写成 <code>map[string]any</code>，调用方看不出里面到底有哪些键、各自是什么类型，必须翻实现代码才能猜出来。</li>
+                  <li><strong>容易被悄悄改写</strong>：调用链上任何一环都能直接修改这份共享 Map，很难追踪最终内容是谁改的。</li>
+                  <li><strong>内存与 GC 成本更高</strong>：结构体字段连续排布且类型确定；Map 需要哈希桶与额外指针追踪。</li>
+                </ul>
+                <p><strong>取舍原则：</strong>只要数据的字段在编译期已知，一律定义 <code>struct</code>；只有键名要到运行时才确定（如动态 HTTP Header、词频统计、配置映射）时，<code>map</code> 才是正确选择。</p>
+
+                <h4>4.2 切片的三字段结构与 <code>append</code> 的两种分叉</h4>
+                <p>第 5 章讲过切片变量本身是一个三字段结构体：<code>{指向底层数组的指针, len, cap}</code>。传切片进函数时，只拷贝这三个字段。重点补齐函数内 <code>append</code> 的<strong>两种不同底层分叉</strong>——容量够用 vs 容量已满：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">切片传参后 append 的两种分叉：容量够用（写入原数组但外层不可见）vs 扩容换新数组</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">func appendInPlace(s []int) {
+	s[0] = 10            // 改共享底层数组 → 外层立刻看到
+	s = append(s, 99)    // cap 够用：99 确实写进了原底层数组下标 2，但只改了形参 s 的 len=3
+	fmt.Println("inPlace:", s) // [10 2 99]
+}
+
+func appendRealloc(s []int) {
+	s = append(s, 99)    // cap 已满：新分配更大底层数组并拷旧数据，形参指针/len/cap 全换新
+	s[0] = 888           // 改在新数组上，原数组不受影响
+	fmt.Println("realloc:", s) // [888 2 99]
+}
+
+func main() {
+	// 情况 1：len=2, cap=4（有富余容量）
+	s1 := make([]int, 2, 4)
+	s1[0], s1[1] = 1, 2
+	appendInPlace(s1)
+	fmt.Println("main s1:", s1)      // [10 2]（外层 len 仍是 2，看不到 99）
+	fmt.Println("s1[:3]: ", s1[:3])  // [10 2 99]（证明 99 确实落在了同一块底层数组里！）
+
+	// 情况 2：len=2, cap=2（容量已满）
+	s2 := []int{1, 2}
+	appendRealloc(s2)
+	fmt.Println("main s2:", s2)      // [1 2]（连下标 0 也没变，彻底分家）
+}</code></pre>
+                </figure>
+
+                <p>两种分叉的结果一致：<strong>传入函数的切片，内容可以被改，但外层的长度和容量永远不会被拉长。</strong></p>
+                <ul>
+                  <li><strong>容量有富余（<code>s1</code>）</strong>：形参 <code>append</code> 的 <code>99</code> 确实写进了共享底层数组下标 2，但外层 <code>s1</code> 的 <code>len</code> 仍是 2，直接访问 <code>s1[2]</code> 会越界报错；只有因为 <code>cap</code> 是 4，重新切片 <code>s1[:3]</code> 才能看到落进底层数组的 <code>99</code>。</li>
+                  <li><strong>容量已满（<code>s2</code>）</strong>：形参 <code>append</code> 直接扩容换了新底层数组，之后连 <code>s[0] = 888</code> 都改在新数组上，与外层彻底脱钩。</li>
+                </ul>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 880 318" width="880" height="318"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="函数内对切片执行 append 的两种内存结果：容量够用时同指一块数组但 len 不同，容量已满时扩容指向新数组"
+                    xmlns="http://www.w3.org/2000/svg">
+                    <!-- Band 1: enough capacity -->
+                    <rect x="14" y="12" width="852" height="146" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" />
+                    <text x="30" y="35" font-size="13" font-weight="700" fill="#0f172a">情况 1：容量够用（s1: len=2, cap=4）—— 共享同一底层数组，仅 len 不同</text>
+
+                    <!-- Left headers -->
+                    <rect x="30" y="52" width="208" height="38" rx="6" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.3" />
+                    <text x="42" y="75" font-size="12" font-weight="700" fill="#1e3a8a">main 的 s1</text>
+                    <text x="136" y="75" font-size="11.5" fill="#1e293b">len=2  cap=4</text>
+
+                    <rect x="30" y="102" width="208" height="38" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.3" />
+                    <text x="42" y="125" font-size="12" font-weight="700" fill="#92400e">形参 s</text>
+                    <text x="136" y="125" font-size="11.5" fill="#1e293b">len=3  cap=4</text>
+
+                    <!-- Both arrows point strictly to element [0] -->
+                    <path d="M 238 71 C 276 71, 286 86, 320 86" fill="none" stroke="#2563eb" stroke-width="1.8" />
+                    <polygon points="317,81 326,86 317,91" fill="#2563eb" />
+                    <path d="M 238 121 C 276 121, 286 106, 320 106" fill="none" stroke="#d97706" stroke-width="1.8" />
+                    <polygon points="317,101 326,106 317,111" fill="#d97706" />
+
+                    <!-- Top blue bracket: s1 visible [0..1] -->
+                    <path d="M 328 71 L 328 65 L 580 65 L 580 71" fill="none" stroke="#2563eb" stroke-width="1.4" />
+                    <text x="454" y="59" text-anchor="middle" font-size="11" font-weight="700" fill="#1d4ed8">s1 可见范围（len=2）</text>
+
+                    <!-- Shared 4-slot array -->
+                    <rect x="326" y="74" width="128" height="44" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.3" />
+                    <text x="390" y="100" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e3a8a">[0] 10</text>
+                    <rect x="454" y="74" width="128" height="44" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.3" />
+                    <text x="518" y="100" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e3a8a">[1] 2</text>
+                    <rect x="582" y="74" width="128" height="44" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.6" />
+                    <text x="646" y="100" text-anchor="middle" font-size="12.5" font-weight="700" fill="#92400e">[2] 99</text>
+                    <rect x="710" y="74" width="128" height="44" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="4 2" />
+                    <text x="774" y="100" text-anchor="middle" font-size="11.5" fill="#64748b">[3] 空</text>
+
+                    <!-- Bottom amber bracket: param s visible [0..2] -->
+                    <path d="M 328 121 L 328 127 L 708 127 L 708 121" fill="none" stroke="#d97706" stroke-width="1.4" />
+                    <text x="518" y="144" text-anchor="middle" font-size="11" font-weight="700" fill="#b45309">形参 s 可见范围（len=3，含追加写入的 99）</text>
+
+                    <!-- Band 2: capacity full -->
+                    <rect x="14" y="170" width="852" height="138" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" />
+                    <text x="30" y="193" font-size="13" font-weight="700" fill="#0f172a">情况 2：容量已满（s2: len=2, cap=2）—— append 扩容申请新数组，彻底分家</text>
+
+                    <!-- Row 1: main s2 -> original array -->
+                    <rect x="30" y="208" width="208" height="38" rx="6" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.3" />
+                    <text x="42" y="231" font-size="12" font-weight="700" fill="#1e3a8a">main 的 s2</text>
+                    <text x="136" y="231" font-size="11.5" fill="#1e293b">len=2  cap=2</text>
+
+                    <line x1="238" y1="227" x2="320" y2="227" stroke="#2563eb" stroke-width="1.8" />
+                    <polygon points="317,222 326,227 317,232" fill="#2563eb" />
+
+                    <rect x="326" y="208" width="112" height="38" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.3" />
+                    <text x="382" y="231" text-anchor="middle" font-size="12" font-weight="700" fill="#1e3a8a">[0] 1</text>
+                    <rect x="438" y="208" width="112" height="38" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.3" />
+                    <text x="494" y="231" text-anchor="middle" font-size="12" font-weight="700" fill="#1e3a8a">[1] 2</text>
+                    <text x="568" y="231" font-size="11.5" font-weight="700" fill="#1e3a8a">原数组（纹丝不动）</text>
+
+                    <!-- Row 2: param s -> new array -->
+                    <rect x="30" y="258" width="208" height="38" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.3" />
+                    <text x="42" y="281" font-size="12" font-weight="700" fill="#92400e">形参 s</text>
+                    <text x="136" y="281" font-size="11.5" fill="#1e293b">len=3  cap=4</text>
+
+                    <line x1="238" y1="277" x2="320" y2="277" stroke="#d97706" stroke-width="1.8" />
+                    <polygon points="317,272 326,277 317,282" fill="#d97706" />
+
+                    <rect x="326" y="258" width="112" height="38" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.3" />
+                    <text x="382" y="281" text-anchor="middle" font-size="12" font-weight="700" fill="#92400e">[0] 888</text>
+                    <rect x="438" y="258" width="112" height="38" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.3" />
+                    <text x="494" y="281" text-anchor="middle" font-size="12" font-weight="700" fill="#92400e">[1] 2</text>
+                    <rect x="550" y="258" width="112" height="38" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.3" />
+                    <text x="606" y="281" text-anchor="middle" font-size="12" font-weight="700" fill="#92400e">[2] 99</text>
+                    <rect x="662" y="258" width="112" height="38" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="4 2" />
+                    <text x="718" y="281" text-anchor="middle" font-size="11.5" fill="#64748b">[3] 空</text>
+                    <text x="788" y="281" font-size="11.5" font-weight="700" fill="#b45309">新数组</text>
+                  </svg>
+                </figure>
+
+                <p>由三字段切片头还能直接推出两个工程规律：</p>
+                <ul>
+                  <li><strong>为什么函数能接收任意长度的 <code>[]int</code>，却不能接收任意长度的数组？</strong>不管切片装 3 个还是 300 万个元素，传给函数的永远是固定大小的三字段切片头；而数组传参要拷贝整块数据，编译期必须把长度写死在类型里（如 <code>[3]int</code>）。</li>
+                  <li><strong>接口约定</strong>：默认假设函数不会修改传入切片的内容；如果函数会原地改元素（如排序、填充缓冲），必须在函数注释里明确写出。</li>
+                </ul>
+
+                <h4>4.3 切片做可复用缓冲区（Buffers）：Go 标准的低分配 I/O 写法</h4>
+                <p>切片“能原地改内容、不会改变长度”的特性，恰好是流式 I/O 最理想的设计。在 Python 或 TS 里读文件/网络流，常见写法是每轮循环申请一块新字节对象再丢给 GC：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">对比：每轮分配新块的伪代码 vs Go 复用的单块字节切片缓冲</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// ❌ 常见脚本语言思路（每轮循环都新分配一块内存，读大文件会制造海量短命垃圾）：
+// for r.hasData() {
+//     chunk := r.nextChunk()
+//     process(chunk)
+// }
+
+// ✅ Go 标准写法：循环外只分配一次缓冲切片，每轮原地覆盖复用
+func readFile(fileName string, process func([]byte)) error {
+	file, err := os.Open(fileName)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	data := make([]byte, 4096) // 整个文件读取过程只分配这一块 4 KiB 缓冲
+	for {
+		count, err := file.Read(data) // 最多往 data 里写入 len(data) 字节，返回实际写入字节数
+		if count &gt; 0 {
+			process(data[:count]) // 只把本次真正读到的前 count 字节交给下游处理
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) { // io.EOF 表示文件已正常读完
+				return nil
+			}
+			return err
+		}
+	}
+}</code></pre>
+                </figure>
+
+                <p><strong>这段缓冲读取代码的两个关键细节：</strong></p>
+                <ul>
+                  <li><strong>先处理 <code>count &gt; 0</code>，再检查 <code>err</code></strong>：Go 的 <code>Read</code> 方法约定允许在最后一次读取时同时返回最后一批有效字节和 <code>io.EOF</code>；先判 <code>err</code> 退出会丢掉文件末尾的数据。</li>
+                  <li><strong>用 <code>errors.Is(err, io.EOF)</code> 判断文件结束</strong>：比直接写 <code>err == io.EOF</code> 更稳妥，即使底层库在错误外层附带了额外上下文也能准确匹配（第 9 章详讲）。</li>
+                </ul>
+                <p>无论文件是 10 MB 还是 10 GB，这套写法全程只分配了一块 <code>data</code> 切片，几乎不产生额外堆垃圾。</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 5. 栈、堆、逃逸分析与 GC 调优 ==================== -->
+          <section class="lesson-section" id="sec-escape-and-gc">
+            <h3>5. 栈、堆、逃逸分析与 GC 调优</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>5.1 栈（Stack）与堆（Heap）的本质差别</h4>
+                <p>理解 Go 为什么鼓励“少用指针”，落脚点就在<strong>栈</strong>和<strong>堆</strong>两块内存的成本差异：</p>
+                <ul>
+                  <li><strong>栈（Stack）</strong>：每个 <code>goroutine</code>（Go 的轻量并发执行单元，第 12 章详讲）自带一块连续栈内存。函数调用时在栈顶分配局部变量，退出时把栈指针退回起点即可一次性清场，<strong>几乎零成本且不惊动 GC</strong>（小参数和返回值还会直接走 CPU 寄存器）。和 C 系统线程启动就预留几 MB 固定栈不同，Go 的栈初始很小，不够用时由运行时自动扩容。</li>
+                  <li><strong>堆（Heap）</strong>：由垃圾回收器（GC）管理的动态内存池。只要堆上某块数据还能从任意活跃栈变量（或全局变量）顺着指针链找到，就是存活数据；一旦没有任何指针指向它，就成了<strong>垃圾（garbage）</strong>，必须等 GC 扫描标记并回收复用。</li>
+                </ul>
+
+                <h4>5.2 逃逸分析（Escape Analysis）：编译期自动决定放栈还是放堆</h4>
+                <p>变量要想稳稳留在栈上，必须同时满足两条：</p>
+                <ul>
+                  <li><strong>编译期就能确定大小，且体积不能过大</strong>（基本类型、定长数组、结构体和指针变量本身都能在编译期算出大小）。</li>
+                  <li><strong>编译期能确认函数返回后，外面再也访问不到这块内存</strong>（函数退出时栈帧会被立刻回收，只要地址可能漏到函数外，或者编译器静态分析拿不准，就不能放栈上）。</li>
+                </ul>
+                <p>只要不满足这两条，编译器就会在编译期自动把数据改分配到堆上——这叫<strong>逃逸到堆上（escapes to heap）</strong>。用 <code>go build -gcflags="-m"</code> 可以直接看到编译器的决定：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">值返回 vs 指针返回：用 -gcflags="-m" 观察逃逸分析</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">type Person struct {
+	FirstName string
+	LastName  string
+	Age       int
+}
+
+// 按值返回：直接拷贝给调用方，留在栈上
+func MakePerson(firstName, lastName string, age int) Person {
+	return Person{FirstName: firstName, LastName: lastName, Age: age}
+}
+
+// 返回指针：外部还会读这块内存，改放到堆上
+func MakePersonPointer(firstName, lastName string, age int) *Person {
+	return &amp;Person{FirstName: firstName, LastName: lastName, Age: age}
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">执行 go build -gcflags="-m" 的关键输出</span><span
+                      class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash">$ go build -gcflags="-m" .
+./main.go:14:9: &amp;Person{...} escapes to heap</code></pre>
+                </figure>
+
+                <p>对照输出可以看出：<code>MakePerson</code> 没有逃逸记录，数据直接通过栈或寄存器返回；<code>MakePersonPointer</code> 返回的 <code>&amp;Person{...}</code> 被标为 <code>escapes to heap</code>，编译器已经把它改放到了堆上。</p>
+
+                <p>日常写代码，最常把数据推到堆上的是这 3 种情况：</p>
+                <ol>
+                  <li><strong>把局部变量的指针传出了函数</strong>：比如上面的 <code>return &amp;Person{...}</code>，或把 <code>&amp;x</code> 存进全局变量。函数返回后外面还要用这块内存，编译器干脆直接放堆上，也就不会出现 C 里的悬垂指针。</li>
+                  <li><strong>编译时定不了大小，或单块体积太大</strong>：比如 <code>make([]byte, n)</code> 的长度 <code>n</code> 是运行时变量，编译时没法在栈上预留空间；或者单块数据太大（比如几十 KB 的切片），为了避免撑爆栈也会改放堆上。</li>
+                  <li><strong>传给了 <code>any</code> 这类接口参数</strong>：比如把普通变量传给 <code>fmt.Println(p)</code>（参数类型是 <code>...any</code>）。<code>any</code> 在底层是 <code>{类型信息, 数据指针}</code>（类似 C 的 <code>void *</code>），把 <code>p</code> 装进 <code>any</code> 时会自动拿一个指向 <code>p</code> 数据的指针。由于 <code>fmt.Println</code> 内部走接口动态调用和反射，编译器编译时没法保证里面不会把这个 <code>any</code> 存进全局变量等外部位置，保险起见直接把 <code>p</code> 放到堆上。</li>
+                </ol>
+
+                <h4>5.3 为什么少用指针更快：低延迟 GC + CPU 缓存局部性</h4>
+                <p>同样存放 100 万个 <code>Person</code>，写成值切片 <code>[]Person</code> 和指针切片 <code>[]*Person</code>，在硬件层面的执行效率天差地别：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">值切片 []Person（连续内存）vs 指针切片 []*Person（堆上散落）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// ✅ 所有 Person 紧挨着排在一块连续内存里，遍历时顺序读取、GC 也不用逐个追踪指针
+people := make([]Person, 0, 1000)
+
+// ⚠️ 切片里只存了 1000 个地址，1000 个 Person 散落在堆各处，每次访问都要先追指针再读字段
+peoplePtrs := make([]*Person, 0, 1000)</code></pre>
+                </figure>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 900 296" width="900" height="296"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="值切片连续内存布局与指针切片在堆上随机散落引发的指针追踪对比"
+                    xmlns="http://www.w3.org/2000/svg">
+                    <!-- Top band: []Person -->
+                    <rect x="14" y="14" width="872" height="106" rx="10" fill="#f0fdf4" stroke="#4ade80" stroke-width="1.4" />
+                    <text x="30" y="38" font-size="13" font-weight="700" fill="#166534">1. []Person（值切片）：连续内存，CPU 缓存行顺序预取</text>
+
+                    <rect x="30" y="52" width="196" height="50" fill="#dcfce7" stroke="#22c55e" stroke-width="1.3" />
+                    <text x="128" y="74" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">Person[0]</text>
+                    <text x="128" y="92" text-anchor="middle" font-size="11" fill="#14532d">{"Pat", "P.", 30}</text>
+
+                    <rect x="226" y="52" width="196" height="50" fill="#dcfce7" stroke="#22c55e" stroke-width="1.3" />
+                    <text x="324" y="74" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">Person[1]</text>
+                    <text x="324" y="92" text-anchor="middle" font-size="11" fill="#14532d">{"Bob", "S.", 28}</text>
+
+                    <rect x="422" y="52" width="196" height="50" fill="#dcfce7" stroke="#22c55e" stroke-width="1.3" />
+                    <text x="520" y="74" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">Person[2]</text>
+                    <text x="520" y="92" text-anchor="middle" font-size="11" fill="#14532d">{"Ada", "L.", 35}</text>
+
+                    <rect x="646" y="52" width="224" height="50" rx="6" fill="#ffffff" stroke="#86efac" stroke-width="1.2" />
+                    <text x="660" y="73" font-size="11.5" font-weight="700" fill="#166534">优势：一次分配、顺着读</text>
+                    <text x="660" y="91" font-size="11" fill="#15803d">缓存命中率高，GC 几乎无额外扫描</text>
+
+                    <!-- Bottom band: []*Person -->
+                    <rect x="14" y="134" width="872" height="150" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.4" />
+                    <text x="30" y="158" font-size="13" font-weight="700" fill="#991b1b">2. []*Person（指针切片 / Python list / JS Array）：切片里连续存的是指针，真实对象散落堆中</text>
+                    <text x="30" y="179" font-size="11" font-weight="600" fill="#991b1b">切片底层数组（连续，仅存指针）</text>
+                    <text x="312" y="179" font-size="11" font-weight="600" fill="#92400e">堆上分散的真实 Person 对象</text>
+
+                    <!-- Pointer array -->
+                    <rect x="30" y="190" width="76" height="36" fill="#fee2e2" stroke="#ef4444" stroke-width="1.3" />
+                    <text x="68" y="212" text-anchor="middle" font-size="11.5" font-weight="700" fill="#991b1b">0x91A0</text>
+                    <rect x="106" y="190" width="76" height="36" fill="#fee2e2" stroke="#ef4444" stroke-width="1.3" />
+                    <text x="144" y="212" text-anchor="middle" font-size="11.5" font-weight="700" fill="#991b1b">0x42F0</text>
+                    <rect x="182" y="190" width="76" height="36" fill="#fee2e2" stroke="#ef4444" stroke-width="1.3" />
+                    <text x="220" y="212" text-anchor="middle" font-size="11.5" font-weight="700" fill="#991b1b">0xC810</text>
+
+                    <!-- Scattered heap objects -->
+                    <rect x="312" y="186" width="136" height="44" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.3" />
+                    <text x="380" y="205" text-anchor="middle" font-size="11" font-weight="700" fill="#92400e">0x42F0 · Person[1]</text>
+                    <text x="380" y="221" text-anchor="middle" font-size="10.5" fill="#78350f">随机堆位置 A</text>
+
+                    <rect x="498" y="186" width="136" height="44" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.3" />
+                    <text x="566" y="205" text-anchor="middle" font-size="11" font-weight="700" fill="#92400e">0x91A0 · Person[0]</text>
+                    <text x="566" y="221" text-anchor="middle" font-size="10.5" fill="#78350f">随机堆位置 B</text>
+
+                    <rect x="706" y="186" width="164" height="44" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.3" />
+                    <text x="788" y="205" text-anchor="middle" font-size="11" font-weight="700" fill="#92400e">0xC810 · Person[2]</text>
+                    <text x="788" y="221" text-anchor="middle" font-size="10.5" fill="#78350f">随机堆位置 C</text>
+
+                    <!-- Crisscrossing pointer chasing lines with arrowheads -->
+                    <path d="M 144 226 C 144 252, 380 252, 380 236" fill="none" stroke="#dc2626" stroke-width="1.4" stroke-dasharray="4 3" />
+                    <polygon points="376,239 380,231 384,239" fill="#dc2626" />
+                    <path d="M 68 226 C 68 264, 566 264, 566 236" fill="none" stroke="#dc2626" stroke-width="1.4" stroke-dasharray="4 3" />
+                    <polygon points="562,239 566,231 570,239" fill="#dc2626" />
+                    <path d="M 220 226 C 220 274, 788 274, 788 236" fill="none" stroke="#dc2626" stroke-width="1.4" stroke-dasharray="4 3" />
+                    <polygon points="784,239 788,231 792,239" fill="#dc2626" />
+                  </svg>
+                </figure>
+
+                <p>堆分配和滥用指针慢在两个硬原因上：</p>
+                <ol>
+                  <li><strong>GC 压力：堆垃圾越多，GC 越频繁抢 CPU</strong>。Go 的 GC 优先追求<strong>单次停顿极短</strong>——暂停业务代码配合 GC 的瞬间（叫 <strong>STW</strong>，Stop-The-World）通常不到 0.5 毫秒，保证请求响应不卡顿。代价是不能攒一大堆垃圾再慢悠悠清理：一旦代码不断往堆上造短命对象，GC 只能高频启动，和业务代码抢 CPU。</li>
+                  <li><strong>CPU 缓存：顺序读远快于到处跳地址</strong>。CPU 读内存不是一次只取一个字段，而是按块（缓存行，通常 64 字节）拉进高速缓存。<code>[]Person</code> 像 C 的结构体数组 <code>Person arr[N]</code>，真实数据紧挨着排成一条直线，读一个就能顺手把后面几个预取进缓存；<code>[]*Person</code>（以及 Python <code>list</code>、JS <code>Array</code>）像 C 的指针数组 <code>Person *arr[N]</code>，每轮都要顺着地址跳去堆上随机位置取数据，缓存反复失效，密集遍历能慢上一到两个数量级。</li>
+                </ol>
+
+                <h4>5.4 垃圾回收调优：<code>GOGC</code> 与 <code>GOMEMLIMIT</code></h4>
+                <p>GC 不会在对象一失效就立刻回收（那样 CPU 全耗在扫描上了），而是让垃圾先攒一会儿再统一清扫。Go 用两个环境变量控制这件事：<strong><code>GOGC</code> 管“攒多少再扫”</strong>，<strong><code>GOMEMLIMIT</code> 管“总内存红线”</strong>。</p>
+
+                <p><strong>1. <code>GOGC</code>：填“允许再新增长的百分比（%）”（默认 <code>100</code>）</strong></p>
+                <p>下次触发 GC 的堆大小 = <strong>扫完后的存活数据 × (1 + <code>GOGC</code>%)</strong>。假设刚扫完一轮 GC，堆上还活着 <strong>40 MB</strong> 数据：</p>
+                <ul>
+                  <li><strong>默认 <code>GOGC=100</code></strong>：允许再新涨 100%（<code>+40 MB</code>）→ 堆涨到 <strong>80 MB</strong> 时触发下一轮 GC。</li>
+                  <li><strong>调大（如 <code>GOGC=200</code>）</strong>：允许再新涨 200%（<code>+80 MB</code>）→ 涨到 <strong>120 MB</strong> 才扫，多占内存换更少 GC 次数和更低 CPU 开销。</li>
+                  <li><strong>调小（如 <code>GOGC=50</code>）</strong>：允许再新涨 50%（<code>+20 MB</code>）→ 涨到 <strong>60 MB</strong> 就扫，更省内存，但 GC 更勤。</li>
+                  <li><strong>设为 <code>GOGC=off</code></strong>：关闭按比例触发（除非配合下面的 <code>GOMEMLIMIT</code>，否则堆会一直涨）。</li>
+                </ul>
+                <p><strong>基数随真实存活数据动态重算，不按峰值滚雪球：</strong>以上面 <code>GOGC=50</code> 涨到 60 MB 触发清扫为例——如果新分配的 20 MB 全是短命垃圾，扫完回到 40 MB，下次目标仍是 60 MB（堆在 40 ↔ 60 MB 间稳定锯齿波动）；如果扫完后 60 MB 全是常驻存活数据，下次目标才会按新基数放大到 <code>60 MB × (1 + 50%) = 90 MB</code>（存活减少时目标也会同步缩小）。</p>
+
+                <p><strong>2. <code>GOMEMLIMIT</code>：给容器画一条内存红线（默认不限）</strong></p>
+                <p><code>GOGC</code> 只管随存活数据按比例放大，看不见容器的物理内存天花板。假设容器硬上限是 4 GiB，流量尖峰把存活数据顶到 2.5 GiB，按默认 <code>GOGC=100</code> 算，下次 GC 目标是 <strong>2.5 GiB × (1 + 100%) = 5 GiB</strong>——还没等到触发 GC，堆涨到 4 GiB 时进程就被系统 OOM 杀掉了。设上 <code>GOMEMLIMIT=3500MiB</code> 后，规则变成“<strong>比例目标（5 GiB）和红线（3500 MiB）谁先到按谁算</strong>”，堆一逼近 3500 MiB 就会提前加密回收，把内存压住。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">生产常用配置：环境变量设定 GOGC + GOMEMLIMIT，排查时打开 gctrace</span><span
+                      class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash"># 独占 4 GiB 容器常见配法：保留默认 GOGC，给非 Go 内存留 10%~20% 余量
+GOGC=100 GOMEMLIMIT=3500MiB ./my-service
+
+# 压测或排查时打印每次 GC 的耗时与堆变化（输出到 stderr）
+GODEBUG=gctrace=1 GOGC=100 ./my-service</code></pre>
+                </figure>
+
+                <p>绝大多数服务直接用默认 <code>GOGC=100</code> 搭配 <code>GOMEMLIMIT</code> 就够了；如果需要在代码里动态修改，调用标准库 <code>runtime/debug</code> 包的 <code>SetGCPercent</code> 和 <code>SetMemoryLimit</code>。</p>
+
+                <div class="am-callout am-callout--warn">
+                  <div class="am-callout-title">配置 <code>GOMEMLIMIT</code> 的 4 个实操注意点</div>
+                  <ol>
+                    <li><strong>单位必须带 <code>i</code>（<code>KiB</code> / <code>MiB</code> / <code>GiB</code>），不能写 <code>MB</code> / <code>GB</code></strong>：写成 <code>1GB</code> 或 <code>512MB</code>，程序启动瞬间就会报 <code>fatal error: malformed GOMEMLIMIT</code> 退出。</li>
+                    <li><strong>按本进程可用预算留出 10%～20% 余量</strong>：<code>GOMEMLIMIT</code> 只管当前进程里 Go 托管的内存，不含代码段、系统缓存、CGo 以及同环境的其他程序。单进程 Docker/K8s 容器设为硬上限的 <strong>80%～90%</strong>；若有其他程序共享内存，先扣除它们的占用再按余下的 80%～90% 设。</li>
+                    <li><strong>它是“软上限”，真降不下去时允许短暂超标</strong>：如果存活数据本身已经塞满上限，死守红线只会让程序把 CPU 全耗在无休止的 GC 上（业务彻底卡死）；此时 Go 会主动放行，保住服务继续推进。</li>
+                    <li><strong>别盲目把 <code>GOGC</code> 设成 <code>off</code></strong>：单靠 <code>GOMEMLIMIT</code> 会让程序在低峰期也一直囤满内存不清理，而且一旦存活内存贴近上限，GC 会连续触发抢占业务 CPU、拉高请求延迟。</li>
+                  </ol>
+                </div>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">进阶观测</span>快速读懂 <code>GODEBUG=gctrace=1</code> 的一行输出</summary>
+                  <div class="am-fold-body">
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">一条真实的 gctrace 日志</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">gc 1 @0.000s 19%: 0.028+38+2.0 ms clock, 0.28+0/62/113+20 ms cpu, 382-&gt;382-&gt;381 MB, 382 MB goal, 0 MB stacks, 0 MB globals, 10 P</code></pre>
+                    </figure>
+                    <ul>
+                      <li><code>gc 1 @0.000s 19%</code>：第 1 次 GC、程序启动后经过的时间、累计用于 GC 的 CPU 占比。</li>
+                      <li><code>0.028+38+2.0 ms clock</code>：本次 GC 三段实际耗时——前段 STW（0.028 ms）+ 并发标记（38 ms，业务代码同时在跑）+ 尾段 STW（2.0 ms）。</li>
+                      <li><code>382-&gt;382-&gt;381 MB, 382 MB goal</code>：GC 前堆大小 → GC 后堆大小 → 存活堆大小，以及触发本次 GC 的目标阈值 382 MB（计算目标时也会把 <code>stacks</code> 和 <code>globals</code> 算在内）。</li>
+                    </ul>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 6. 课后练习与本章总结 ==================== -->
+          <section class="lesson-section" id="sec-exercises">
+            <h3>6. 课后练习（含参考解答）与本章总结</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>6.1 原书课后练习（点击展开参考解答）</h4>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 1</span>对比 <code>MakePerson</code> 与 <code>MakePersonPointer</code> 的逃逸分析结果</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>定义包含 <code>FirstName string</code>、<code>LastName string</code>、<code>Age int</code> 三个字段的结构体 <code>Person</code>。写两个函数：<code>MakePerson</code> 返回 <code>Person</code>，<code>MakePersonPointer</code> 返回 <code>*Person</code>。在 <code>main</code> 中调用两者，用 <code>go build -gcflags="-m"</code> 编译，观察哪些值逃逸到了堆上，看看有没有出乎意料的地方。</p>
+                    <p><strong>参考解答与实测解析：</strong></p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">练习 1 参考代码</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+type Person struct {
+	FirstName string
+	LastName  string
+	Age       int
+}
+
+func MakePerson(firstName, lastName string, age int) Person {
+	return Person{
+		FirstName: firstName,
+		LastName:  lastName,
+		Age:       age,
+	}
+}
+
+func MakePersonPointer(firstName, lastName string, age int) *Person {
+	return &amp;Person{
+		FirstName: firstName,
+		LastName:  lastName,
+		Age:       age,
+	}
+}
+
+func main() {
+	p1 := MakePerson("Pat", "Peterson", 30)
+	p2 := MakePersonPointer("Pat", "Peterson", 30)
+	fmt.Println(p1, p2)
+}</code></pre>
+                    </figure>
+                    <p><strong>运行 <code>go build -gcflags="-m"</code> 看到的两个“意外”：</strong></p>
+                    <ol>
+                      <li><strong>连按值返回的 <code>p1</code> 也逃逸到了堆上</strong>（<code>p1 escapes to heap</code>）——不是 <code>MakePerson</code> 造成的，而是 <code>fmt.Println(p1, p2)</code> 的形参是 <code>...any</code>（接口类型），把结构体值装进接口参数触发了逃逸。</li>
+                      <li>如果把 <code>fmt.Println</code> 换成 <code>_, _ = p1, p2</code> 再编译：虽然 <code>MakePersonPointer</code> 函数体本身仍会报 <code>&amp;Person{...} escapes to heap</code>，但它在 <code>main</code> 调用点被内联展开后（编译器把小函数体直接嵌进调用处），编译器发现 <code>p2</code> 没逃出 <code>main</code>，调用点反而会显示 <code>&amp;Person{...} does not escape</code>！</li>
+                    </ol>
+                  </div>
+                </details>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 2</span>编写 <code>UpdateSlice</code> 与 <code>GrowSlice</code> 验证切片传参差异</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>编写两个接收 <code>([]string, string)</code> 的函数：<code>UpdateSlice</code> 把切片最后一个元素改成传入的字符串并打印；<code>GrowSlice</code> 把传入字符串 <code>append</code> 到切片末尾并打印。在 <code>main</code> 中调用它们，并在每次调用前后打印切片，解释为什么一个改动外层可见、另一个不可见。</p>
+                    <p><strong>参考解答：</strong></p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">练习 2 参考代码</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func UpdateSlice(s []string, val string) {
+	s[len(s)-1] = val
+	fmt.Println("in UpdateSlice:", s)
+}
+
+func GrowSlice(s []string, val string) {
+	s = append(s, val)
+	fmt.Println("in GrowSlice:  ", s)
+}
+
+func main() {
+	s := []string{"a", "b", "c"}
+
+	fmt.Println("before UpdateSlice:", s) // [a b c]
+	UpdateSlice(s, "d")                   // in UpdateSlice: [a b d]
+	fmt.Println("after UpdateSlice: ", s) // [a b d]（共享底层数组，原地改写可见）
+
+	fmt.Println("before GrowSlice:  ", s) // [a b d]
+	GrowSlice(s, "e")                     // in GrowSlice:   [a b d e]
+	fmt.Println("after GrowSlice:   ", s) // [a b d]（切片头按值拷贝，外层 len 仍为 3）
+}</code></pre>
+                    </figure>
+                    <p><strong>原因：</strong>切片传参拷贝了三字段头 <code>{ptr, len, cap}</code>。<code>UpdateSlice</code> 通过相同的 <code>ptr</code> 修改已有下标，外层直接看到；<code>GrowSlice</code> 调用 <code>append</code> 只改了形参自己的 <code>len</code>（此处容量满还会扩容换新 <code>ptr</code>），外层 <code>s</code> 的切片头毫无变化。</p>
+                  </div>
+                </details>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 3</span>构建 1,000 万个 <code>Person</code> 切片，实测 <code>GOGC</code> 与预分配容量</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>构建一个包含 10,000,000 个 <code>Person</code> 的切片，测量运行时间；调整 <code>GOGC</code> 并打开 <code>GODEBUG=gctrace=1</code> 观察 GC 次数与耗时变化；最后对比提前指定容量 <code>make([]Person, 0, 10_000_000)</code> 的效果。</p>
+                    <p><strong>参考解答：</strong>（把命令行参数设为 <code>prealloc</code> 切换预分配模式，方便用同一二进制对比）</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">练习 3 参考代码</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"os"
+	"time"
+)
+
+type Person struct {
+	FirstName string
+	LastName  string
+	Age       int
+}
+
+func main() {
+	const n = 10_000_000
+	prealloc := len(os.Args) &gt; 1 &amp;&amp; os.Args[1] == "prealloc"
+
+	start := time.Now()
+	var people []Person
+	if prealloc {
+		people = make([]Person, 0, n)
+	}
+	for i := range n {
+		people = append(people, Person{
+			FirstName: "Pat",
+			LastName:  "Peterson",
+			Age:       i,
+		})
+	}
+	fmt.Printf("prealloc=%v len=%d cap=%d elapsed=%v\n",
+		prealloc, len(people), cap(people), time.Since(start))
+}</code></pre>
+                    </figure>
+                    <p><strong>Apple Silicon + Go 1.27.5 实测参考数据</strong>（编译后分别跑 <code>GOGC=100/20/off GODEBUG=gctrace=1 ./app</code>）：</p>
+                    <div class="am-table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>切片初始化方式</th>
+                            <th><code>GOGC</code></th>
+                            <th>实测耗时</th>
+                            <th>触发 GC 次数</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td><code>var people []Person</code>（不断扩容）</td>
+                            <td><code>20</code></td>
+                            <td>~607 ms</td>
+                            <td>29 次</td>
+                          </tr>
+                          <tr>
+                            <td><code>var people []Person</code>（不断扩容）</td>
+                            <td><code>100</code>（默认）</td>
+                            <td>~486 ms</td>
+                            <td>17 次</td>
+                          </tr>
+                          <tr>
+                            <td><code>var people []Person</code>（不断扩容）</td>
+                            <td><code>off</code></td>
+                            <td>~151 ms</td>
+                            <td>0 次</td>
+                          </tr>
+                          <tr>
+                            <td><code>make([]Person, 0, 10_000_000)</code></td>
+                            <td><code>100</code>（默认）</td>
+                            <td><strong>~58 ms</strong></td>
+                            <td><strong>1 次</strong></td>
+                          </tr>
+                          <tr>
+                            <td><code>make([]Person, 0, 10_000_000)</code></td>
+                            <td><code>off</code></td>
+                            <td>~30 ms</td>
+                            <td>0 次</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <p><strong>核心结论：</strong>不预分配容量时，切片反复倍增扩容会丢弃大量旧底层数组制造海量垃圾，调小 <code>GOGC=20</code> 让 GC 次数暴涨到 29 次、速度更慢；而<strong>只要在源头预分配好容量，默认 <code>GOGC=100</code> 下直接快了约 8 倍，GC 降到仅 1 次</strong>——减少无谓内存分配永远比事后调 GC 参数收益大得多。</p>
+                  </div>
+                </details>
+
+                <h4>6.2 写给 Python / TS / C 工程师：这一章真正新鲜的 6 件事</h4>
+                <ol>
+                  <li><strong>显式值/指针二选一，且靠值语义替代只读修饰</strong>：Python / TS 里对象清一色是堆指针；Go 像 C 一样允许你默认用值结构体走栈，同时保留自动内存安全。由于没有 C 的 <code>const</code> 参数或 TS 的 <code>readonly</code>，Go 直接用“值参数 = 不改原数据、指针参数 = 允许改原数据”表达可变性边界。</li>
+                  <li><strong>安全化后的指针语法与 <code>new(expr)</code></strong>：相比 C，Go 砍掉了指针算术和 <code>-&gt;</code>（结构体指针直接用 <code>.</code>），<code>nil</code> 也不是整数 <code>0</code>，返回局部变量地址还会由编译器自动移到堆上避免悬垂。此外可直接用 <code>new("a")</code> 把字面量包装成指针，唯一硬红线是解引用 <code>nil</code> 会立刻 <code>panic</code>。</li>
+                  <li><strong>抛弃 C 的输出参数和二级指针习惯，新建数据直接 <code>return</code></strong>：不要沿用 C 风格先建空结构体再传 <code>*Foo</code> 进去填字段（既多写一步，又有误传 <code>nil</code> 崩溃风险），更不用写二级指针 <code>**T</code>，直接按值 <code>return (Foo, error)</code>。指针只留给 4 类场景：<code>json.Unmarshal</code> 这类往 <code>any</code> 回填结果、JSON/SQL 区分 0 和 <code>null</code>、不可复制资源句柄，以及实测确认的超大结构体。</li>
+                  <li><strong>别按 C 直觉“为了省拷贝一律返指针”</strong>：在 Go 里，中小结构体按值返回走栈或寄存器，反而比返回 <code>*T</code>（触发堆分配与 GC 追踪）快约 3 倍。别凭直觉把返回值全写成指针，真正涉及几百 KB 以上大数据时再用 <code>go test -bench=.</code> 实测决定。</li>
+                  <li><strong>用指针模型看清 Map 的隐蔽共享与 Slice 的半共享</strong>：<code>map</code> 看似值，底层其实是哈希表指针，字段确定时别拿它替代 <code>struct</code> 跨公开 API 传递。<code>slice</code> 传参拷贝三字段头 <code>{ptr, len, cap}</code>，改已有元素外层可见，但 <code>append</code> 改长度或扩容后与外层脱钩；正是这种“原地可改、长度不变”的机制，让循环外只分配一次的 <code>make([]byte, 4096)</code> 成为标准的低分配 I/O 缓冲写法。</li>
+                  <li><strong>栈与堆由逃逸分析说了算，少造垃圾永远排在调 GC 前面</strong>：Go 的 goroutine 栈自动伸缩，变量放栈还是放堆不再由程序员手写“局部变量 vs <code>malloc</code>”控制，而是由编译器逃逸分析判定（连把栈变量传给 <code>fmt.Println</code> 的 <code>...any</code> 参数都会触发堆逃逸）。写高效 Go 首选 <code>[]Person</code> 连续值布局与预分配容量，线上再配合 <code>GOGC</code> 与 <code>GOMEMLIMIT</code>（留 10%～20% 余量，单位必须写 <code>MiB</code> / <code>GiB</code> 而非 <code>MB</code> / <code>GB</code>）兜底。</li>
+                </ol>
+              </div>
+            </div>
+          </section>
+
+          <nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">
+            <a href="ch05-functions.html">← 上一章：Ch.5 函数：多返回值、闭包、defer 与值传递</a>
+            <a href="#ch06-pointers">回到本页顶部 ↑</a>
+            <span class="chapter-nav-muted">待更新：Ch.7 类型、方法与接口</span>
+          </nav>
+        </article>
+
+        <footer class="footer">
+          <p>《Learning Go (2nd Ed.)》逐章精读笔记 · Chapter 6（Pointers）</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+</body>
+
+</html>
