@@ -1242,6 +1242,16 @@ func main() {
                 </details>
 
                 <h4>6.2 写给 Python / TS / C 工程师：这一章真正新鲜的 6 件事</h4>
+
+                <div class="am-callout am-callout--ok">
+                  <div class="am-callout-title">压干水分：日常写 Go 90% 就用这 3 件事（其余细节按需查）</div>
+                  <ol>
+                    <li><strong>默认按值传参、按值返回</strong>：中小结构体走栈更快，绝不凭 C 直觉“为了省拷贝一律返指针”。</li>
+                    <li><strong>只在 4 类场景用指针</strong>：允许改原数据、<code>json.Unmarshal</code> 回填、JSON/SQL 区分 <code>0</code> 与 <code>null</code>，以及实测确认的超大结构体。</li>
+                    <li><strong>少造堆垃圾胜过事后调 GC</strong>：优先用 <code>[]Struct</code> 连续值布局和预分配容量，线上再配 <code>GOMEMLIMIT</code> 兜底。</li>
+                  </ol>
+                </div>
+
                 <ol>
                   <li><strong>显式值/指针二选一，且靠值语义替代只读修饰</strong>：Python / TS 里对象清一色是堆指针；Go 像 C 一样允许你默认用值结构体走栈，同时保留自动内存安全。由于没有 C 的 <code>const</code> 参数或 TS 的 <code>readonly</code>，Go 直接用“值参数 = 不改原数据、指针参数 = 允许改原数据”表达可变性边界。</li>
                   <li><strong>安全化后的指针语法与 <code>new(expr)</code></strong>：相比 C，Go 砍掉了指针算术和 <code>-&gt;</code>（结构体指针直接用 <code>.</code>），<code>nil</code> 也不是整数 <code>0</code>，返回局部变量地址还会由编译器自动移到堆上避免悬垂。此外可直接用 <code>new("a")</code> 把字面量包装成指针，唯一硬红线是解引用 <code>nil</code> 会立刻 <code>panic</code>。</li>

@@ -611,11 +611,13 @@ fmt.Println(x2, y2)  // [A b c d] [A b z]  ← x2[2] 完好无损</code></pre>
                   <li><strong>注意边界</strong>：完整切片只是在 <code>append</code> 时触发外层数组分家；<code>append</code> 之前改 <code>y2[0]</code> 依然会改掉 <code>x2[0]</code>（见上面代码的 <code>"A"</code>）。想切出立刻彻底独立的副本，用下文的 <code>copy</code> 或 <code>slices.Clone</code>。</li>
                 </ol>
 
-                <p>看一段进阶综合案例——多个子切片共用同一段底层数组并交替 <code>append</code>：</p>
-                <figure class="am-codeblock">
-                  <figcaption class="am-code-head"><span class="am-code-title">多子切片共享容量互相覆盖 vs 完整切片表达式隔离 append
-                      覆盖</span><span class="am-code-lang">go</span></figcaption>
-                  <pre class="am-code"><code data-lang="go">// ❌ 坑：普通切片表达式（x、y、z 全共享同一个长度为 5 的底层数组）
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">进阶案例</span>三个子切片交替 <code>append</code> 互相覆盖 vs 完整切片隔离</summary>
+                  <div class="am-fold-body">
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">多子切片共享容量互相覆盖 vs 完整切片表达式隔离 append
+                          覆盖</span><span class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">// ❌ 坑：普通切片表达式（x、y、z 全共享同一个长度为 5 的底层数组）
 x := make([]string, 0, 5)
 x = append(x, "a", "b", "c", "d")
 y := x[:2]            // len=2, cap=5
@@ -638,8 +640,10 @@ z2 = append(z2, "y")           // cap 已满，自动分配新数组
 fmt.Println("x2:", x2) // x2: [a b c d x]
 fmt.Println("y2:", y2) // y2: [a b i j k]
 fmt.Println("z2:", z2) // z2: [c d y]</code></pre>
-                </figure>
-                <p>上面反例之所以三个切片末尾全变成了 <code>"y"</code>，是因为 <code>y</code>、<code>x</code>、<code>z</code> 的三次 <code>append</code> 都在抢底层数组的<strong>下标 4</strong>，依次被写成 <code>"k" → "x" → "y"</code>；锁死容量后各自扩容分家，互不干扰。</p>
+                    </figure>
+                    <p>上面反例之所以三个切片末尾全变成了 <code>"y"</code>，是因为 <code>y</code>、<code>x</code>、<code>z</code> 的三次 <code>append</code> 都在抢底层数组的<strong>下标 4</strong>，依次被写成 <code>"k" → "x" → "y"</code>；锁死容量后各自扩容分家，互不干扰。</p>
+                  </div>
+                </details>
 
                 <div class="am-callout am-callout--warn">
                   <div class="am-callout-title">两条切片安全守则</div>
@@ -1304,6 +1308,16 @@ func main() {
                 </details>
 
                 <h4>7.2 写给 Python / TS 工程师：这一章真正新鲜的 6 件事</h4>
+
+                <div class="am-callout am-callout--ok">
+                  <div class="am-callout-title">压干水分：日常写 Go 90% 就用这 3 件事（其余边角按需查）</div>
+                  <ol>
+                    <li><strong>变长序列一律用切片</strong>（几乎不用数组）：预知大小时用 <code>make(..., 0, n)</code> 预分配，减少扩容拷贝。</li>
+                    <li><strong>子切片共享底层数组</strong>：要独立副本直接用 <code>slices.Clone</code> 或 <code>copy</code>；必须给子切片 <code>append</code> 时先用 <code>slices.Clip</code> 锁死容量。</li>
+                    <li><strong>字段固定用 <code>struct</code>，键值映射用 <code>map</code></strong>：读 Map 区分缺键与零值用 <code>v, ok := m[k]</code>，模拟集合用 <code>map[键类型]bool</code>。</li>
+                  </ol>
+                </div>
+
                 <ol>
                   <li><strong>数组几乎不用，切片才是日常序列</strong>：数组长度写死在类型里（<code>[3]int != [4]int</code>），主要用作切片的底层存储；日常列表全用
                     <code>[]T</code>，预分配空间再用 <code>append</code> 时务必写 <code>make([]T, 0, n)</code> 而不是

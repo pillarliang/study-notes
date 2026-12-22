@@ -346,34 +346,34 @@ func save() (err error) {
 }</code></pre>
                 </figure>
 
-                <p>日常滥用命名返回值容易踩两个坑（极少情况下只想命名其中几个，其余位置可写 <code>_</code>）：</p>
-                <ol>
-                  <li><strong>会被内层同名变量盖住</strong>：在函数里的 <code>if</code> / <code>for</code> 中不小心写了
-                    <code>err := ...</code>，改的是内层新变量，命名返回值 <code>err</code> 原封不动。
-                  </li>
-                  <li><strong>显式 <code>return 值1, 值2</code> 会直接覆盖命名返回值</strong>：下面这段代码先给 <code>result, remainder</code>
-                    赋了 <code>20, 30</code>，最后却返回 <code>2, 1</code>——因为 <code>return</code> 会把显式列出的值重新赋给命名返回值，前面的赋值白忙一场：
-                  </li>
-                </ol>
+                <p>日常滥用命名返回值容易踩两个坑（被内层同名变量盖住、或被显式 <code>return</code> 直接覆盖前面的赋值）。此外，配合命名返回值 Go 还允许只写光秃秃的 <code>return</code>（称<strong>裸返回，Blank / Naked Return</strong>），会暗中返回命名返回值的当前值。</p>
 
-                <figure class="am-codeblock">
-                  <figcaption class="am-code-head"><span class="am-code-title">反直觉陷阱：显式 return
-                      会直接覆盖之前给命名返回值赋的值</span><span class="am-code-lang">go</span></figcaption>
-                  <pre class="am-code"><code data-lang="go">func divAndRemainderConfusing(num, denom int) (result int, remainder int, err error) {
+                <div class="am-callout am-callout--err">
+                  <div class="am-callout-title">严禁使用裸返回（Blank / Naked Return）</div>
+                  <p>只要函数有返回值，<strong>永远显式写出 <code>return 值1, 值2</code></strong>——裸返回逼着读代码的人往回翻每个分支猜返回值，而且内层 <code>{}</code> 一旦建了同名变量盖住命名返回值，写裸返回还会直接编译报错（<code>result parameter ... not in scope at return</code>）。</p>
+                </div>
+
+                <p><strong>工程选型结论：</strong>平时<strong>默认写不带名字的返回值</strong>。命名返回值只在两种情况值得用：① 极短的函数返回多个同类型值（如 <code>(lat, lng float64)</code>），借名字当文档，且仍显式写 <code>return lat, lng</code>；② <strong>让 <code>defer</code> 闭包检查或改写最终返回的 <code>error</code></strong>（见 4.3 节）。</p>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">避坑示例</span>显式 <code>return</code> 覆盖命名返回值 &amp; 裸返回反例</summary>
+                  <div class="am-fold-body">
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">反直觉陷阱：显式 return 会直接覆盖之前给命名返回值赋的值</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">func divAndRemainderConfusing(num, denom int) (result int, remainder int, err error) {
 	result, remainder = 20, 30 // 就算前面改过命名返回值
 	if denom == 0 {
 		return 0, 0, errors.New("cannot divide by zero")
 	}
 	return num / denom, num % denom, nil // 最终返回的是这里的 2, 1, nil，不是 20, 30！
 }</code></pre>
-                </figure>
+                    </figure>
 
-                <p>配合命名返回值，Go 还允许只写光秃秃的 <code>return</code> 不列返回值（称<strong>裸返回，Blank / Naked Return</strong>），比上面更隐蔽：</p>
-
-                <figure class="am-codeblock">
-                  <figcaption class="am-code-head"><span class="am-code-title">❌ 反例：裸返回（只写 return，不写返回值）</span><span
-                      class="am-code-lang">go</span></figcaption>
-                  <pre class="am-code"><code data-lang="go">func divAndRemainderBlank(num, denom int) (result int, remainder int, err error) {
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">❌ 反例：裸返回（只写 return，不写返回值）</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">func divAndRemainderBlank(num, denom int) (result int, remainder int, err error) {
 	if denom == 0 {
 		err = errors.New("cannot divide by zero")
 		return // ❌ 裸返回：暗中返回 (0, 0, err)，一眼看不出来
@@ -381,18 +381,9 @@ func save() (err error) {
 	result, remainder = num/denom, num%denom
 	return // ❌ 裸返回：别这样写，老实写 return result, remainder, err
 }</code></pre>
-                </figure>
-
-                <div class="am-callout am-callout--err">
-                  <div class="am-callout-title">严禁使用裸返回（Blank / Naked Return）</div>
-                  <p>有了命名返回值后，Go 允许只写一个光秃秃的 <code>return</code>，自动返回命名返回值当前的最新值（函数末尾仍不可省略
-                    <code>return</code>）。<strong>工程铁律：只要函数有返回值，永远不要写裸返回</strong>——读代码的人必须往回翻每个分支才能猜出到底返回了什么；且如果内层
-                    <code>{}</code>
-                    建了同名变量盖住命名返回值，写裸返回还会直接编译报错（<code>result parameter ... not in scope at return</code>）。
-                  </p>
-                </div>
-
-                <p><strong>工程选型结论：</strong>平时<strong>默认写不带名字的返回值</strong>。命名返回值只在两种情况值得用：① 极短的函数返回多个同类型值（如 <code>(lat, lng float64)</code>），借名字当文档，且仍显式写 <code>return lat, lng</code>；② <strong>让 <code>defer</code> 闭包检查或改写最终返回的 <code>error</code></strong>（见 4.3 节）。</p>
+                    </figure>
+                  </div>
+                </details>
               </div>
             </div>
           </section>
@@ -1065,12 +1056,15 @@ func deferModifyUnnamed() int {
                   <li><strong>不命名返回值 <code>int</code></strong>：<code>res := 5</code> 只是普通局部变量。第 ① 步 <code>return res</code> 已经把 <code>5</code> 拷贝到了一个看不见的匿名返回值里，第 ② 步 <code>defer</code> 改的只是局部变量 <code>res</code>，影响不到已经拷走的 <code>5</code>。</li>
                 </ul>
 
-                <p>落地到真实工程里，最经典的场景是<strong>数据库事务统一提交 / 回滚</strong>——既要让 <code>defer</code> <strong>读</strong>前面有没有出错，又要在提交失败时把 <code>return nil</code> <strong>改写</strong>成真实的提交错误（下面签名里 <code>*sql.DB</code> 的 <code>*</code> 表示指向该类型的<strong>指针</strong>，存内存地址、零值 <code>nil</code>，第 6 章细讲）：</p>
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">实战案例</span>用命名返回值 <code>(err error)</code> + <code>defer</code> 统一提交或回滚数据库事务</summary>
+                  <div class="am-fold-body">
+                    <p>真实工程里最经典的场景是<strong>数据库事务统一提交 / 回滚</strong>——既要让 <code>defer</code> <strong>读</strong>前面有没有出错，又要在提交失败时把 <code>return nil</code> <strong>改写</strong>成真实的提交错误（签名里 <code>*sql.DB</code> 的 <code>*</code> 表示指向该类型的<strong>指针</strong>，存内存地址、零值 <code>nil</code>，第 6 章细讲）：</p>
 
-                <figure class="am-codeblock">
-                  <figcaption class="am-code-head"><span class="am-code-title">命名返回值 (err error) + defer 处理数据库事务提交与回滚</span><span
-                      class="am-code-lang">go</span></figcaption>
-                  <pre class="am-code"><code data-lang="go">// ctx 传递超时与取消信号（Ch.14）；*sql.DB 是数据库连接池指针（Ch.6）
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">命名返回值 (err error) + defer 处理数据库事务提交与回滚</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">// ctx 传递超时与取消信号（Ch.14）；*sql.DB 是数据库连接池指针（Ch.6）
 // 关键点：把返回值命名为 (err error)，defer 闭包才能读写最终返回的错误
 func DoSomeInserts(ctx context.Context, db *sql.DB, value1, value2 string) (err error) {
 	tx, err := db.BeginTx(ctx, nil) // 与命名返回值 err 在同一层块，:= 只新建 tx、直接复用 err
@@ -1096,13 +1090,15 @@ func DoSomeInserts(ctx context.Context, db *sql.DB, value1, value2 string) (err 
 	}
 	return nil // ① 把 err 设为 nil → ② defer 读到 err == nil 尝试 Commit（失败则改写 err 并回滚）
 }</code></pre>
-                </figure>
+                    </figure>
 
-                <p>把上面这段代码的两条退路直接对应回“<strong>读</strong>”和“<strong>改</strong>”两个动作：</p>
-                <ul>
-                  <li><strong>中途插入失败（走 <code>return err</code>）</strong>：先把插入错误写进命名返回值 <code>err</code> → <code>defer</code> <strong>读到</strong> <code>err != nil</code>，跳过 <code>Commit()</code> 直接执行 <code>Rollback()</code>，原样返回插入错误。</li>
-                  <li><strong>全部插入成功（走到末尾 <code>return nil</code>）</strong>：先把命名返回值 <code>err</code> 设为 <code>nil</code> → <code>defer</code> 读到 <code>err == nil</code>，执行 <code>err = tx.Commit()</code>。如果提交本身失败，<code>defer</code> 会把刚才的 <code>return nil</code> <strong>改写</strong>成提交错误、再触发下面 <code>if err != nil</code> 回滚，调用方最终拿到的就是真实的提交错误（如果没用命名返回值，这里改的只是局部 <code>err</code>，调用方会误以为 <code>return nil</code> 成功了）。</li>
-                </ul>
+                    <p>把上面这段代码的两条退路直接对应回“<strong>读</strong>”和“<strong>改</strong>”两个动作：</p>
+                    <ul>
+                      <li><strong>中途插入失败（走 <code>return err</code>）</strong>：先把插入错误写进命名返回值 <code>err</code> → <code>defer</code> <strong>读到</strong> <code>err != nil</code>，跳过 <code>Commit()</code> 直接执行 <code>Rollback()</code>，原样返回插入错误。</li>
+                      <li><strong>全部插入成功（走到末尾 <code>return nil</code>）</strong>：先把命名返回值 <code>err</code> 设为 <code>nil</code> → <code>defer</code> 读到 <code>err == nil</code>，执行 <code>err = tx.Commit()</code>。如果提交本身失败，<code>defer</code> 会把刚才的 <code>return nil</code> <strong>改写</strong>成提交错误、再触发下面 <code>if err != nil</code> 回滚，调用方最终拿到的就是真实的提交错误（如果没用命名返回值，这里改的只是局部 <code>err</code>，调用方会误以为 <code>return nil</code> 成功了）。</li>
+                    </ul>
+                  </div>
+                </details>
 
                 <h4>4.4 返回清理闭包模式（Resource + Cleanup Closure）</h4>
                 <p>如果一个辅助函数负责打开或分配某种资源，Go 社区很喜欢<strong>顺手返回一个无参清理闭包 <code>func()</code></strong> 交给调用方用 <code>defer</code> 挂上（如下面返回文件指针 <code>*os.File</code> 与清理闭包）：</p>
@@ -1546,6 +1542,16 @@ func main() {
                 </details>
 
                 <h4>6.2 写给 Python / TS 工程师：这一章真正新鲜的 6 件事</h4>
+
+                <div class="am-callout am-callout--ok">
+                  <div class="am-callout-title">压干水分：日常写 Go 90% 就用这 3 件事（其余按需查）</div>
+                  <ol>
+                    <li><strong>普通多返回值 + 末尾 <code>error</code></strong>：平时不用命名返回值、严禁裸返回；调用可能失败的函数后立刻写 <code>if err != nil</code>。</li>
+                    <li><strong>打开资源紧跟 <code>defer</code> 清理</strong>：如 <code>f, err := os.Open(...)</code> 检查无误后立刻 <code>defer f.Close()</code>。</li>
+                    <li><strong>全语言一律按值拷贝传参</strong>：数值/<code>struct</code> 改不动外层；<code>slice</code>/<code>map</code> 拷贝地址头，能改内容但换不掉外层变量。</li>
+                  </ol>
+                </div>
+
                 <ol>
                   <li><strong>没有命名参数和默认参数，有原生多返回值（非元组）且把 <code>error</code> 放最后</strong>：多选配置用 <code>struct</code>
                     传参靠零值兜底；函数返回几个值左边就必须写几个变量，用不上的写 <code>_</code> 丢掉，拿到 <code>err</code> 先判 <code>if err != nil</code>。

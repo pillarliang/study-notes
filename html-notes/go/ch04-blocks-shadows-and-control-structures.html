@@ -1089,26 +1089,24 @@ for i := 1; i &lt;= 100; i++ {
 
           <!-- ==================== 5. 带安全约束的 goto：为什么保留，何时才用 ==================== -->
           <section class="lesson-section" id="sec-goto">
-            <h3>5. 带安全约束的 <code>goto</code>：为什么保留，何时才用</h3>
+            <h3>5. 带安全约束的 <code>goto</code>（极少用，了解两条红线即可）</h3>
             <div class="lesson-body">
               <div class="am-md">
                 <p><strong>先给结论：99% 的业务代码都不该用 <code>goto</code>。</strong>跳出多层循环用带标签的 <code>break</code> /
-                  <code>continue</code>，函数退出时的资源释放（关闭文件、解锁）用第 5 章的 <code>defer</code>。了解它的两条编译限制和极少数合理场景即可。</p>
-
-                <h4>5.1 <code>goto</code> 干什么用，以及编译期两条硬限制</h4>
-                <p><code>goto 标签名</code> 就像一个“传送门”：程序执行到 <code>goto 标签名</code> 时，直接跳到同一个函数里 <code>标签名:</code>
-                  那一行继续往下跑，中间的代码全部跳过。为了防止随便乱跳把变量状态搞乱，Go 编译器定死了两条硬限制：</p>
+                  <code>continue</code>，函数退出时的资源释放（关闭文件、解锁）用第 5 章的 <code>defer</code>。了解它的两条编译期硬限制即可：</p>
                 <ol>
-                  <li><strong>不能往前跳过变量声明</strong>：无论同层还是从内层跳到外层，只要前进路径跨过了目标标签作用域内某个变量的声明（如 <code>b := 20</code>），跳过去之后 <code>b</code> 压根没创建，直接编译报错（往回跳到声明之前则合法）。</li>
-                  <li><strong>不能从外面跳进某个 <code>{}</code> 内部</strong>：只能跳到<strong>同级块</strong>或<strong>更外层的块</strong>（如从
-                    <code>if</code> / <code>for</code> 里往外跳）；不能绕过 <code>if</code> / <code>for</code> 的入口条件，直接“翻墙”跳进内层
-                    <code>{}</code> 或隔壁平行的另一个 <code>{}</code>。</li>
+                  <li><strong>不能往前跳过变量声明</strong>：只要前进路径跨过了目标标签作用域内某个变量的声明（如 <code>b := 20</code>），跳过去后变量压根没创建，直接编译报错（往回跳到声明之前则合法）。</li>
+                  <li><strong>不能从外面跳进某个 <code>{}</code> 内部</strong>：只能跳到同级块或更外层块，不能绕过 <code>if</code> / <code>for</code> 的入口条件直接翻墙跳进内层或隔壁的 <code>{}</code>。</li>
                 </ol>
+                <p>极少数合理场景是<strong>“正常结束要做 A 再做公共结尾 B，中途提前触发条件时跳过 A 直奔公共结尾 B”</strong>——一次向下跳转的 <code>goto done</code> 能省掉额外的布尔标志位或重复代码。</p>
 
-                <figure class="am-codeblock">
-                  <figcaption class="am-code-head"><span class="am-code-title">两类非法 goto（分开对照）与实际编译报错</span><span
-                      class="am-code-lang">go</span></figcaption>
-                  <pre class="am-code"><code data-lang="go">// ❌ 违规 1：跨过了同一层的变量声明 b := 20
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">边缘语法细节</span>两条非法 <code>goto</code> 编译报错与合法向下跳转示例</summary>
+                  <div class="am-fold-body">
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">两类非法 goto（分开对照）与实际编译报错</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">// ❌ 违规 1：跨过了同一层的变量声明 b := 20
 func badSkipVar() {
 	a := 10
 	goto skip // 编译报错：goto skip jumps over declaration of b
@@ -1128,16 +1126,12 @@ func badJumpIntoBlock() {
 		fmt.Println("inside")
 	}
 }</code></pre>
-                </figure>
+                    </figure>
 
-                <h4>5.2 极少数合理场景：跳过中间步骤、直奔公共结尾</h4>
-                <p>如果一段逻辑存在“正常结束时先做 A，再做公共结尾 B；但中途触发某条件时要跳过 A，直接执行公共结尾 B”，不用 <code>goto</code>
-                  往往只能加布尔标志位（<code>skipped := false</code>）或把 B 复制两份。在这类极少数场景下，一次向下跳转的 <code>goto done</code> 反而更直白：</p>
-
-                <figure class="am-codeblock">
-                  <figcaption class="am-code-head"><span class="am-code-title">合法且清晰的 goto：跳过正常完成分支，直奔公共结尾</span><span
-                      class="am-code-lang">go</span></figcaption>
-                  <pre class="am-code"><code data-lang="go">func main() {
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">合法且清晰的 goto：跳过正常完成分支，直奔公共结尾</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">func main() {
 	a := rand.IntN(10)
 	for a &lt; 100 {
 		if a%5 == 0 {
@@ -1150,7 +1144,9 @@ done:
 	fmt.Println("do complicated stuff no matter why we left the loop")
 	fmt.Println(a)
 }</code></pre>
-                </figure>
+                    </figure>
+                  </div>
+                </details>
 
                 <details class="am-fold am-fold--note">
                   <summary><span class="am-fold-tag">标准库案例</span>Go 标准库解析浮点数源码里的真实 <code>goto</code></summary>

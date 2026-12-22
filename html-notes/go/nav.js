@@ -8,7 +8,7 @@
     homeLabel: '← 返回笔记总书架',
     searchPlaceholder: '查找本系列章节',
     unitLabel: '章',
-    upcoming: 'Ch.7 类型、方法与接口',
+    upcoming: 'Ch.8 泛型',
     groups: [
       {
         title: '《Learning Go (2nd Ed.)》',
@@ -36,6 +36,10 @@
           {
             file: 'ch06-pointers.html',
             title: 'Ch.6 指针：内存语义、可变性与垃圾回收',
+          },
+          {
+            file: 'ch07-types-methods-and-interfaces.html',
+            title: 'Ch.7 类型、方法与接口：组合、隐式实现与依赖注入',
           },
         ],
       },
