@@ -3,7 +3,7 @@
   const narrowLayout = matchMedia('(max-width:1000px)');
   const canHover = matchMedia('(hover:hover) and (pointer:fine)');
 
-  const FOLDER_ORDER = ['go', 'agent', 'infra', 'work', 'reading'];
+  const FOLDER_ORDER = ['go', 'agent', 'infra', 'work', 'reading', 'tools'];
   const SIDEBAR_STORAGE_KEY = 'study-notes:sidebar-collapsed';
   const THEME_STORAGE_KEY = 'study-notes:theme';
   const LAST_READ_KEY = 'study-notes:last';

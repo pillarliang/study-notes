@@ -8,7 +8,7 @@
     homeLabel: '← 返回笔记总书架',
     searchPlaceholder: '查找本系列章节',
     unitLabel: '章',
-    upcoming: 'Ch.8 泛型',
+    upcoming: 'Ch.9 错误处理',
     groups: [
       {
         title: '《Learning Go (2nd Ed.)》',
@@ -40,6 +40,10 @@
           {
             file: 'ch07-types-methods-and-interfaces.html',
             title: 'Ch.7 类型、方法与接口：组合、隐式实现与依赖注入',
+          },
+          {
+            file: 'ch08-generics.html',
+            title: 'Ch.8 泛型：类型参数、约束机制与工程取舍',
           },
         ],
       },

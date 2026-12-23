@@ -40,40 +40,40 @@
           </header>
 
           <div class="am-md">
-            <p><strong>本章主干：</strong>拆解 Go 如何不用 <code>class</code> 和继承构建程序，覆盖 6 块内容——<strong>自定义类型</strong>、<strong>方法与值/指针接收者</strong>、<strong>结构体嵌入组合</strong>、<strong>接口与设计原则</strong>、<strong>接口底层结构与类型断言</strong>，以及<strong>给函数类型挂方法和零框架依赖注入</strong>。和 Python / TypeScript 在大方向上的 5 个差异：</p>
+            <p><strong>本章主干：</strong>拆解 Go 如何不用 <code>class</code> 和继承构建程序，覆盖 6 块内容——<strong>自定义类型</strong>、<strong>方法与值/指针接收者</strong>、<strong>结构体嵌入组合</strong>、<strong>接口与设计原则</strong>、<strong>接口底层结构与类型断言</strong>，以及<strong>给函数类型挂方法和零框架依赖注入</strong>。和 Python / TypeScript / C 在大方向上的 5 个差异：</p>
             <div class="am-table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>对比项</th>
-                    <th>Python / TypeScript</th>
+                    <th>Python / TypeScript / C</th>
                     <th>Go 的大方向</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <td><strong>类与继承</strong></td>
-                    <td>都有 <code>class</code>、继承层级、<code>super()</code> 和方法重写</td>
-                    <td><strong>没有 <code>class</code> 和继承</strong>，靠结构体嵌入复用字段与方法</td>
+                    <td><strong>类、继承与自定义类型</strong></td>
+                    <td>Python / TS 有 <code>class</code> 和继承；C 的 <code>typedef</code> 只是起别名、不隔离类型</td>
+                    <td><strong>没有 <code>class</code> 和继承</strong>，靠结构体嵌入复用；<code>type A B</code> 创建强隔离独立类型</td>
                   </tr>
                   <tr>
                     <td><strong>方法挂靠方式</strong></td>
-                    <td>方法写在类体内部，靠 <code>self</code> / <code>this</code> 访问当前对象</td>
+                    <td>Python / TS 方法写在类体内部；C 没有方法，只能把结构体指针传给普通函数</td>
                     <td>方法写在类型外部、包级别，靠显式<strong>接收者</strong>参数绑定类型</td>
                   </tr>
                   <tr>
-                    <td><strong>接口实现方式</strong></td>
-                    <td>Python 靠运行时鸭子类型；TS 接口隐式匹配但编译后擦除</td>
-                    <td><strong>编译期检查 + 运行时保留的隐式接口</strong>，不用写 <code>implements</code></td>
+                    <td><strong>接口与多态</strong></td>
+                    <td>Python 动态鸭子类型；TS 接口编译擦除；C 靠 <code>void*</code> 与函数指针表手写模拟</td>
+                    <td><strong>编译期检查 + 运行时保留的接口</strong>，不用写 <code>implements</code></td>
                   </tr>
                   <tr>
                     <td><strong>枚举定义</strong></td>
-                    <td>Python 有 <code>Enum</code>，TS 有 <code>enum</code> 与字面量联合类型</td>
+                    <td>Python 有 <code>Enum</code>，TS 有 <code>enum</code> / 联合类型，C 有 <code>enum</code></td>
                     <td>没有内置枚举类型，靠自定义整数类型加 <code>const</code>（或 <code>iota</code>）模拟</td>
                   </tr>
                   <tr>
                     <td><strong>依赖注入（DI）</strong></td>
-                    <td>常借助 FastAPI Depends、NestJS 装饰器等框架管理依赖</td>
+                    <td>Python / TS 常借助 FastAPI、NestJS 等框架；C 靠手传函数指针回调</td>
                     <td>靠小接口和工厂函数在 <code>main</code> 里直接拼装，通常无需框架</td>
                   </tr>
                 </tbody>
@@ -387,9 +387,10 @@ func main() {
                   </table>
                 </div>
 
-                <p><strong>写 Go 方法的 5 个补充要点：</strong></p>
+                <p><strong>写 Go 方法的 6 个补充要点：</strong></p>
                 <ul>
-                  <li><strong>接收者不用 <code>self</code> 或 <code>this</code></strong>：惯例用类型名的 1–2 个小写字母缩写（如 <code>Person</code> 用 <code>p</code>）。</li>
+                  <li><strong>接收者相当于 Python 的 <code>self</code>、TS 的 <code>this</code>，但显式命名且不用 <code>self</code> / <code>this</code></strong>：<code>(p Person)</code> 里 <code>p</code> 是方法体内指代当前实例的变量名（惯例用类型名的 1–2 个小写字母缩写），<code>Person</code> 是方法绑定到的目标类型。</li>
+                  <li><strong>方法体用不到接收者时，直接省掉接收者变量名</strong>：只写接收者类型不写变量名，例如 <code>func (Person) Kind() string { return "human" }</code>（等价于 <code>(_ Person)</code>，Go 惯例直接省掉），常见于空结构体或仅作标记的空方法。</li>
                   <li><strong>不能给外部包的类型临时加方法</strong>：不像 Python / JS 可以改类或原型，要给标准库或第三方类型扩展方法，只能包一层自定义类型；同包内虽可拆在不同文件，但建议和类型定义放一起。</li>
                   <li><strong>同一类型不支持方法重载</strong>：同一个类型不能定义两个同名、仅参数不同的方法。</li>
                   <li><strong>几乎所有自定义类型都能挂方法</strong>：不限于 <code>struct</code>，基于 <code>int</code>、<code>slice</code>、<code>map</code>、<code>func</code> 的自定义类型都可以；仅底层是<strong>指针</strong>（如 <code>type MyPtr *int</code>，会与 <code>*Person</code> 解引用冲突）或<strong>接口</strong>（无数据实现）的除外。</li>
@@ -852,12 +853,12 @@ func main() {
                   <figcaption class="am-code-head"><span class="am-code-title">语法模板：声明接口</span><span
                       class="am-code-lang">go</span></figcaption>
                   <pre class="am-code"><code data-lang="go">type 接口名 interface {
-	方法名1(参数列表) 返回值类型
-	方法名2(参数列表) 返回值类型
+	方法名1(参数列表) 返回值类型 // 有返回值时写明返回类型
+	方法名2(参数列表)            // 没有返回值时直接留空
 }</code></pre>
                 </figure>
 
-                <p>只要某个具体类型的<strong>方法集</strong>包含了接口要求的全部方法，它就<strong>自动满足该接口</strong>——不需要写任何类似 <code>implements</code> 的声明。例如标准库 <code>fmt.Stringer</code> 只要求一个 <code>String() string</code> 方法；下面用同时带有值方法和指针方法的 <code>Counter</code> 做完整验证：</p>
+                <p>方法后面不写返回值类型（如下面的 <code>Increment()</code>），表示该方法<strong>没有返回值</strong>（等价于 TS / C 的 <code>void</code>），并不是“任意返回值都能匹配”——如果实现方写成 <code>Increment() int</code>，会因为签名不一致而不满足这个接口。只要某个具体类型的<strong>方法集</strong>包含了接口要求的全部方法，它就<strong>自动满足该接口</strong>——不需要写任何类似 <code>implements</code> 的声明。例如标准库 <code>fmt.Stringer</code> 只要求一个 <code>String() string</code> 方法；下面用同时带有值方法和指针方法的 <code>Counter</code> 做完整验证：</p>
 
                 <figure class="am-codeblock">
                   <figcaption class="am-code-head"><span class="am-code-title">值实例与指针实例满足接口的差异</span><span
@@ -1458,7 +1459,7 @@ func walkTree(t *treeNode) (int, error) {
 	}
 }</code></pre>
                     </figure>
-                    <p><code>isToken()</code> 方法体什么也不干，唯一目的就是把 <code>number</code> 和 <code>operator</code> 标记成合法的 <code>treeVal</code> 节点；因为接口和方法名都是未导出的小写字母，其他包无法实现或嵌入该接口。</p>
+                    <p><code>isToken()</code> 方法体什么也不干，因为用不到接收者本身，<code>func (number) isToken()</code> 和 <code>func (operator) isToken()</code> 直接省掉了接收者变量名（见第 2.1 节）；它的唯一目的就是把 <code>number</code> 和 <code>operator</code> 标记成合法的 <code>treeVal</code> 节点，且接口和方法名均为未导出的小写字母，其他包无法实现或嵌入该接口。</p>
                   </div>
                 </details>
               </div>
@@ -1902,7 +1903,7 @@ Italy</code></pre>
                   </div>
                 </details>
 
-                <h4>7.2 写给 Python / TS 工程师：这一章真正新鲜的 6 件事</h4>
+                <h4>7.2 写给 Python / TS / C 工程师：这一章真正新鲜的 6 件事</h4>
 
                 <div class="am-callout am-callout--ok">
                   <div class="am-callout-title">压干水分：日常写 Go 90% 就用这 4 件事（其余细节按需展开查阅）</div>
@@ -1915,12 +1916,12 @@ Italy</code></pre>
                 </div>
 
                 <ol>
-                  <li><strong>彻底没有继承和类，复用靠嵌入、多态靠隐式接口</strong>：基于已有类型声明新类型（<code>type HighScore Score</code>）不会继承方法也不能直接互换；结构体嵌入只是把字段和方法提升到外层，内层方法互相调用时<strong>没有动态派发</strong>，永远不会跳到外层同名方法。</li>
+                  <li><strong>没有类继承，自定义类型也不同于 C 的 <code>typedef</code></strong>：C 的 <code>typedef int Score</code> 只是起别名、能和 <code>int</code> 随便互赋（对应 Go 带 <code>=</code> 的 <code>type Score = int</code>）；Go 不带 <code>=</code> 的 <code>type HighScore Score</code> 会创建独立强类型且清空方法集。结构体嵌入只是把字段和方法提升到外层，内层方法互相调用时<strong>没有动态派发</strong>，永远不会跳到外层同名方法。</li>
                   <li><strong>值/指针接收者的差异会在接口赋值时集中爆发</strong>：虽然平时对值变量 <code>c.Increment()</code> 有自动取地址的语法糖，但<strong>值类型 <code>T</code> 的方法集不含指针方法</strong>，所以把 <code>Counter</code> 值赋给要求指针方法的接口会直接编译报错。另外，Go 允许对 <code>nil</code> 指针调用指针接收者方法，这和 Python / TS 见空即崩完全不同。</li>
-                  <li><strong>接口由调用方按需定义，且保留到运行时</strong>：和 TypeScript 一样是隐式结构匹配，但 Go 接口不会被编译擦除，支撑运行时类型断言和 Type Switch；日常遵循“接收接口，返回具体结构体”，既保持解耦又方便 API 向后兼容演进。</li>
-                  <li><strong>牢记接口的双指针底层模型，避开两大运行时坑</strong>：接口底层存的是 <code>{type, value}</code> 两个指针，因此把值为 <code>nil</code> 的具体指针装进接口后，<code>iface == nil</code> 会变成 <code>false</code>。另外，对接口做 <code>==</code> 或拿接口当 Map Key 时，只要底层装的是切片、Map 等不可比较类型，编译通过但运行时会直接 <code>panic</code>。</li>
-                  <li><strong><code>any</code> 更像 TS 的 <code>unknown</code>，断言必写 <code>comma ok</code></strong>：装进 <code>any</code> 的值不能直接运算或调方法，必须通过 <code>v, ok := i.(T)</code> 或 Type Switch 取出具体类型；而且类型断言看不穿装饰器包装和包装后的 <code>error</code>。</li>
-                  <li><strong>函数类型也能挂方法，零框架拼出清晰依赖注入</strong>：像标准库 <code>http.HandlerFunc</code> 那样给函数类型挂上单方法，就能把普通函数或方法值（如 <code>c.SayHello</code>）直接接入接口；靠隐式接口和工厂函数，在 <code>main</code> 里直接装配依赖，不用引入注解或反射容器框架。</li>
+                  <li><strong>接口由调用方按需定义，且保留到运行时</strong>：和 TypeScript 一样是自动结构匹配，但 Go 接口不会被编译擦除，支撑运行时类型断言和 Type Switch；日常遵循“接收接口，返回具体结构体”，既保持解耦又方便 API 向后兼容演进。</li>
+                  <li><strong>接口底层是 <code>{type, value}</code> 双指针（类似 C 的 <code>{vtable*, void*}</code>），避开两大运行时坑</strong>：把值为 <code>nil</code> 的具体指针装进接口后，<code>iface == nil</code> 会变成 <code>false</code>。另外，对接口做 <code>==</code> 或拿接口当 Map Key 时，只要底层装的是切片、Map 等不可比较类型，编译通过但运行时会直接 <code>panic</code>。</li>
+                  <li><strong><code>any</code> 像 TS 的 <code>unknown</code> 和带类型检查的 C <code>void*</code>，断言必写 <code>comma ok</code></strong>：不像 C 的 <code>void*</code> 强转错了会静默读坏内存，Go 装进 <code>any</code> 后必须用 <code>v, ok := i.(T)</code> 或 Type Switch 在运行时核对具体类型；而且类型断言看不穿装饰器包装和包装后的 <code>error</code>。</li>
+                  <li><strong>函数类型也能挂方法，零框架拼出清晰依赖注入</strong>：像标准库 <code>http.HandlerFunc</code> 那样给函数类型挂上单方法，就能把普通函数或方法值（如 <code>c.SayHello</code>）直接接入接口；靠接口和工厂函数在 <code>main</code> 里直接装配依赖，不用引入注解或反射容器框架。</li>
                 </ol>
               </div>
             </div>
