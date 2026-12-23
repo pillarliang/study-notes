@@ -8,7 +8,7 @@
     homeLabel: '← 返回笔记总书架',
     searchPlaceholder: '查找本系列章节',
     unitLabel: '章',
-    upcoming: 'Ch.9 错误处理',
+    upcoming: 'Ch.10 模块、包与导入',
     groups: [
       {
         title: '《Learning Go (2nd Ed.)》',
@@ -44,6 +44,10 @@
           {
             file: 'ch08-generics.html',
             title: 'Ch.8 泛型：类型参数、约束机制与工程取舍',
+          },
+          {
+            file: 'ch09-errors.html',
+            title: 'Ch.9 错误处理：创建、传递、检查与 panic / recover',
           },
         ],
       },

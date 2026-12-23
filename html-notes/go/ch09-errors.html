@@ -1,0 +1,1631 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ch.9 错误处理：创建、传递、检查与 panic / recover · Learning Go (2nd Ed.) · Study Notes</title>
+  <script src="../assets/boot.js"></script>
+  <link rel="stylesheet" href="../assets/tutorial.css">
+  <script src="nav.js" defer></script>
+  <script src="../assets/tutorial.js" defer></script>
+</head>
+
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+      <details id="chapter-menu" open>
+        <summary>展开 / 收起目录</summary>
+        <div class="menu-body">
+          <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+          <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+          <div class="search-count" id="search-count" aria-live="polite"></div>
+          <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+            <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+          </nav>
+        </div>
+      </details>
+    </aside>
+
+    <main class="content">
+      <div class="reading">
+        <p class="reading-rule"><a href="../index.html">← 笔记总书架</a> · 参考书目：<em>Learning Go: An Idiomatic Approach to
+            Real-World Go Programming, 2nd Edition</em>（Jon Bodner）· Chapter 9（pp. 203–221）· 校准版本：Go 1.27.5</p>
+
+        <article class="chapter" id="ch09-errors">
+          <header class="chapter-header">
+            <span class="kind">LEARNING GO (2ND ED.) · CHAPTER 9</span>
+            <h2>第 9 章：错误处理：创建、传递、检查与 panic / recover</h2>
+          </header>
+
+          <div class="am-md">
+            <p><strong>本章主干：</strong>先建立全章双轨框架（99% 常规 <code>error</code> 返回值 vs 1% <code>panic / recover</code>），再按 <code>error</code> 生命周期分模块展开：<strong>造错误 → 传错误 → 查错误</strong>，最后讲清 <code>panic / recover</code> 与调用栈边界。</p>
+            <div class="am-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>对比项</th>
+                    <th>Python / TypeScript</th>
+                    <th>Go</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>常规报错机制</strong></td>
+                    <td><code>raise</code> / <code>throw</code> 抛异常，<code>try / except(catch)</code> 捕获</td>
+                    <td>把 <code>error</code> 当普通返回值放在最后一位，调用方用 <code>if err != nil</code> 检查</td>
+                  </tr>
+                  <tr>
+                    <td><strong>控制流</strong></td>
+                    <td>异常沿调用栈自动冒泡，未捕获时隐式跳过后续代码</td>
+                    <td>每处失败路径都显式写在当前函数里，没有隐式跳转</td>
+                  </tr>
+                  <tr>
+                    <td><strong>携带上下文与分类</strong></td>
+                    <td>靠异常类继承层级（<code>isinstance</code> / <code>instanceof</code>）</td>
+                    <td>实现单方法接口 <code>error</code>，靠包装组成错误树，再用 <code>Is</code> / <code>AsType</code> 查找</td>
+                  </tr>
+                  <tr>
+                    <td><strong>致命崩溃</strong></td>
+                    <td>同样走异常体系</td>
+                    <td>单独的 <code>panic / recover</code> 机制，仅用于不可恢复的严重故障</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- ==================== 1. 全局模型：Go 为什么这样处理错误 ==================== -->
+          <section class="lesson-section" id="sec-global-model">
+            <h3>1. 全局模型：Go 为什么这样处理错误</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>1.1 为什么用返回值而不是 <code>try / catch</code></h4>
+                <p>Go 不用异常机制，基于两个直接的工程考量：</p>
+                <ol>
+                  <li><strong>消除隐藏的控制流</strong>：Python 和 TypeScript 的函数签名不声明会抛什么异常，任何一行调用都可能突然跳出当前函数，留下初始化了一半的状态或未落盘的数据；返回 <code>error</code> 让所有可能失败的分支都明明白白摆在眼前。</li>
+                  <li><strong>配合“禁止未读变量”的编译检查</strong>：Go 编译器要求每个局部变量都必须被读取。调用方接住 <code>err</code> 后，要么写判断处理它，要么必须显式写成 <code>_</code> 表示刻意忽略，避免了随手漏接异常。</li>
+                </ol>
+
+                <h4>1.2 Go 错误处理全景框架：两条轨道与 <code>error</code> 三阶段</h4>
+                <p>在进入具体 API 之前，先把整套体系的边界钉死：<strong>99% 的业务失败（文件不存在、参数非法、网络超时、权限不足）全部走常规 <code>error</code> 返回值</strong>，并经历“造 → 传 → 查”三个阶段；<strong>只有程序无法继续执行的致命故障，才进入 <code>panic / recover</code> 轨道</strong>。</p>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 900 296" width="900" height="296"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="Go 错误处理全景框架图">
+                    <defs>
+                      <marker id="fw-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
+                      </marker>
+                    </defs>
+
+                    <text x="450" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#141413">Go 错误处理全景：日常 99% 走常规 error 生命周期，极少数致命故障走 panic 轨道</text>
+
+                    <!-- Track 1 container -->
+                    <rect x="16" y="42" width="868" height="162" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5" />
+                    <text x="34" y="66" font-size="13" font-weight="700" fill="#1d4ed8">主轨道（99%）：常规可预期错误 —— 返回 error 接口值</text>
+
+                    <!-- Stage 1 -->
+                    <rect x="34" y="80" width="246" height="108" rx="8" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.3" />
+                    <text x="157" y="102" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e3a8a">第 2 节 · 造错误（源头）</text>
+                    <line x1="48" y1="112" x2="266" y2="112" stroke="#e2e8f0" stroke-width="1" />
+                    <text x="48" y="132" font-size="11.5" fill="#334155">• 文本：errors.New / fmt.Errorf</text>
+                    <text x="48" y="152" font-size="11.5" fill="#334155">• 固定状态：哨兵 var ErrXxx</text>
+                    <text x="48" y="172" font-size="11.5" fill="#334155">• 结构化数据：自定义结构体</text>
+
+                    <!-- Arrow 1 -> 2 -->
+                    <line x1="280" y1="134" x2="322" y2="134" stroke="#2563eb" stroke-width="1.8" marker-end="url(#fw-arrow)" />
+
+                    <!-- Stage 2 -->
+                    <rect x="326" y="80" width="246" height="108" rx="8" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.3" />
+                    <text x="449" y="102" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e3a8a">第 3 节 · 传错误（中间层）</text>
+                    <line x1="340" y1="112" x2="558" y2="112" stroke="#e2e8f0" stroke-width="1" />
+                    <text x="340" y="132" font-size="11.5" fill="#334155">• 单包装：fmt.Errorf("...: %w")</text>
+                    <text x="340" y="152" font-size="11.5" fill="#334155">• 多合并：errors.Join(errs...)</text>
+                    <text x="340" y="172" font-size="11.5" fill="#334155">• 统一前缀：defer + 命名返回</text>
+
+                    <!-- Arrow 2 -> 3 -->
+                    <line x1="572" y1="134" x2="614" y2="134" stroke="#2563eb" stroke-width="1.8" marker-end="url(#fw-arrow)" />
+
+                    <!-- Stage 3 -->
+                    <rect x="618" y="80" width="248" height="108" rx="8" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.3" />
+                    <text x="742" y="102" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e3a8a">第 4 节 · 查错误（调用方）</text>
+                    <line x1="632" y1="112" x2="852" y2="112" stroke="#e2e8f0" stroke-width="1" />
+                    <text x="632" y="132" font-size="11.5" fill="#334155">• 是否出错：if err != nil</text>
+                    <text x="632" y="152" font-size="11.5" fill="#334155">• 查特定值：errors.Is(err, target)</text>
+                    <text x="632" y="172" font-size="11.5" fill="#334155">• 取特定类型：errors.AsType[T]</text>
+
+                    <!-- Track 2 container -->
+                    <rect x="16" y="218" width="868" height="64" rx="12" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5" />
+                    <text x="34" y="242" font-size="13" font-weight="700" fill="#b91c1c">副轨道（1%）· 第 5 节：不可恢复故障与堆栈诊断 —— panic / recover</text>
+                    <text x="34" y="266" font-size="11.5" fill="#7f1d1d">越界、除以 0 等严重 bug 触发 panic 终止进程；recover 仅用于崩溃前打日志或库边界转 error，不当 try/catch 用</text>
+                  </svg>
+                </figure>
+
+                <h4>1.3 <code>error</code> 接口本质与基本写法（高频）</h4>
+                <p>在 Go 里，<code>error</code> 不是特殊关键字，而是预声明的内置接口：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">Go 内置 error 接口完整定义</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">type error interface {
+	Error() string
+}</code></pre>
+                </figure>
+
+                <p>任何实现了 <code>Error() string</code> 的类型都是 <code>error</code>；接口类型的零值是 <code>nil</code>，所以成功返回 <code>nil</code>，失败返回非 <code>nil</code> 错误值。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">基础模板：error 放最后一个返回值，调用方用 if err != nil 尽早处理</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+)
+
+func calcRemainderAndMod(numerator, denominator int) (int, int, error) {
+	if denominator == 0 {
+		return 0, 0, errors.New("denominator is 0")
+	}
+	return numerator / denominator, numerator % denominator, nil
+}
+
+func main() {
+	numerator := 20
+	denominator := 3
+	remainder, mod, err := calcRemainderAndMod(numerator, denominator)
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1) // 以非零状态码立即终止进程
+	}
+	fmt.Println(remainder, mod)
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">6 2</code></pre>
+                </figure>
+
+                <p>日常写 Go 错误返回，遵守 4 条统一约定：</p>
+                <ul>
+                  <li><strong><code>error</code> 永远放在返回值最后一位</strong>：这是全社区绝对统一的约定。</li>
+                  <li><strong>出错时其余返回值给零值</strong>：调用方发现 <code>err != nil</code> 后通常会直接忽略结果值，返回零值最安全（极少数如流式读取同时返回已读字节数与 <code>io.EOF</code> 的场景除外）。</li>
+                  <li><strong>错误文案小写开头、不加结尾标点和换行</strong>：因为错误常被上层拼接包装（如 <code>in calc: denominator is 0</code>），大写或句号会让拼接后的日志很难看。</li>
+                  <li><strong>错误早返回、主路径左对齐</strong>：错误处理缩进在 <code>if err != nil</code> 块内直接 <code>return</code>，正常业务逻辑始终贴在最左侧，扫一眼缩进就能分清主线和异常分支。</li>
+                </ul>
+
+                <div class="am-callout am-callout--warn">
+                  <div class="am-callout-title">避坑：复用同一个 <code>err</code> 变量时，前一次错误被覆盖不会编译报错</div>
+                  <figure class="am-codeblock">
+                    <figcaption class="am-code-head"><span class="am-code-title">连续复用同一个 err：step1 的错误被 step2 覆盖吞掉，但编译无报错</span><span
+                        class="am-code-lang">go</span></figcaption>
+                    <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+func step1() (string, error) { return "", errors.New("step1 failed") }
+func step2() (string, error) { return "ok", nil }
+
+func main() {
+	res, err := step1() // 报错了，但中间忘了写 if err != nil
+	res, err = step2()  // 把 err 覆盖成 nil
+	if err != nil {     // 只要后面读过一次 err，编译器就放行
+		fmt.Println("error:", err)
+		return
+	}
+	fmt.Println("结果:", res) // 输出：结果: ok（step1 的错误被吞掉）
+}</code></pre>
+                  </figure>
+                  <p>这类漏查需靠 <code>staticcheck</code> 等静态检查工具拦截。</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 2. 造错误：3 种创建方式与返回规则 ==================== -->
+          <section class="lesson-section" id="sec-creating-errors">
+            <h3>2. 造错误：3 种创建方式与返回 <code>nil</code> 的陷阱</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>2.1 3 种创建方式选型总览</h4>
+                <p>函数出错时该返回什么样的错误，取决于<strong>调用方拿到这个错误后想做什么</strong>——只打日志、判断某个固定状态，还是读取结构化字段：</p>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>方式</th>
+                        <th>语法</th>
+                        <th>频率</th>
+                        <th>适用场景</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>1. 简单字符串错误</strong></td>
+                        <td><code>errors.New(&lt;string&gt;)</code><br><code>fmt.Errorf(&lt;format&gt;, &lt;args&gt;...)</code></td>
+                        <td><strong>高频（主力）</strong></td>
+                        <td>只需纯文本记日志或透传，不按错误类型分支</td>
+                      </tr>
+                      <tr>
+                        <td><strong>2. 哨兵错误（Sentinel）</strong></td>
+                        <td><code>var Err&lt;Name&gt; = errors.New(&lt;string&gt;)</code></td>
+                        <td>按需</td>
+                        <td>包级固定错误值，表示无需额外字段的特定状态</td>
+                      </tr>
+                      <tr>
+                        <td><strong>3. 自定义错误类型</strong></td>
+                        <td>自定义结构体 + 实现 <code>Error() string</code></td>
+                        <td><strong>高频（主力）</strong></td>
+                        <td>需要携带错误码、字段名等结构化数据供上层读取</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <h4>2.2 简单字符串错误：<code>errors.New</code> 与 <code>fmt.Errorf</code>（高频）</h4>
+                <ul>
+                  <li><code>errors.New(&lt;string&gt;)</code>：只需要纯文本说明时，传入固定文案。</li>
+                  <li><code>fmt.Errorf(&lt;format&gt;, &lt;args&gt;...)</code>：需要把运行时参数（如数字、用户名）拼进错误文案时使用。</li>
+                </ul>
+                <p>把 <code>error</code> 传给 <code>fmt.Println</code> 时会自动调用它的 <code>Error()</code> 方法：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">errors.New 创建固定文案，fmt.Errorf 拼入运行时参数</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+func doubleEvenSimple(i int) (int, error) {
+	if i%2 != 0 {
+		return 0, errors.New("only even numbers are processed")
+	}
+	return i * 2, nil
+}
+
+func doubleEvenDetail(i int) (int, error) {
+	if i%2 != 0 {
+		return 0, fmt.Errorf("%d isn't an even number", i)
+	}
+	return i * 2, nil
+}
+
+func main() {
+	if _, err := doubleEvenSimple(1); err != nil {
+		fmt.Println(err)
+	}
+	if _, err := doubleEvenDetail(3); err != nil {
+		fmt.Println(err)
+	}
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">only even numbers are processed
+3 isn't an even number</code></pre>
+                </figure>
+
+                <p>不要拿 <code>err.Error() == "..."</code> 做业务判断（文案随时可能改）；需要识别错误原因时，用下面的哨兵错误或自定义错误类型。</p>
+
+                <h4>2.3 哨兵错误（Sentinel Errors）：包级固定错误值（按需）</h4>
+                <ul>
+                  <li><code>var Err&lt;Name&gt; = errors.New(&lt;string&gt;)</code>：声明在包顶层的固定错误变量，用来表示无需额外字段的特定状态（如 <code>io.EOF</code>、<code>os.ErrNotExist</code>、<code>context.Canceled</code>、<code>zip.ErrFormat</code>）。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">定义与返回包级哨兵错误，及标准库 zip.ErrFormat 示例</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"errors"
+	"fmt"
+)
+
+// 自定义包级哨兵错误：以 Err 开头，视作只读
+var ErrEmptyInput = errors.New("empty input")
+
+func parseZip(data []byte) error {
+	if len(data) == 0 {
+		return ErrEmptyInput
+	}
+	_, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	return err
+}
+
+func main() {
+	fmt.Println("空输入:", parseZip(nil))
+	fmt.Println("非 ZIP:", parseZip([]byte("not a zip")))
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">空输入: empty input
+非 ZIP: zip: not a valid zip file</code></pre>
+                </figure>
+
+                <ul>
+                  <li>命名以 <code>Err</code> 开头（<code>io.EOF</code> 是历史例外），且<strong>视为只读</strong>，绝不修改。</li>
+                  <li>克制定义：一旦导出就是永久公开 API 契约；优先复用标准库已有哨兵，需带参数细节时改用自定义结构体。</li>
+                </ul>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">按需补注</span>为什么社区不推荐用字符串常量（<code>type Sentinel string</code>）当哨兵错误？</summary>
+                  <div class="am-fold-body">
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">字符串常量哨兵会按文本撞车；errors.New 靠指针地址天然唯一</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Sentinel string
+
+func (s Sentinel) Error() string { return string(s) }
+
+const (
+	ErrPkgA = Sentinel("not found")
+	ErrPkgB = Sentinel("not found")
+)
+
+func main() {
+	// 字符串常量哨兵：文案一样就被判成同一个错误（跨包容易撞车）
+	fmt.Println("Sentinel ==:", ErrPkgA == ErrPkgB, ErrPkgA == Sentinel("not found"))
+
+	// errors.New：每次分配独立指针，即使文案相同也绝不相等
+	e1 := errors.New("not found")
+	e2 := errors.New("not found")
+	fmt.Println("errors.New ==:", e1 == e2)
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">Sentinel ==: true true
+errors.New ==: false</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <h4>2.4 自定义错误类型：携带结构化字段与返回 <code>nil</code> 的陷阱（高频）</h4>
+                <p>需要携带错误码、字段名等结构化数据时，定义结构体并实现 <code>Error() string</code>（函数返回签名始终写 <code>error</code> 接口）：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">自定义错误类型语法模板</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">type MyErr struct {
+	// 错误码、字段名等结构化字段
+}
+
+func (e MyErr) Error() string {
+	// 返回可读错误文本
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">自定义错误类型 StatusErr：携带状态码与描述信息</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+type Status int
+
+const (
+	InvalidLogin Status = iota + 1
+	NotFound
+)
+
+type StatusErr struct {
+	Status  Status
+	Message string
+}
+
+func (se StatusErr) Error() string {
+	return se.Message
+}
+
+func login(uid, pwd string) (string, error) {
+	if uid != "alice" || pwd != "secret" {
+		return "", StatusErr{
+			Status:  InvalidLogin,
+			Message: fmt.Sprintf("invalid credentials for user %s", uid),
+		}
+	}
+	return "tok_123", nil
+}
+
+func main() {
+	_, err := login("bob", "1234")
+	if err != nil {
+		fmt.Println(err)
+	}
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">invalid credentials for user bob</code></pre>
+                </figure>
+
+                <div class="am-callout am-callout--err">
+                  <div class="am-callout-title">避坑：不要先声明自定义错误类型的变量，没出错时直接返回</div>
+                  <figure class="am-codeblock">
+                    <figcaption class="am-code-head"><span class="am-code-title">反例 vs 正例：哪怕变量本身是 nil 指针，返回成 error 后 err != nil 仍为 true</span><span
+                        class="am-code-lang">go</span></figcaption>
+                    <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+type MyErr struct{ Msg string }
+
+func (e *MyErr) Error() string { return e.Msg }
+
+func broken(fail bool) error {
+	var err *MyErr // 此时 err 本身是 nil（换成值类型 var err MyErr 也一样）
+	if fail {
+		err = &amp;MyErr{Msg: "not found"}
+	}
+	return err // 返回成 error 接口后变为 (type=*MyErr, data=nil)
+}
+
+func fixed(fail bool) error {
+	if fail {
+		return &amp;MyErr{Msg: "not found"}
+	}
+	return nil // 正确写法：成功直接 return nil（或声明 var err error）
+}
+
+func main() {
+	fmt.Println("broken(false) != nil:", broken(false) != nil) // true（明明没出错！）
+	fmt.Println("fixed(false) != nil:", fixed(false) != nil)   // false（正确）
+}</code></pre>
+                  </figure>
+                  <p><code>error</code> 是接口，只有 <code>(type=nil, data=nil)</code> 时才等于 <code>nil</code>；一旦装进具体类型（不管是 <code>*MyErr</code> 还是 <code>MyErr</code>），<code>type</code> 就非空，调用方判断 <code>err != nil</code> 必为 <code>true</code>。</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 3. 传错误：包装、合并与统一加前缀 ==================== -->
+          <section class="lesson-section" id="sec-wrapping-errors">
+            <h3>3. 传错误：补充上下文、合并多错误与统一包装</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>3.1 什么是错误包装，以及为什么会形成错误树</h4>
+                <p>底层报错后，原样 <code>return err</code> 会看不出是在哪个业务步骤出的错；重新 <code>errors.New(...)</code> 又会把底层原因丢掉。<strong>错误包装（Wrapping）</strong>就像套娃：外层错误写上当前操作说明，同时把里面的原始错误完整包进来一起往上传。</p>
+                <p>向上传递时，<strong>1 个错误包住 1 个内层错误</strong>会连成一条链，<strong>1 个错误同时包住多个错误</strong>会出现分叉——链条和分叉合起来，就叫<strong>错误树（Error Tree）</strong>（图中箭头表示“外层包住了内层”）：</p>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 900 316" width="900" height="316"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="Go 错误包装与错误树直觉示意图">
+                    <defs>
+                      <marker id="err-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
+                      </marker>
+                    </defs>
+
+                    <text x="450" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#141413">错误树的本质：1 包 1 连成链条，1 包多长出分叉（箭头 = 外层包住内层）</text>
+
+                    <!-- Left panel: 1 wraps 1 -->
+                    <rect x="20" y="42" width="415" height="222" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.3" />
+                    <text x="227" y="66" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1d4ed8">情况 A：1 包 1 → 套娃成链条（第 3.2 节）</text>
+
+                    <rect x="92" y="82" width="270" height="38" rx="8" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.4" />
+                    <text x="227" y="106" text-anchor="middle" font-size="12" font-weight="600" fill="#1e3a8a">外层：处理订单失败</text>
+
+                    <line x1="227" y1="120" x2="227" y2="146" stroke="#64748b" stroke-width="1.5" marker-end="url(#err-arrow)" />
+                    <text x="255" y="137" font-size="10.5" fill="#64748b">包住</text>
+
+                    <rect x="92" y="148" width="270" height="38" rx="8" fill="#f0fdf4" stroke="#86efac" stroke-width="1.4" />
+                    <text x="227" y="172" text-anchor="middle" font-size="12" font-weight="600" fill="#166534">中间层：加载配置文件失败</text>
+
+                    <line x1="227" y1="186" x2="227" y2="212" stroke="#64748b" stroke-width="1.5" marker-end="url(#err-arrow)" />
+                    <text x="255" y="203" font-size="10.5" fill="#64748b">包住</text>
+
+                    <rect x="92" y="214" width="270" height="38" rx="8" fill="#fef3c7" stroke="#fcd34d" stroke-width="1.4" />
+                    <text x="227" y="238" text-anchor="middle" font-size="12" font-weight="600" fill="#92400e">最底层根因：文件不存在</text>
+
+                    <!-- Right panel: 1 wraps many -->
+                    <rect x="465" y="42" width="415" height="222" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.3" />
+                    <text x="672" y="66" text-anchor="middle" font-size="12.5" font-weight="700" fill="#5b21b6">情况 B：1 包多 → 合并出分叉（第 3.3 节）</text>
+
+                    <rect x="537" y="90" width="270" height="42" rx="8" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.4" />
+                    <text x="672" y="116" text-anchor="middle" font-size="12" font-weight="600" fill="#4c1d95">外层：校验用户信息失败</text>
+
+                    <line x1="600" y1="132" x2="542" y2="196" stroke="#64748b" stroke-width="1.5" marker-end="url(#err-arrow)" />
+                    <line x1="672" y1="132" x2="672" y2="196" stroke="#64748b" stroke-width="1.5" marker-end="url(#err-arrow)" />
+                    <line x1="744" y1="132" x2="802" y2="196" stroke="#64748b" stroke-width="1.5" marker-end="url(#err-arrow)" />
+                    <text x="672" y="168" text-anchor="middle" font-size="10.5" fill="#64748b">同时包住多个子错误</text>
+
+                    <rect x="485" y="198" width="114" height="46" rx="8" fill="#fef3c7" stroke="#fcd34d" stroke-width="1.4" />
+                    <text x="542" y="226" text-anchor="middle" font-size="11.5" font-weight="600" fill="#92400e">姓名为空</text>
+
+                    <rect x="615" y="198" width="114" height="46" rx="8" fill="#fef3c7" stroke="#fcd34d" stroke-width="1.4" />
+                    <text x="672" y="226" text-anchor="middle" font-size="11.5" font-weight="600" fill="#92400e">年龄小于 0</text>
+
+                    <rect x="745" y="198" width="114" height="46" rx="8" fill="#fef3c7" stroke="#fcd34d" stroke-width="1.4" />
+                    <text x="802" y="226" text-anchor="middle" font-size="11.5" font-weight="600" fill="#92400e">邮箱格式错</text>
+
+                    <!-- Bottom summary bar -->
+                    <rect x="20" y="276" width="860" height="30" rx="6" fill="#f1f5f9" />
+                    <text x="450" y="295" text-anchor="middle" font-size="11.5" fill="#334155">外层说明“哪一步出错”，内层保留“具体原因”；后面查错误时（第 4 节），标准库会自动顺着箭头一路往里找</text>
+                  </svg>
+                </figure>
+
+                <h4>3.2 包装单个错误：向上补充上下文（高频）</h4>
+                <ul>
+                  <li><code>fmt.Errorf("&lt;补充说明&gt;: %w", err)</code>（<strong>保留原错误</strong>）：做两件事——① 把原错误的文字拼到后面方便看日志；② 把<strong>原错误对象本身</strong>存进新错误里，上层代码还能用 <code>errors.Is</code> / <code>errors.AsType</code> 查到它（约定 <code>: %w</code> 放末尾）。</li>
+                  <li><code>fmt.Errorf("&lt;补充说明&gt;: %v", err)</code>（<strong>只留文字，丢掉原错误</strong>）：只把原错误的文字拼出来打日志，<strong>不存原错误对象</strong>，上层无法再识别里面的底层错误（适合隐藏数据库驱动等内部实现细节时用）。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">对比 %w（保留原错误）与 %v（只拼文字、丢掉原错误）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+)
+
+func loadWithWrap(name string) error {
+	f, err := os.Open(name)
+	if err != nil {
+		return fmt.Errorf("in loadWithWrap: %w", err) // %w：拼文本且保留内层错误
+	}
+	f.Close()
+	return nil
+}
+
+func loadHideDetail(name string) error {
+	f, err := os.Open(name)
+	if err != nil {
+		return fmt.Errorf("in loadHideDetail: %v", err) // %v：只拼文本，不保留内层引用
+	}
+	f.Close()
+	return nil
+}
+
+func main() {
+	err1 := loadWithWrap("not_here.txt")
+	fmt.Println("用 %w 输出:", err1)
+	fmt.Println("用 %w 拆一层:", errors.Unwrap(err1))
+
+	err2 := loadHideDetail("not_here.txt")
+	fmt.Println("用 %v 输出:", err2)
+	fmt.Println("用 %v 拆一层:", errors.Unwrap(err2))
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">用 %w 输出: in loadWithWrap: open not_here.txt: no such file or directory
+用 %w 拆一层: open not_here.txt: no such file or directory
+用 %v 输出: in loadHideDetail: open not_here.txt: no such file or directory
+用 %v 拆一层: &lt;nil&gt;</code></pre>
+                </figure>
+
+                <p>日常检索用第 4 节的 <code>errors.Is</code> / <code>errors.AsType</code>，不手动调 <code>errors.Unwrap</code>。自定义错误结构体若要包装底层错误，按以下模板实现 <code>Unwrap() error</code> 即可接入错误树：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">自定义错误包装语法模板：实现 Unwrap() error</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">type StatusErr struct {
+	Status  int
+	Message string
+	Err     error // 保存底层原因
+}
+
+func (se StatusErr) Error() string { return se.Message }
+func (se StatusErr) Unwrap() error { return se.Err } // 接入标准错误树</code></pre>
+                </figure>
+
+                <h4>3.3 合并多个错误：一次返回多项校验失败（按需）</h4>
+                <ul>
+                  <li><code>errors.Join(&lt;errs&gt;...)</code>：把多个错误合并成单个 <code>error</code>（自动忽略 <code>nil</code>，全空直接返回 <code>nil</code>），适合表单/结构体校验一次报全所有字段问题。</li>
+                  <li><code>fmt.Errorf("&lt;文案1&gt;: %w; &lt;文案2&gt;: %w", err1, err2)</code>：需要自定义拼接格式时，一次写多个 <code>%w</code>。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">用 errors.Join 一次性收集并返回全部校验错误</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Person struct {
+	FirstName string
+	LastName  string
+	Age       int
+}
+
+func validatePerson(p Person) error {
+	var errs []error
+	if len(p.FirstName) == 0 {
+		errs = append(errs, errors.New("field FirstName cannot be empty"))
+	}
+	if len(p.LastName) == 0 {
+		errs = append(errs, errors.New("field LastName cannot be empty"))
+	}
+	if p.Age &lt; 0 {
+		errs = append(errs, errors.New("field Age cannot be negative"))
+	}
+	return errors.Join(errs...) // 自动忽略 nil；切片为空时直接返回 nil
+}
+
+func main() {
+	err := validatePerson(Person{FirstName: "", LastName: "Lin", Age: -5})
+	if err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println("合法数据返回:", validatePerson(Person{FirstName: "Ada", LastName: "Lin", Age: 30}))
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">field FirstName cannot be empty
+field Age cannot be negative
+合法数据返回: &lt;nil&gt;</code></pre>
+                </figure>
+
+                <p>注意：<code>errors.Unwrap(err)</code> 只能拆开“1 包 1”的错误，遇到 <code>errors.Join</code> 这种“1 包多”的错误会直接返回 <code>nil</code>；查错误一律用第 4 节的 <code>errors.Is</code> / <code>errors.AsType</code>，它们会自动遍历里面的每一个子错误。</p>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">低频进阶</span>自定义多错误包装类型（实现 <code>Unwrap() []error</code>）</summary>
+                  <div class="am-fold-body">
+                    <p>绝大多数场景直接用 <code>errors.Join</code> 即可。如果确需给多错误附带额外字段（如批量请求的错误码），可以自定义结构体实现 <code>Unwrap() []error</code>。注意 Go 不支持方法重载，同一类型不能同时实现 <code>Unwrap() error</code> 和 <code>Unwrap() []error</code>，且返回的切片里不能含 <code>nil</code>：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">自定义多错误容器 BatchErr</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type BatchErr struct {
+	Code   int
+	Errors []error
+}
+
+func (b BatchErr) Error() string {
+	return fmt.Sprintf("code %d: %v", b.Code, errors.Join(b.Errors...))
+}
+
+func (b BatchErr) Unwrap() []error {
+	return b.Errors
+}
+
+func main() {
+	errMissing := errors.New("missing name")
+	err := BatchErr{
+		Code:   400,
+		Errors: []error{errMissing, errors.New("invalid age")},
+	}
+	fmt.Println("errors.Unwrap 返回:", errors.Unwrap(err))
+	fmt.Println("errors.Is 仍能找到:", errors.Is(err, errMissing))
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">errors.Unwrap 返回: &lt;nil&gt;
+errors.Is 仍能找到: true</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <h4>3.4 用 <code>defer</code> 统一给所有返回错误加上下文（按需）</h4>
+                <p>多个错误返回点共用同一前缀时，用 <code>defer</code> 统一改写命名返回值 <code>err</code>，省去重复写 <code>fmt.Errorf</code>：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">defer 闭包在返回前统一给非 nil 的 err 加前缀</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+func doStep1(v int) (int, error) {
+	if v &lt; 0 {
+		return 0, errors.New("negative input")
+	}
+	return v * 2, nil
+}
+
+func doStep2(v int) (string, error) {
+	return fmt.Sprintf("ok:%d", v), nil
+}
+
+// 命名 err 后，其余返回值必须一起命名，不引用的位置写 _
+func process(v int) (_ string, err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("in process: %w", err)
+		}
+	}()
+
+	n, err := doStep1(v)
+	if err != nil {
+		return "", err
+	}
+	return doStep2(n)
+}
+
+func main() {
+	_, err := process(-1)
+	fmt.Println(err)
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">in process: negative input</code></pre>
+                </figure>
+
+                <p>仅适合“函数内所有失败都共用同一前缀”的场景；如果每一步要附带不同参数，直接在各处 <code>if err != nil</code> 里写 <code>fmt.Errorf</code> 更清晰。</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 4. 查错误：匹配哨兵与提取类型 ==================== -->
+          <section class="lesson-section" id="sec-inspecting-errors">
+            <h3>4. 查错误：判断具体原因与提取错误字段</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>4.1 为什么包装后 <code>==</code> 和类型断言会失效，以及 3 种检查方式</h4>
+                <p>错误被包装后，<code>err == target</code> 和 <code>err.(MyErr)</code> 只看最外层节点，内层全部漏掉。调用方统一按需求用 <code>errors.Is</code> / <code>errors.AsType</code> 深度遍历整棵错误树：</p>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>调用方想知道什么</th>
+                        <th>标准写法（高频）</th>
+                        <th>穿透包装树？</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>只是判断有没有出错</strong></td>
+                        <td><code>if err != nil</code></td>
+                        <td>—</td>
+                      </tr>
+                      <tr>
+                        <td><strong>是否包含某个特定错误值 / 哨兵</strong></td>
+                        <td><code>if errors.Is(err, os.ErrNotExist)</code></td>
+                        <td>支持（优先用它替代 <code>==</code>）</td>
+                      </tr>
+                      <tr>
+                        <td><strong>是否包含某个具体错误类型，并取出读字段</strong></td>
+                        <td><code>if se, ok := errors.AsType[StatusErr](err); ok</code></td>
+                        <td>支持（优先用它替代类型断言）</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <h4>4.2 按值匹配：<code>errors.Is</code>（高频）</h4>
+                <ul>
+                  <li><code>errors.Is(err, &lt;target&gt;)</code>：深度遍历整棵错误树，判断是否包含目标错误值 / 哨兵错误（无论下游包装多少层或用 <code>errors.Join</code> 合并都能命中）。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">errors.Is：无论包装几层或合并多个错误，都能找到目标错误</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+)
+
+var ErrInvalidConfig = errors.New("invalid config")
+
+func loadConfig(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("load %s: %w", path, err)
+	}
+	f.Close()
+	return nil
+}
+
+func main() {
+	err := loadConfig("missing.yaml")
+	fmt.Println("直接 == 判断:", err == os.ErrNotExist)          // false：外层是包装错误
+	fmt.Println("errors.Is 判断:", errors.Is(err, os.ErrNotExist)) // true：穿透包装命中
+
+	joined := errors.Join(err, ErrInvalidConfig)
+	fmt.Println("多错误合并后 Is:", errors.Is(joined, ErrInvalidConfig))
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">直接 == 判断: false
+errors.Is 判断: true
+多错误合并后 Is: true</code></pre>
+                </figure>
+
+                <p>日常 99% 的场景直接调用标准库函数 <code>errors.Is(err, target)</code> 即可，不需要自己实现任何方法（默认逐层用 <code>==</code> 比较）；只有在极少数需要自定义“相等规则”时，才用到下面的可选扩展方法。</p>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">低频进阶</span>原理与可选扩展：给自定义错误加 <code>Is(target error) bool</code> 方法</summary>
+                  <div class="am-fold-body">
+                    <p>先分清两个不同层级的东西（不是重载标准库函数）：</p>
+                    <ul>
+                      <li><strong><code>errors.Is(err, target)</code></strong>：标准库提供的<strong>包级函数</strong>，负责遍历整棵错误树，直接调用即可，永远不需要自己实现。</li>
+                      <li><strong><code>func (e MyErr) Is(target error) bool</code></strong>：结构体上<strong>可选的同名方法</strong>（类似 Python 里写 <code>==</code> 时自动调用对象的 <code>__eq__</code>），平时不用写；写了之后，<code>errors.Is</code> 遍历到该节点时会自动调它。</li>
+                    </ul>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">第一性原理：标准库 errors.Is(err, target) 内部对每个节点的检查顺序</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">// 对错误树里的每个节点 e：
+// 1. 先按默认规则比较：如果可比较且 e == target，直接返回 true
+// 2. 再探测 e 有没有自己实现 Is(error) bool 方法；有就调它（被调的是 err 里的节点，不是 target）
+if x, ok := e.(interface{ Is(error) bool }); ok &amp;&amp; x.Is(target) {
+	return true
+}
+// 3. 都没命中，就继续往里层子错误找</code></pre>
+                    </figure>
+                    <p><strong>标准库里的现成例子：</strong>上面 <code>os.Open("missing.yaml")</code> 失败时，底层实际返回的是系统错误码 <code>syscall.Errno</code>（并不是 <code>os.ErrNotExist</code> 变量本身）。之所以 <code>errors.Is(err, os.ErrNotExist)</code> 能返回 <code>true</code>，正是因为标准库给 <code>syscall.Errno</code> 写了可选方法 <code>Is(target error) bool</code>，判断到目标是 <code>os.ErrNotExist</code> 时返回 <code>true</code>。</p>
+                    <p><strong>业务代码里偶尔会用到的两个场景：</strong>① 结构体含 <code>[]int</code> 等不能做 <code>==</code> 的字段；② 想按其中部分字段判断是否匹配（例如只填 <code>Resource: "Database"</code>，忽略具体错误码）：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">自定义 Is 方法示例：切片判等与按部分字段匹配</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+)
+
+type MyErr struct {
+	Codes []int
+}
+
+func (me MyErr) Error() string { return fmt.Sprintf("codes: %v", me.Codes) }
+func (me MyErr) Is(target error) bool {
+	if other, ok := target.(MyErr); ok {
+		return slices.Equal(me.Codes, other.Codes)
+	}
+	return false
+}
+
+type ResourceErr struct {
+	Resource string
+	Code     int
+}
+
+func (re ResourceErr) Error() string { return fmt.Sprintf("%s: %d", re.Resource, re.Code) }
+func (re ResourceErr) Is(target error) bool {
+	if other, ok := target.(ResourceErr); ok {
+		ignoreResource := other.Resource == ""
+		ignoreCode := other.Code == 0
+		matchResource := other.Resource == re.Resource
+		matchCode := other.Code == re.Code
+		return matchResource &amp;&amp; matchCode ||
+			matchResource &amp;&amp; ignoreCode ||
+			ignoreResource &amp;&amp; matchCode
+	}
+	return false
+}
+
+func main() {
+	e1 := fmt.Errorf("batch: %w", MyErr{Codes: []int{400, 422}})
+	fmt.Println("切片字段匹配:", errors.Is(e1, MyErr{Codes: []int{400, 422}}))
+
+	e2 := fmt.Errorf("query: %w", ResourceErr{Resource: "Database", Code: 503})
+	fmt.Println("按 Resource 匹配:", errors.Is(e2, ResourceErr{Resource: "Database"}))
+	fmt.Println("按 Code 匹配:", errors.Is(e2, ResourceErr{Code: 503}))
+	fmt.Println("不匹配:", errors.Is(e2, ResourceErr{Resource: "Cache"}))
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">切片字段匹配: true
+按 Resource 匹配: true
+按 Code 匹配: true
+不匹配: false</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <h4>4.3 按类型提取：<code>errors.AsType</code>（推荐）与传统 <code>errors.As</code>（高频）</h4>
+                <p><code>errors.Is</code> 只回答“里面有没有某个错误值”（拿不到字段）。当你需要把错误树里的某个<strong>自定义错误类型</strong>揪出来、读取它的内部字段（比如状态码、缺失字段名）时，用 <code>errors.AsType</code> 或 <code>errors.As</code>。</p>
+                <p>它的本质就是<strong>能穿透错误树的增强版类型断言</strong>：普通类型断言 <code>err.(StatusErr)</code> 只看最外层，包装后就失效；<code>AsType</code> / <code>As</code> 会沿错误树一路往里找，把第一个匹配类型的错误取出来。</p>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>函数</th>
+                        <th>写法</th>
+                        <th>怎么拿到结果</th>
+                        <th>传错类型的后果</th>
+                        <th>什么时候用</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong><code>errors.AsType[T]</code></strong><br>（推荐）</td>
+                        <td><code>se, ok := errors.AsType[StatusErr](err)</code></td>
+                        <td>直接作为返回值返回 <code>(T, bool)</code></td>
+                        <td><strong>编译期报错</strong>（约束 <code>T error</code>）</td>
+                        <td><strong>所有新代码首选</strong></td>
+                      </tr>
+                      <tr>
+                        <td><strong><code>errors.As</code></strong><br>（传统写法）</td>
+                        <td><code>var se StatusErr</code><br><code>ok := errors.As(err, &amp;se)</code></td>
+                        <td>传变量指针，命中后写入该变量</td>
+                        <td><strong>运行时 <code>panic</code></strong>（忘了 <code>&amp;</code> 或传错类型）</td>
+                        <td>看懂存量代码；或匹配未嵌入 <code>error</code> 的纯行为接口</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">三者对比：普通类型断言包装后失效，errors.AsType 与 errors.As 均可穿透提取</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type StatusErr struct {
+	Code    int
+	Message string
+}
+
+func (se StatusErr) Error() string { return se.Message }
+
+func fetch() error {
+	base := StatusErr{Code: 404, Message: "user not found"}
+	return fmt.Errorf("in fetch: %w", base) // 外层包了一层
+}
+
+func main() {
+	err := fetch()
+
+	// 0. 普通类型断言：只看最外层，包装后直接失败
+	_, ok := err.(StatusErr)
+	fmt.Println("普通类型断言:", ok)
+
+	// 1. 推荐：errors.AsType 一行提取，像类型断言一样顺手
+	if se, ok := errors.AsType[StatusErr](err); ok {
+		fmt.Println("AsType 命中:", se.Code, se.Message)
+	}
+
+	// 2. 传统写法：先声明目标变量，再传指针让 errors.As 往里写值
+	var se2 StatusErr
+	if errors.As(err, &amp;se2) {
+		fmt.Println("As 命中:", se2.Code, se2.Message)
+	}
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">普通类型断言: false
+AsType 命中: 404 user not found
+As 命中: 404 user not found</code></pre>
+                </figure>
+
+                <div class="am-callout am-callout--warn">
+                  <div class="am-callout-title">避坑：<code>errors.As</code> 传错目标会在运行时 <code>panic</code>，新代码优先用 <code>errors.AsType</code></div>
+                  <figure class="am-codeblock">
+                    <figcaption class="am-code-head"><span class="am-code-title">errors.As 运行时崩溃反例 vs errors.AsType 编译期拦截</span><span
+                        class="am-code-lang">go</span></figcaption>
+                    <pre class="am-code"><code data-lang="go">var se StatusErr
+var num int
+
+errors.As(err, se)   // 运行时 panic：忘了取地址 &amp;
+errors.As(err, &amp;num) // 运行时 panic：*int 不是 error 也不是接口
+
+// errors.AsType[int](err) // 编译期直接报错，不会带到线上崩溃</code></pre>
+                  </figure>
+                </div>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">低频进阶</span>匹配行为接口、拆出 <code>errors.Join</code> 里的全部子错误，以及自定义 <code>As(any) bool</code></summary>
+                  <div class="am-fold-body">
+                    <p><strong>1. 按行为接口匹配：</strong>如果接口本身嵌入了 <code>error</code>（如 <code>type Coder interface { error; CodeVal() int }</code>），直接用 <code>errors.AsType[Coder](err)</code>；如果接口没有嵌入 <code>error</code>（纯行为接口 <code>interface{ CodeVal() int }</code>），因不满足 <code>AsType</code> 的 <code>E error</code> 约束，只能用 <code>errors.As(err, &amp;coder)</code>。</p>
+                    <p><strong>2. 取出多错误里的每一条：</strong><code>errors.AsType</code> / <code>errors.As</code> 只返回错误树里<strong>第一个</strong>匹配的节点。如果用 <code>errors.Join</code> 合并了多个同类错误，想把每一条都拆出来展示给用户，可以用匿名接口做 <code>type switch</code>：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">用 type switch 拆出单包装或多包装里的子错误</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">switch e := err.(type) {
+case interface{ Unwrap() error }:
+	inner := e.Unwrap()
+	_ = inner
+case interface{ Unwrap() []error }:
+	for _, inner := range e.Unwrap() {
+		_ = inner
+	}
+default:
+	// 没有包装其他错误
+}</code></pre>
+                    </figure>
+                    <p><strong>3. 可选扩展方法 <code>As(any) bool</code>：</strong>和 <code>Is</code> 类似，错误类型也可实现 <code>As(any) bool</code> 覆盖默认类型匹配规则，但需要借助反射给目标指针赋值（第 16 章），实际工程极少手写。</p>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 5. 不可恢复故障与排查 ==================== -->
+          <section class="lesson-section" id="sec-panic-recover-stack">
+            <h3>5. 不可恢复故障与排查：<code>panic</code>、<code>recover</code> 与获取调用栈</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>5.1 <code>panic</code> 何时触发，以及触发后会发生什么</h4>
+                <p><code>panic</code> 只用于程序无法继续运行的致命故障：绝大多数由严重 bug 触发（如切片越界、整数除以 0、往 <code>nil</code> Map 写入），也可手动调用 <code>panic(v)</code>（参数可以是任意类型，通常是字符串或 <code>error</code>）。</p>
+                <p>触发后，Go 按固定顺序退出：<strong>立刻跳过当前函数剩余代码 → 逐层执行调用栈上已注册的 <code>defer</code> → 退到 <code>main</code> 后打印错误信息和调用栈，进程以非零状态码退出。</strong></p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">panic 触发过程：后续代码跳过，各层 defer 仍按由内向外执行，最后打印堆栈退出</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func risky() {
+	defer fmt.Println("1. risky 的 defer 仍会执行")
+	panic("unexpected state")
+	fmt.Println("这行永远不会执行")
+}
+
+func main() {
+	defer fmt.Println("2. main 的 defer 也会执行")
+	risky()
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">1. risky 的 defer 仍会执行
+2. main 的 defer 也会执行
+panic: unexpected state
+
+goroutine 1 [running]:
+main.risky()
+	.../main.go:7 +0x60
+main.main()
+	.../main.go:13 +0x58
+exit status 2</code></pre>
+                </figure>
+
+                <h4>5.2 <code>recover</code> 的原理、固定写法与适用场景</h4>
+                <p><code>recover()</code> 用来拦住正在向上传播的 <code>panic</code> 并拿到传给 <code>panic</code> 的值。<strong>为什么必须写在 <code>defer</code> 里？</strong>因为触发 <code>panic</code> 后正常代码已经停了，唯一还会执行的只有 <code>defer</code>——而且必须<strong>直接</strong>写在延迟函数体里（再包一层普通辅助函数去调会返回 <code>nil</code> 失效）。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">recover 固定语法模板</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">defer func() {
+	if v := recover(); v != nil {
+		// 拦截成功：记日志退出，或赋值给命名返回值 err
+	}
+}()</code></pre>
+                </figure>
+
+                <p>顺带一句：即使有人写了 <code>panic(nil)</code>，运行时也会自动把它转成 <code>*runtime.PanicNilError</code>，所以 <code>v != nil</code> 始终能可靠判断是否真的发生了 <code>panic</code>。</p>
+
+                <p><strong>不要把 <code>panic / recover</code> 当 <code>try / catch</code> 用</strong>：<code>recover</code> 看不出具体哪里可能失败，吞掉未知 bug 继续跑往往会带着损坏状态引发更糟的错误。工程上只推荐两处使用：</p>
+                <ul>
+                  <li><strong>进程崩溃前兜底</strong>：在最外层记录现场日志 / 上报监控，然后主动 <code>os.Exit(1)</code>。</li>
+                  <li><strong>对外库的公开 API 边界</strong>：绝不让包内部意外 <code>panic</code> 穿透给调用方，用 <code>defer</code> + 命名返回值把 <code>panic</code> 转成 <code>error</code> 返回（如下）：</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">对外 API 边界标准写法：defer + 命名返回值把 panic 转为 error</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+// 公开入口：防止内部意外 panic 穿透给第三方调用者
+func safeDiv(a, b int) (res int, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("internal panic: %v", v)
+		}
+	}()
+	return a / b, nil // 实际业务应先判断 b == 0，此处仅演示边界兜底
+}
+
+func main() {
+	for _, d := range []int{2, 0, 5} {
+		res, err := safeDiv(60, d)
+		if err != nil {
+			fmt.Println("转为 error:", err)
+			continue
+		}
+		fmt.Println("结果:", res)
+	}
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">结果: 30
+转为 error: internal panic: runtime error: integer divide by zero
+结果: 12</code></pre>
+                </figure>
+
+                <div class="am-callout am-callout--warn">
+                  <div class="am-callout-title">避坑：子 Goroutine 里的 <code>panic</code> 不能被 <code>main</code> 拦住，未兜底会带崩整个进程</div>
+                  <figure class="am-codeblock">
+                    <figcaption class="am-code-head"><span class="am-code-title">每个新开的 goroutine（第 12 章）必须自己 recover，main 的 defer 管不到它</span><span
+                        class="am-code-lang">go</span></figcaption>
+                    <pre class="am-code"><code data-lang="go">defer func() { recover() }() // 只护得住当前 main 协程
+
+// go 关键字：另开一条独立并发协程（Goroutine）在后台执行这个匿名函数
+go func() {
+	// defer 展开只到这里为止；这里不写 defer recover()，整个进程立刻崩溃
+	panic("boom")
+}()</code></pre>
+                  </figure>
+                </div>
+
+                <p>（注：标准库 <code>net/http</code> 虽然在 Handler 外层自动 <code>recover</code>，但 Go 团队事后也把默认静默吞 <code>panic</code> 视作设计失误。）</p>
+
+                <h4>5.3 获取错误的调用栈（Stack Trace）</h4>
+                <p>标准 <code>error</code> 默认不采集调用栈（避免每次普通报错都付出采集栈帧的开销），不要为了拿堆栈去滥用 <code>panic</code>：</p>
+                <ul>
+                  <li><strong>日常 90%</strong>：用 <code>fmt.Errorf("in funcX: %w", err)</code> 逐层包装，拼出的错误链本身就是可读的逻辑调用路径。</li>
+                  <li><strong>确需文件行号级堆栈</strong>：引入第三方错误库（如 <code>github.com/cockroachdb/errors</code>），打日志时用 <code>fmt.Printf("%+v", err)</code> 输出完整堆栈（普通 <code>%v</code> 默认隐藏堆栈）。</li>
+                  <li><strong>隐藏编译机本地路径</strong>：发布构建加上 <code>go build -trimpath</code>，把 <code>/Users/xxx/...</code> 替换成包导入路径。</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 6. 课后练习与本章速览 ==================== -->
+          <section class="lesson-section" id="sec-exercises-summary">
+            <h3>6. 课后练习（含参考解答）与本章速览</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>6.1 原书课后练习（3 题递进实战，点击展开参考解答）</h4>
+                <p>原书第 9 章的 3 道练习围绕同一份“JSON 员工数据解析与校验（<code>Employee</code> + <code>ValidateEmployee</code>）”程序逐步升级，正好串起本章主线：<strong>哨兵错误 → 自定义错误结构体 → <code>errors.Join</code> 多错误合并</strong>。以下每题均附完整可运行解答。</p>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 1</span>定义哨兵错误 <code>ErrInvalidID</code>，并在 <code>main</code> 中用 <code>errors.Is</code> 识别</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>定义哨兵错误表示非法员工 ID（不符合 4 位字母数字 + <code>-</code> + 3 位数字格式）；在 <code>main</code> 中使用 <code>errors.Is</code> 检出该错误并打印自定义提示。</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">练习 1 参考代码</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+var ErrInvalidID = errors.New("invalid ID")
+
+type Employee struct {
+	ID        string `json:"id"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+	Title     string `json:"title"`
+}
+
+var validID = regexp.MustCompile(`\w{4}-\d{3}`)
+
+func ValidateEmployee(e Employee) error {
+	if len(e.ID) == 0 {
+		return errors.New("missing ID")
+	}
+	if !validID.MatchString(e.ID) {
+		return ErrInvalidID
+	}
+	if len(e.FirstName) == 0 {
+		return errors.New("missing FirstName")
+	}
+	if len(e.LastName) == 0 {
+		return errors.New("missing LastName")
+	}
+	if len(e.Title) == 0 {
+		return errors.New("missing Title")
+	}
+	return nil
+}
+
+const data = `
+{
+	"id": "ABCD-123",
+	"first_name": "Bob",
+	"last_name": "Bobson",
+	"title": "Senior Manager"
+}
+{
+	"id": "XYZ-123",
+	"first_name": "Mary",
+	"last_name": "Maryson",
+	"title": "Vice President"
+}
+{
+	"id": "BOTX-263",
+	"first_name": "",
+	"last_name": "Garciason",
+	"title": "Manager"
+}
+{
+	"id": "HLXO-829",
+	"first_name": "Pierre",
+	"last_name": "",
+	"title": "Intern"
+}
+`
+
+func main() {
+	d := json.NewDecoder(strings.NewReader(data)) // 流式逐条读取多段 JSON
+	count := 0
+	for d.More() {
+		count++
+		var emp Employee
+		if err := d.Decode(&amp;emp); err != nil {
+			fmt.Printf("record %d: %v\n", count, err)
+			continue
+		}
+		err := ValidateEmployee(emp)
+		if err != nil {
+			if errors.Is(err, ErrInvalidID) {
+				fmt.Printf("record %d: invalid ID %q\n", count, emp.ID)
+			} else {
+				fmt.Printf("record %d: %v\n", count, err)
+			}
+			continue
+		}
+		fmt.Printf("record %d: %+v\n", count, emp)
+	}
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">record 1: {ID:ABCD-123 FirstName:Bob LastName:Bobson Title:Senior Manager}
+record 2: invalid ID "XYZ-123"
+record 3: missing FirstName
+record 4: missing LastName</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 2</span>定义自定义错误类型 <code>EmptyFieldErr</code>，并用 <code>errors.AsType</code> 取出字段名</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>定义包含缺失字段名的自定义错误类型 <code>EmptyFieldErr</code>；在 <code>main</code> 中提取该错误并打印具体为空的字段名。</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">练习 2 参考代码</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+var ErrInvalidID = errors.New("invalid ID")
+
+type EmptyFieldErr struct {
+	FieldName string
+}
+
+func (e EmptyFieldErr) Error() string {
+	return fmt.Sprintf("missing %s", e.FieldName)
+}
+
+type Employee struct {
+	ID        string `json:"id"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+	Title     string `json:"title"`
+}
+
+var validID = regexp.MustCompile(`\w{4}-\d{3}`)
+
+func ValidateEmployee(e Employee) error {
+	if len(e.ID) == 0 {
+		return EmptyFieldErr{FieldName: "ID"}
+	}
+	if !validID.MatchString(e.ID) {
+		return ErrInvalidID
+	}
+	if len(e.FirstName) == 0 {
+		return EmptyFieldErr{FieldName: "FirstName"}
+	}
+	if len(e.LastName) == 0 {
+		return EmptyFieldErr{FieldName: "LastName"}
+	}
+	if len(e.Title) == 0 {
+		return EmptyFieldErr{FieldName: "Title"}
+	}
+	return nil
+}
+
+const data = `
+{
+	"id": "ABCD-123",
+	"first_name": "Bob",
+	"last_name": "Bobson",
+	"title": "Senior Manager"
+}
+{
+	"id": "XYZ-123",
+	"first_name": "Mary",
+	"last_name": "Maryson",
+	"title": "Vice President"
+}
+{
+	"id": "BOTX-263",
+	"first_name": "",
+	"last_name": "Garciason",
+	"title": "Manager"
+}
+{
+	"id": "HLXO-829",
+	"first_name": "Pierre",
+	"last_name": "",
+	"title": "Intern"
+}
+`
+
+func main() {
+	d := json.NewDecoder(strings.NewReader(data))
+	count := 0
+	for d.More() {
+		count++
+		var emp Employee
+		if err := d.Decode(&amp;emp); err != nil {
+			fmt.Printf("record %d: %v\n", count, err)
+			continue
+		}
+		err := ValidateEmployee(emp)
+		if err != nil {
+			if errors.Is(err, ErrInvalidID) {
+				fmt.Printf("record %d: invalid ID %q\n", count, emp.ID)
+			} else if emptyErr, ok := errors.AsType[EmptyFieldErr](err); ok {
+				fmt.Printf("record %d: empty field %s\n", count, emptyErr.FieldName)
+			} else {
+				fmt.Printf("record %d: %v\n", count, err)
+			}
+			continue
+		}
+		fmt.Printf("record %d: %+v\n", count, emp)
+	}
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">record 1: {ID:ABCD-123 FirstName:Bob LastName:Bobson Title:Senior Manager}
+record 2: invalid ID "XYZ-123"
+record 3: empty field FirstName
+record 4: empty field LastName</code></pre>
+                    </figure>
+                    <p>传统 <code>errors.As</code> 的等价分支写法：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">传统 errors.As 等价写法</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">var emptyErr EmptyFieldErr
+if errors.As(err, &amp;emptyErr) {
+	fmt.Printf("record %d: empty field %s\n", count, emptyErr.FieldName)
+}</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 3</span>用 <code>errors.Join</code> 一次性返回所有校验错误，并在 <code>main</code> 中逐条报告</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>改造 <code>ValidateEmployee</code>，收集全部字段错误后合并为单个 <code>error</code> 返回；更新 <code>main</code> 完整打印一条记录里的所有错误。</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">练习 3 参考代码</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+var ErrInvalidID = errors.New("invalid ID")
+
+type EmptyFieldErr struct {
+	FieldName string
+}
+
+func (e EmptyFieldErr) Error() string {
+	return fmt.Sprintf("missing %s", e.FieldName)
+}
+
+type Employee struct {
+	ID        string `json:"id"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+	Title     string `json:"title"`
+}
+
+var validID = regexp.MustCompile(`\w{4}-\d{3}`)
+
+func ValidateEmployee(e Employee) error {
+	var allErrors []error
+	if len(e.ID) == 0 {
+		allErrors = append(allErrors, EmptyFieldErr{FieldName: "ID"})
+	} else if !validID.MatchString(e.ID) {
+		allErrors = append(allErrors, ErrInvalidID)
+	}
+	if len(e.FirstName) == 0 {
+		allErrors = append(allErrors, EmptyFieldErr{FieldName: "FirstName"})
+	}
+	if len(e.LastName) == 0 {
+		allErrors = append(allErrors, EmptyFieldErr{FieldName: "LastName"})
+	}
+	if len(e.Title) == 0 {
+		allErrors = append(allErrors, EmptyFieldErr{FieldName: "Title"})
+	}
+	return errors.Join(allErrors...)
+}
+
+func formatError(err error, emp Employee) string {
+	if errors.Is(err, ErrInvalidID) {
+		return fmt.Sprintf("invalid ID %q", emp.ID)
+	}
+	if emptyErr, ok := errors.AsType[EmptyFieldErr](err); ok {
+		return fmt.Sprintf("empty field %s", emptyErr.FieldName)
+	}
+	return err.Error()
+}
+
+const data = `
+{
+	"id": "ABCD-123",
+	"first_name": "Bob",
+	"last_name": "Bobson",
+	"title": "Senior Manager"
+}
+{
+	"id": "XYZ-123",
+	"first_name": "",
+	"last_name": "",
+	"title": "Vice President"
+}
+{
+	"id": "",
+	"first_name": "Pierre",
+	"last_name": "",
+	"title": ""
+}
+`
+
+func main() {
+	d := json.NewDecoder(strings.NewReader(data))
+	count := 0
+	for d.More() {
+		count++
+		var emp Employee
+		if err := d.Decode(&amp;emp); err != nil {
+			fmt.Printf("record %d: %v\n", count, err)
+			continue
+		}
+		err := ValidateEmployee(emp)
+		if err != nil {
+			var msgs []string
+			if multi, ok := err.(interface{ Unwrap() []error }); ok {
+				for _, sub := range multi.Unwrap() {
+					msgs = append(msgs, formatError(sub, emp))
+				}
+			} else {
+				msgs = append(msgs, formatError(err, emp))
+			}
+			fmt.Printf("record %d: %s\n", count, strings.Join(msgs, "; "))
+			continue
+		}
+		fmt.Printf("record %d: %+v\n", count, emp)
+	}
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">record 1: {ID:ABCD-123 FirstName:Bob LastName:Bobson Title:Senior Manager}
+record 2: invalid ID "XYZ-123"; empty field FirstName; empty field LastName
+record 3: empty field ID; empty field LastName; empty field Title</code></pre>
+                    </figure>
+                    <p>要点：<code>ID</code> 为空时用 <code>else if</code> 跳过正则检查，避免同一字段重复报错；展示端用匿名接口 <code>interface{ Unwrap() []error }</code> 拆出全部子错误，确保多个 <code>EmptyFieldErr</code> 不会被只取第一个的 <code>AsType</code> 漏掉。</p>
+                  </div>
+                </details>
+
+                <h4>6.2 本章速览</h4>
+                <div class="am-callout am-callout--ok">
+                  <div class="am-callout-title">日常写 Go 错误处理 90% 就用这 4 件事</div>
+                  <ol>
+                    <li><strong>造错误</strong>：纯文本用 <code>errors.New</code> / <code>fmt.Errorf</code>，固定状态用哨兵 <code>ErrXxx</code>，带字段用自定义结构体；成功分支显式 <code>return nil</code>，绝不返回具体错误类型的零值变量。</li>
+                    <li><strong>传错误</strong>：向上传递用 <code>fmt.Errorf("...: %w", err)</code>，多错误合并用 <code>errors.Join</code>；不想暴露底层实现细节时把 <code>%w</code> 换成 <code>%v</code>。</li>
+                    <li><strong>查错误</strong>：只看错没错用 <code>if err != nil</code>，匹配特定错误值用 <code>errors.Is</code>，按类型取字段用 <code>errors.AsType</code>（存量代码常见 <code>errors.As</code>）。</li>
+                    <li><strong>守住 <code>panic</code> 边界</strong>：常规业务错误一律返回 <code>error</code>；<code>panic / recover</code> 只留给不可恢复故障或对外库的 API 边界兜底。</li>
+                  </ol>
+                </div>
+
+                <ul>
+                  <li><strong>和 Python / TS 相比最核心的 4 个不同</strong>：常规错误靠返回值显式传递而不是抛异常；错误靠 <code>%w</code> / <code>errors.Join</code> 组成树再由 <code>Is</code> / <code>AsType</code> 深度检索，而不是靠类继承链；标准 <code>error</code> 默认不带调用栈；<code>panic / recover</code> 是独立于常规错误的致命崩溃机制，绝不当 <code>try / catch</code> 用。</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          <nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">
+            <a href="ch08-generics.html">← 上一章：Ch.8 泛型：类型参数、约束机制与工程取舍</a>
+            <a href="#ch09-errors">回到本页顶部 ↑</a>
+            <span class="chapter-nav-muted">待更新：Ch.10 模块、包与导入</span>
+          </nav>
+        </article>
+
+        <footer class="footer">
+          <p>《Learning Go (2nd Ed.)》逐章精读笔记 · Chapter 9（Errors）</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+</body>
+
+</html>
