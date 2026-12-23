@@ -40,7 +40,9 @@
           </header>
 
           <div class="am-md">
-            <p><strong>本章主干：</strong>拆解 Go 如何不用 <code>class</code> 和继承构建程序，覆盖 6 块内容——<strong>自定义类型</strong>、<strong>方法与值/指针接收者</strong>、<strong>结构体嵌入组合</strong>、<strong>接口与设计原则</strong>、<strong>接口底层结构与类型断言</strong>，以及<strong>给函数类型挂方法和零框架依赖注入</strong>。和 Python / TypeScript / C 在大方向上的 5 个差异：</p>
+            <p><strong>本章主干：</strong>拆解 Go 如何不用 <code>class</code> 和继承构建程序，覆盖 6
+              块内容——<strong>自定义类型</strong>、<strong>方法与值/指针接收者</strong>、<strong>结构体嵌入组合</strong>、<strong>接口与设计原则</strong>、<strong>接口底层结构与类型断言</strong>，以及<strong>给函数类型挂方法和零框架依赖注入</strong>。和
+              Python / TypeScript / C 在大方向上的 5 个差异：</p>
             <div class="am-table-wrap">
               <table>
                 <thead>
@@ -87,7 +89,8 @@
             <div class="lesson-body">
               <div class="am-md">
                 <h4>1.1 自定义类型、具体类型与抽象类型</h4>
-                <p>第 3 章用 <code>type Person struct { ... }</code> 定义过结构体。实际上，Go 允许用<strong>任何内置类型或复合类型</strong>作为底层类型，声明新的自定义类型：</p>
+                <p>第 3 章用 <code>type Person struct { ... }</code> 定义过结构体。实际上，Go
+                  允许用<strong>任何内置类型或复合类型</strong>作为底层类型，声明新的自定义类型：</p>
 
                 <figure class="am-codeblock">
                   <figcaption class="am-code-head"><span class="am-code-title">基于不同底层类型声明自定义类型</span><span
@@ -107,14 +110,15 @@ type TeamScores map[string]Score   // 底层类型是 map</code></pre>
                 <p>关于上面这类自定义类型，先记住两条基础规则：</p>
                 <ul>
                   <li><strong>声明位置决定可见范围</strong>：既可以写在包级别（最常见），也可以写在函数内部；只有首字母大写的包级别类型才能被其他包访问（详见第 10 章）。</li>
-                  <li><strong>把业务含义写进类型名，让编译器帮你拦错</strong>：把参数声明成 <code>Percentage</code> 而不是裸 <code>int</code>，读代码的人一眼就能看懂它代表百分比，同时也能在编译期拦住把无关整数传错位置的低级错误。</li>
+                  <li><strong>把业务含义写进类型名，让编译器帮你拦错</strong>：把参数声明成 <code>Percentage</code> 而不是裸
+                    <code>int</code>，读代码的人一眼就能看懂它代表百分比，同时也能在编译期拦住把无关整数传错位置的低级错误。</li>
                 </ul>
 
                 <p><strong>具体类型 vs 抽象类型：Go 的类型非黑即白，没有中间态。</strong>拿日常最直观的标准区分——<strong>能不能直接造出一个真实数据放进内存</strong>：</p>
 
                 <figure class="am-codeblock">
-                  <figcaption class="am-code-head"><span class="am-code-title">具体类型（有数据、能直接造值）vs 抽象类型（只写方法要求、不存数据）</span><span
-                      class="am-code-lang">go</span></figcaption>
+                  <figcaption class="am-code-head"><span class="am-code-title">具体类型（有数据、能直接造值）vs
+                      抽象类型（只写方法要求、不存数据）</span><span class="am-code-lang">go</span></figcaption>
                   <pre class="am-code"><code data-lang="go">// 具体类型：明确规定了“存什么数据”，可以直接造出真实的值
 type Person struct {
 	Name string
@@ -196,7 +200,12 @@ var alias ScoreAlias = s // ✅ ScoreAlias 和 Score 完全是同一个类型</c
                 </figure>
 
                 <p><strong>用一条总原则看清 <code>type NewType OldType</code> 到底继承了什么、丢掉了什么：</strong></p>
-                <p>和 Python（<code>int</code> 是类，自带 <code>.bit_length()</code> 等方法）或 TS（<code>number</code> 自带 <code>.toFixed()</code>）不同，<strong>Go 的内置类型（<code>int</code>、<code>string</code>、<code>[]int</code>、<code>map</code> 等）本身一个方法都没有</strong>；<code>+</code>、<code>&lt;</code>、<code>==</code> 是语言内置运算符，<code>len</code>、<code>append</code> 是语言内置函数。基于已有类型声明新类型时，Go 会一路追溯到最底层的<strong>底层类型（Underlying Type）</strong>，按严格的一刀切规则处理：</p>
+                <p>和 Python（<code>int</code> 是类，自带 <code>.bit_length()</code> 等方法）或 TS（<code>number</code> 自带
+                  <code>.toFixed()</code>）不同，<strong>Go
+                    的内置类型（<code>int</code>、<code>string</code>、<code>[]int</code>、<code>map</code>
+                    等）本身一个方法都没有</strong>；<code>+</code>、<code>&lt;</code>、<code>==</code>
+                  是语言内置运算符，<code>len</code>、<code>append</code> 是语言内置函数。基于已有类型声明新类型时，Go
+                  会一路追溯到最底层的<strong>底层类型（Underlying Type）</strong>，按严格的一刀切规则处理：</p>
 
                 <div class="am-table-wrap">
                   <table>
@@ -211,12 +220,15 @@ var alias ScoreAlias = s // ✅ ScoreAlias 和 Score 完全是同一个类型</c
                       <tr>
                         <td><strong>内存布局与 struct 字段</strong></td>
                         <td><strong>保留</strong></td>
-                        <td><code>HighScore</code> 存整数；<code>Employee</code> 照样可直接读写 <code>FirstName</code>、<code>Age</code></td>
+                        <td><code>HighScore</code> 存整数；<code>Employee</code> 照样可直接读写
+                          <code>FirstName</code>、<code>Age</code></td>
                       </tr>
                       <tr>
                         <td><strong>字面量赋值与语言内置操作</strong></td>
                         <td><strong>保留</strong></td>
-                        <td>底层是 <code>int</code> 可用 <code>+ - * / &lt; ==</code>；底层是切片可用下标、<code>len</code>、<code>append</code>、<code>for range</code>；底层是 <code>map</code> 可读写与 <code>delete</code></td>
+                        <td>底层是 <code>int</code> 可用
+                          <code>+ - * / &lt; ==</code>；底层是切片可用下标、<code>len</code>、<code>append</code>、<code>for range</code>；底层是
+                          <code>map</code> 可读写与 <code>delete</code></td>
                       </tr>
                       <tr>
                         <td><strong>显式类型转换通道</strong></td>
@@ -226,7 +238,8 @@ var alias ScoreAlias = s // ✅ ScoreAlias 和 Score 完全是同一个类型</c
                       <tr>
                         <td><strong>原类型后天定义的方法</strong></td>
                         <td><strong>不保留</strong></td>
-                        <td>挂在 <code>Score</code> 或 <code>Person</code> 上的方法不会出现在 <code>HighScore</code> 或 <code>Employee</code> 上</td>
+                        <td>挂在 <code>Score</code> 或 <code>Person</code> 上的方法不会出现在 <code>HighScore</code> 或
+                          <code>Employee</code> 上</td>
                       </tr>
                       <tr>
                         <td><strong>不转换直接互赋</strong></td>
@@ -238,17 +251,29 @@ var alias ScoreAlias = s // ✅ ScoreAlias 和 Score 完全是同一个类型</c
                 </div>
 
                 <ul>
-                  <li><strong>为什么故意不继承原类型的方法？</strong>新建独立类型就是为了表达<strong>不同的业务语义与操作边界</strong>——例如普通分数 <code>Score</code> 允许清零重置，历史最高分 <code>HighScore</code> 业务上只增不减。出生时清空方法集，能防止新类型悄悄带上一堆不合语义的方法；如果确实想组合复用原类型的方法，Go 用第 3 节的结构体嵌入解决，而不靠类型派生。</li>
-                  <li><strong>区分 <code>type A B</code> 与 <code>type A = B</code></strong>：不写 <code>=</code> 会创建<strong>全新独立类型</strong>，日常建模用它。写了 <code>=</code> 是<strong>类型别名（Type Alias）</strong>，与原类型完全等价（赋值与方法全部互通，如内置的 <code>type byte = uint8</code> 和 <code>type any = interface{}</code>），主要用于大规模重构时做平滑过渡。</li>
+                  <li><strong>为什么故意不继承原类型的方法？</strong>新建独立类型就是为了表达<strong>不同的业务语义与操作边界</strong>——例如普通分数
+                    <code>Score</code> 允许清零重置，历史最高分 <code>HighScore</code>
+                    业务上只增不减。出生时清空方法集，能防止新类型悄悄带上一堆不合语义的方法；如果确实想组合复用原类型的方法，Go 用第 3 节的结构体嵌入解决，而不靠类型派生。</li>
+                  <li><strong>区分 <code>type A B</code> 与 <code>type A = B</code></strong>：不写 <code>=</code>
+                    会创建<strong>全新独立类型</strong>，日常建模用它。写了 <code>=</code> 是<strong>类型别名（Type
+                      Alias）</strong>，与原类型完全等价（赋值与方法全部互通，如内置的 <code>type byte = uint8</code> 和
+                    <code>type any = interface{}</code>），主要用于大规模重构时做平滑过渡。</li>
                 </ul>
 
                 <details class="am-fold am-fold--note">
-                  <summary><span class="am-fold-tag">按需查阅</span>用 <code>iota</code> 按行自动编号模拟枚举（仅限纯内存内部状态，落库/协议一律写死数字）</summary>
+                  <summary><span class="am-fold-tag">按需查阅</span>用 <code>iota</code> 按行自动编号模拟枚举（仅限纯内存内部状态，落库/协议一律写死数字）
+                  </summary>
                   <div class="am-fold-body">
-                    <p>Go 没有 Python <code>Enum</code> 或 TypeScript <code>enum</code> 关键字。如果一组状态<strong>只在当前程序内存里按名字比较</strong>（不存数据库、不写进接口协议），可在 <code>const (...)</code> 块里组合两条独立规则模拟递增编号：</p>
+                    <p>Go 没有 Python <code>Enum</code> 或 TypeScript <code>enum</code>
+                      关键字。如果一组状态<strong>只在当前程序内存里按名字比较</strong>（不存数据库、不写进接口协议），可在 <code>const (...)</code>
+                      块里组合两条独立规则模拟递增编号：</p>
                     <ol>
-                      <li><strong><code>iota</code> 是 <code>const</code> 块内置的“行号计数器”</strong>：每个 <code>const (...)</code> 块从 <code>0</code> 开始数（空行和纯注释不计）；不管某行有没有写 <code>iota</code>，每多一行常量它都会自增 1，新开另一个 <code>const</code> 块重置回 <code>0</code>。</li>
-                      <li><strong><code>const</code> 块的“省写抄上一行”规则（独立于 <code>iota</code>）</strong>：某行只写常量名、省略类型和 <code>= 表达式</code> 时，编译器会自动把上一行的类型和 <code>= 表达式</code> 原样复制下来（哪怕上一行是普通数字 <code>= 20</code>）。</li>
+                      <li><strong><code>iota</code> 是 <code>const</code> 块内置的“行号计数器”</strong>：每个
+                        <code>const (...)</code> 块从 <code>0</code> 开始数（空行和纯注释不计）；不管某行有没有写 <code>iota</code>，每多一行常量它都会自增
+                        1，新开另一个 <code>const</code> 块重置回 <code>0</code>。</li>
+                      <li><strong><code>const</code> 块的“省写抄上一行”规则（独立于 <code>iota</code>）</strong>：某行只写常量名、省略类型和
+                        <code>= 表达式</code> 时，编译器会自动把上一行的类型和 <code>= 表达式</code> 原样复制下来（哪怕上一行是普通数字 <code>= 20</code>）。
+                      </li>
                     </ol>
                     <p>编译器按两步展开：<strong>① 省写行先抄上一行的类型和表达式 → ② 把每行里的 <code>iota</code> 替换成当前行号</strong>：</p>
 
@@ -276,8 +301,8 @@ const (
                     </figure>
 
                     <figure class="am-codeblock">
-                      <figcaption class="am-code-head"><span class="am-code-title">混写计数验证与位掩码（1 &lt;&lt; iota）</span><span
-                          class="am-code-lang">go</span></figcaption>
+                      <figcaption class="am-code-head"><span class="am-code-title">混写计数验证与位掩码（1 &lt;&lt;
+                          iota）</span><span class="am-code-lang">go</span></figcaption>
                       <pre class="am-code"><code data-lang="go">const (
 	Field1 = 0        // 第 0 行，iota = 0（未用到） -> 0
 	Field2 = 1 + iota // 第 1 行，iota = 1 -> 2
@@ -300,7 +325,8 @@ const (
                     <div class="am-callout am-callout--warn">
                       <div class="am-callout-title">工程铁律：落库、写进接口/协议文档的枚举，绝不要用 <code>iota</code></div>
                       <ul>
-                        <li><strong>中间插一行会悄悄改掉后面全部编号</strong>：一旦数据库里存过旧数字，后面插新项会导致老数据含义全部错位；对外或落库的状态一律显式写死（如 <code>StatusPaid = 2</code>）。</li>
+                        <li><strong>中间插一行会悄悄改掉后面全部编号</strong>：一旦数据库里存过旧数字，后面插新项会导致老数据含义全部错位；对外或落库的状态一律显式写死（如
+                          <code>StatusPaid = 2</code>）。</li>
                         <li><strong>Go 不拦非法值</strong>：<code>MailCategory(99)</code> 仍能编译通过，不像 TS 联合类型在编译期锁死范围。</li>
                       </ul>
                     </div>
@@ -316,7 +342,8 @@ const (
             <div class="lesson-body">
               <div class="am-md">
                 <h4>2.1 声明方法：和普通函数有什么区别？</h4>
-                <p>Go 的方法和普通函数<strong>都用同一个关键字 <code>func</code></strong>，且都写在结构体定义外部。把两者并排对照，语法上唯一的区别是<strong>方法在 <code>func</code> 和名字之间多夹了一对 <code>(接收者)</code> 括号</strong>（相当于把原本的第 1 个参数提前绑到了类型身上）：</p>
+                <p>Go 的方法和普通函数<strong>都用同一个关键字 <code>func</code></strong>，且都写在结构体定义外部。把两者并排对照，语法上唯一的区别是<strong>方法在
+                    <code>func</code> 和名字之间多夹了一对 <code>(接收者)</code> 括号</strong>（相当于把原本的第 1 个参数提前绑到了类型身上）：</p>
 
                 <figure class="am-codeblock">
                   <figcaption class="am-code-head"><span class="am-code-title">普通函数 vs 方法：并排对照 + 语法模板</span><span
@@ -370,8 +397,10 @@ func main() {
                     <tbody>
                       <tr>
                         <td><strong>对接标准库与接口</strong></td>
-                        <td><strong>不行</strong>——就像在 Python 类外面写 <code>def __str__(p)</code>，<code>print(p)</code> 根本不认识它</td>
-                        <td><strong>可以</strong>——<code>fmt.Println(p)</code> 会自动查找 <code>p</code> 身上有没有 <code>String() string</code> 方法（即后文第 4 节的接口机制）</td>
+                        <td><strong>不行</strong>——就像在 Python 类外面写 <code>def __str__(p)</code>，<code>print(p)</code>
+                          根本不认识它</td>
+                        <td><strong>可以</strong>——<code>fmt.Println(p)</code> 会自动查找 <code>p</code> 身上有没有
+                          <code>String() string</code> 方法（即后文第 4 节的接口机制）</td>
                       </tr>
                       <tr>
                         <td><strong>同包内能否重名</strong></td>
@@ -389,16 +418,26 @@ func main() {
 
                 <p><strong>写 Go 方法的 6 个补充要点：</strong></p>
                 <ul>
-                  <li><strong>接收者相当于 Python 的 <code>self</code>、TS 的 <code>this</code>，但显式命名且不用 <code>self</code> / <code>this</code></strong>：<code>(p Person)</code> 里 <code>p</code> 是方法体内指代当前实例的变量名（惯例用类型名的 1–2 个小写字母缩写），<code>Person</code> 是方法绑定到的目标类型。</li>
-                  <li><strong>方法体用不到接收者时，直接省掉接收者变量名</strong>：只写接收者类型不写变量名，例如 <code>func (Person) Kind() string { return "human" }</code>（等价于 <code>(_ Person)</code>，Go 惯例直接省掉），常见于空结构体或仅作标记的空方法。</li>
-                  <li><strong>不能给外部包的类型临时加方法</strong>：不像 Python / JS 可以改类或原型，要给标准库或第三方类型扩展方法，只能包一层自定义类型；同包内虽可拆在不同文件，但建议和类型定义放一起。</li>
+                  <li><strong>接收者相当于 Python 的 <code>self</code>、TS 的 <code>this</code>，但显式命名且不用 <code>self</code> /
+                      <code>this</code></strong>：<code>(p Person)</code> 里 <code>p</code> 是方法体内指代当前实例的变量名（惯例用类型名的 1–2
+                    个小写字母缩写），<code>Person</code> 是方法绑定到的目标类型。</li>
+                  <li><strong>方法体用不到接收者时，直接省掉接收者变量名</strong>：只写接收者类型不写变量名，例如
+                    <code>func (Person) Kind() string { return "human" }</code>（等价于 <code>(_ Person)</code>，Go
+                    惯例直接省掉），常见于空结构体或仅作标记的空方法。</li>
+                  <li><strong>不能给外部包的类型临时加方法</strong>：不像 Python / JS
+                    可以改类或原型，要给标准库或第三方类型扩展方法，只能包一层自定义类型；同包内虽可拆在不同文件，但建议和类型定义放一起。</li>
                   <li><strong>同一类型不支持方法重载</strong>：同一个类型不能定义两个同名、仅参数不同的方法。</li>
-                  <li><strong>几乎所有自定义类型都能挂方法</strong>：不限于 <code>struct</code>，基于 <code>int</code>、<code>slice</code>、<code>map</code>、<code>func</code> 的自定义类型都可以；仅底层是<strong>指针</strong>（如 <code>type MyPtr *int</code>，会与 <code>*Person</code> 解引用冲突）或<strong>接口</strong>（无数据实现）的除外。</li>
+                  <li><strong>几乎所有自定义类型都能挂方法</strong>：不限于 <code>struct</code>，基于
+                    <code>int</code>、<code>slice</code>、<code>map</code>、<code>func</code>
+                    的自定义类型都可以；仅底层是<strong>指针</strong>（如 <code>type MyPtr *int</code>，会与 <code>*Person</code>
+                    解引用冲突）或<strong>接口</strong>（无数据实现）的除外。</li>
                   <li><strong>不写无意义的 Getter / Setter</strong>：直接读写结构体字段，只在需要保证多字段一致、包含校验/计算逻辑或满足接口时才写方法。</li>
                 </ul>
 
                 <h4>2.2 指针接收者 vs 值接收者：调用语法糖、方法集与选型</h4>
-                <p>定义 <code>type Counter struct{...}</code> 后，Go 里天然有两个独立类型：<strong>值类型 <code>Counter</code></strong> 和<strong>指针类型 <code>*Counter</code></strong>。给它绑定的方法也分两种：接收者写 <code>(c Counter)</code> 叫<strong>值方法</strong>，写 <code>(c *Counter)</code> 叫<strong>指针方法</strong>。先看两种接收者与两种调用变量的组合：</p>
+                <p>定义 <code>type Counter struct{...}</code> 后，Go 里天然有两个独立类型：<strong>值类型 <code>Counter</code></strong>
+                  和<strong>指针类型 <code>*Counter</code></strong>。给它绑定的方法也分两种：接收者写 <code>(c Counter)</code>
+                  叫<strong>值方法</strong>，写 <code>(c *Counter)</code> 叫<strong>指针方法</strong>。先看两种接收者与两种调用变量的组合：</p>
 
                 <figure class="am-codeblock">
                   <figcaption class="am-code-head"><span class="am-code-title">值方法与指针方法的声明，以及本地变量调用时的自动转换</span><span
@@ -434,13 +473,19 @@ func main() {
 }</code></pre>
                 </figure>
 
-                <p><strong>为什么场景 A 和场景 B 的运行结果完全一样？</strong>因为对普通局部变量直接写 <code>x.Method()</code> 时，编译器会自动在 <code>&amp;c</code> 和 <code>*p</code> 之间补做转换。<strong>能不能改掉原数据，只取决于方法定义写的是 <code>*Counter</code> 还是 <code>Counter</code></strong>，和调用方手里拿的是值还是指针无关。例如把 <code>Increment</code> 改成值接收者 <code>(c Counter)</code> 后，无论是场景 A 的 <code>c.Increment()</code>，还是场景 B 的 <code>p.Increment()</code>（先解引用 <code>*p</code> 拷贝一份再传入），改的都只是副本，两边 <code>total</code> 都会停在 <code>0</code>。</p>
+                <p><strong>为什么场景 A 和场景 B 的运行结果完全一样？</strong>因为对普通局部变量直接写 <code>x.Method()</code> 时，编译器会自动在
+                  <code>&amp;c</code> 和 <code>*p</code> 之间补做转换。<strong>能不能改掉原数据，只取决于方法定义写的是 <code>*Counter</code> 还是
+                    <code>Counter</code></strong>，和调用方手里拿的是值还是指针无关。例如把 <code>Increment</code> 改成值接收者
+                  <code>(c Counter)</code> 后，无论是场景 A 的 <code>c.Increment()</code>，还是场景 B 的
+                  <code>p.Increment()</code>（先解引用 <code>*p</code> 拷贝一份再传入），改的都只是副本，两边 <code>total</code> 都会停在
+                  <code>0</code>。</p>
 
-                <p><strong>但这套自动转换只是局部变量的语法糖，不代表 <code>Counter</code> 值本身拥有 <code>Increment</code>。</strong>看下面 2 个拿不到地址或空指针的场景，真实边界立刻现形：</p>
+                <p><strong>但这套自动转换只是局部变量的语法糖，不代表 <code>Counter</code> 值本身拥有 <code>Increment</code>。</strong>看下面 2
+                  个拿不到地址或空指针的场景，真实边界立刻现形：</p>
 
                 <figure class="am-codeblock">
-                  <figcaption class="am-code-head"><span class="am-code-title">拆穿语法糖：不可寻址的值调不了指针方法，nil 指针调值方法会崩溃</span><span
-                      class="am-code-lang">go</span></figcaption>
+                  <figcaption class="am-code-head"><span class="am-code-title">拆穿语法糖：不可寻址的值调不了指针方法，nil
+                      指针调值方法会崩溃</span><span class="am-code-lang">go</span></figcaption>
                   <pre class="am-code"><code data-lang="go">func makeCounter() Counter {
 	return Counter{}
 }
@@ -476,25 +521,33 @@ func main() {
                       <tr>
                         <td><strong>值类型 <code>Counter</code></strong></td>
                         <td><strong>随时能用</strong>（属于方法集）</td>
-                        <td><strong>不属于方法集</strong>（仅可寻址局部变量直接调时自动补 <code>&amp;c</code> 能通；临时值、Map 元素以及第 4.1 节赋给接口时全报错）</td>
+                        <td><strong>不属于方法集</strong>（仅可寻址局部变量直接调时自动补 <code>&amp;c</code> 能通；临时值、Map 元素以及第 4.1 节赋给接口时全报错）
+                        </td>
                       </tr>
                       <tr>
                         <td><strong>指针类型 <code>*Counter</code></strong></td>
-                        <td><strong>随时能用</strong>（自动解引用 <code>*p</code>，属于方法集；但 <code>p == nil</code> 时会 <code>panic</code>）</td>
+                        <td><strong>随时能用</strong>（自动解引用 <code>*p</code>，属于方法集；但 <code>p == nil</code> 时会
+                          <code>panic</code>）</td>
                         <td><strong>随时能用</strong>（属于方法集，且支持 <code>nil</code> 指针）</td>
                       </tr>
                     </tbody>
                   </table>
                 </div>
 
-                <p><strong>用一句话记住“方法集（Method Set）”：</strong>随便拿某个类型的任意值（哪怕是没地址的临时值），不靠编译器偷补 <code>&amp;</code> 就能调用的全部方法，就是它的方法集。对任意具体类型 <code>T</code>（如 <code>Counter</code>）来说，<strong>值类型 <code>T</code> 的方法集只有值方法，指针类型 <code>*T</code> 的方法集同时包含值方法和指针方法</strong>。局部变量 <code>c.Increment()</code> 之所以能通，只是编译器替你换成了 <code>(&amp;c).Increment()</code>；第 4.1 节把值赋给接口时，同样只认方法集、不认这个语法糖。</p>
+                <p><strong>用一句话记住“方法集（Method Set）”：</strong>随便拿某个类型的任意值（哪怕是没地址的临时值），不靠编译器偷补 <code>&amp;</code>
+                  就能调用的全部方法，就是它的方法集。对任意具体类型 <code>T</code>（如 <code>Counter</code>）来说，<strong>值类型 <code>T</code>
+                    的方法集只有值方法，指针类型 <code>*T</code> 的方法集同时包含值方法和指针方法</strong>。局部变量 <code>c.Increment()</code>
+                  之所以能通，只是编译器替你换成了 <code>(&amp;c).Increment()</code>；第 4.1 节把值赋给接口时，同样只认方法集、不认这个语法糖。</p>
 
                 <p><strong>方法如何选择指针接收者还是值接收者（3 条规则 + 1 条工程惯例）：</strong></p>
                 <ol>
                   <li><strong>会修改接收者状态 → 必须用指针接收者</strong>（否则改的只是拷贝副本）。</li>
-                  <li><strong>需要处理 <code>nil</code> 实例 → 必须用指针接收者</strong>（值接收者遇到 <code>nil</code> 指针会先解引用直接 <code>panic</code>）。</li>
+                  <li><strong>需要处理 <code>nil</code> 实例 → 必须用指针接收者</strong>（值接收者遇到 <code>nil</code> 指针会先解引用直接
+                    <code>panic</code>）。</li>
                   <li><strong>只读不改且无需处理 <code>nil</code> → 可以用值接收者</strong>。</li>
-                  <li><strong>一致性惯例（高频采纳）</strong>：只要一个类型上<strong>哪怕只有一个方法</strong>用了指针接收者，业界通常把其余方法也统一写成指针接收者（上例为做对照才故意混写）。这样调用方统一传 <code>*Counter</code> 即可，既不会在值拷贝或接口赋值时踩坑，也避免大结构体或含锁结构体被意外拷贝。</li>
+                  <li>
+                    <strong>一致性惯例（高频采纳）</strong>：只要一个类型上<strong>哪怕只有一个方法</strong>用了指针接收者，业界通常把其余方法也统一写成指针接收者（上例为做对照才故意混写）。这样调用方统一传
+                    <code>*Counter</code> 即可，既不会在值拷贝或接口赋值时踩坑，也避免大结构体或含锁结构体被意外拷贝。</li>
                 </ol>
 
                 <p>最后，普通函数的<strong>按值传递规则依然生效</strong>：把结构体值传进函数后，即便函数里调了指针方法，自动取的也是形参副本的地址，改不动外层原值：</p>
@@ -534,12 +587,16 @@ in main:          total: 1, last updated: 2026-12-21 16:45:00 +0800 CST m=+0.000
                 <p>函数如果要通过调用指针方法修改外层数据，<strong>形参本身就必须声明成 <code>*Counter</code></strong>，不能依赖方法内部的自动取地址。</p>
 
                 <details class="am-fold am-fold--note">
-                  <summary><span class="am-fold-tag">低频特性</span>允许在 <code>nil</code> 指针上调用指针方法（含 <code>IntTree</code> 二叉树案例）</summary>
+                  <summary><span class="am-fold-tag">低频特性</span>允许在 <code>nil</code> 指针上调用指针方法（含 <code>IntTree</code>
+                    二叉树案例）</summary>
                   <div class="am-fold-body">
-                    <p>和 Python 对 <code>None</code>、TS 对 <code>null</code> 调方法立刻报错不同，Go 允许对 <code>nil</code> 指针调用<strong>指针方法</strong>（值方法会解引用直接 <code>panic</code>）。但指针接收者依然拷贝指针本身，方法里给形参重新赋值改不动外层 <code>nil</code> 变量；日常非递归业务要么放任 <code>panic</code> 暴露 Bug，要么开头判 <code>if x == nil</code> 返回 <code>error</code>。</p>
+                    <p>和 Python 对 <code>None</code>、TS 对 <code>null</code> 调方法立刻报错不同，Go 允许对 <code>nil</code>
+                      指针调用<strong>指针方法</strong>（值方法会解引用直接 <code>panic</code>）。但指针接收者依然拷贝指针本身，方法里给形参重新赋值改不动外层
+                      <code>nil</code> 变量；日常非递归业务要么放任 <code>panic</code> 暴露 Bug，要么开头判 <code>if x == nil</code> 返回
+                      <code>error</code>。</p>
                     <figure class="am-codeblock">
-                      <figcaption class="am-code-head"><span class="am-code-title">最小演示：nil 指针可进入指针方法，但改不动外层指针</span><span
-                          class="am-code-lang">go</span></figcaption>
+                      <figcaption class="am-code-head"><span class="am-code-title">最小演示：nil
+                          指针可进入指针方法，但改不动外层指针</span><span class="am-code-lang">go</span></figcaption>
                       <pre class="am-code"><code data-lang="go">type Counter struct {
 	total int
 }
@@ -562,7 +619,8 @@ func main() {
 	fmt.Println(p == nil)      // true
 }</code></pre>
                     </figure>
-                    <p>递归树/链表是它最实用的场景——叶子节点下方的 <code>nil</code> 子树能直接递归调用，无需每次在调用前判空（只读的 <code>Contains</code> 也须用指针接收者防解引用崩溃，<code>Insert</code> 须靠返回值把新节点交回外层）：</p>
+                    <p>递归树/链表是它最实用的场景——叶子节点下方的 <code>nil</code> 子树能直接递归调用，无需每次在调用前判空（只读的 <code>Contains</code>
+                      也须用指针接收者防解引用崩溃，<code>Insert</code> 须靠返回值把新节点交回外层）：</p>
                     <figure class="am-codeblock">
                       <figcaption class="am-code-head"><span class="am-code-title">原书完整示例：IntTree 二叉搜索树</span><span
                           class="am-code-lang">go</span></figcaption>
@@ -638,14 +696,19 @@ func main() {
                 </figure>
 
                 <ul>
-                  <li><strong>方法值 <code>f1 := myAdder.AddTo</code></strong>（最常用）：从<strong>实例</strong>上取方法，得到普通函数 <code>func(int) int</code>（类似 Python 的 <code>my_adder.add_to</code>）。调用时直接传业务参数 <code>f1(10)</code> 即可，不用再传 <code>myAdder</code>。</li>
-                  <li><strong>方法表达式 <code>f2 := Adder.AddTo</code></strong>（少用）：从<strong>类型名</strong>上取方法，得到普通函数 <code>func(Adder, int) int</code>（类似 Python 的 <code>Adder.add_to</code>）。因为没指定具体实例，调用时要把实例当第 1 个参数传进去：<code>f2(myAdder, 15)</code>。指针方法的写法需要给类型加括号：<code>(*Counter).Increment</code>。</li>
+                  <li><strong>方法值 <code>f1 := myAdder.AddTo</code></strong>（最常用）：从<strong>实例</strong>上取方法，得到普通函数
+                    <code>func(int) int</code>（类似 Python 的 <code>my_adder.add_to</code>）。调用时直接传业务参数 <code>f1(10)</code>
+                    即可，不用再传 <code>myAdder</code>。</li>
+                  <li><strong>方法表达式 <code>f2 := Adder.AddTo</code></strong>（少用）：从<strong>类型名</strong>上取方法，得到普通函数
+                    <code>func(Adder, int) int</code>（类似 Python 的 <code>Adder.add_to</code>）。因为没指定具体实例，调用时要把实例当第 1
+                    个参数传进去：<code>f2(myAdder, 15)</code>。指针方法的写法需要给类型加括号：<code>(*Counter).Increment</code>。</li>
                 </ul>
 
                 <p><strong>什么时候写普通函数，什么时候写方法？</strong>判断标准只有一条：</p>
                 <ul>
                   <li><strong>只靠传进来的参数就能算完</strong> → 写<strong>普通函数</strong>。</li>
-                  <li><strong>需要依赖一份保存下来的配置或状态</strong>（如数据库连接、计数器、日志器）→ 把这些数据放进结构体，逻辑写成它的<strong>方法</strong>，不要放包级全局变量里。</li>
+                  <li><strong>需要依赖一份保存下来的配置或状态</strong>（如数据库连接、计数器、日志器）→
+                    把这些数据放进结构体，逻辑写成它的<strong>方法</strong>，不要放包级全局变量里。</li>
                 </ul>
               </div>
             </div>
@@ -657,7 +720,9 @@ func main() {
             <div class="lesson-body">
               <div class="am-md">
                 <h4>3.1 嵌入字段与字段/方法提升</h4>
-                <p>Go 没有类继承，但原生支持<strong>结构体嵌入（Embedding）</strong>：在结构体里写一个字段时<strong>只写类型、不写字段名</strong>，就能省掉中间字段名，直接在外层结构体上访问内层的字段和方法（Go 把这称为“提升”，Promotion）：</p>
+                <p>Go
+                  没有类继承，但原生支持<strong>结构体嵌入（Embedding）</strong>：在结构体里写一个字段时<strong>只写类型、不写字段名</strong>，就能省掉中间字段名，直接在外层结构体上访问内层的字段和方法（Go
+                  把这称为“提升”，Promotion）：</p>
 
                 <figure class="am-codeblock">
                   <figcaption class="am-code-head"><span class="am-code-title">结构体嵌入与字段/方法提升</span><span
@@ -692,7 +757,9 @@ func main() {
 
                 <p><strong>关于结构体嵌入的基础规则：</strong></p>
                 <ul>
-                  <li><strong>默认以类型名本身作为字段名，字面量初始化不能省略它</strong>：省略字段名后，Go 默认把类型名 <code>Employee</code> 当成该字段的名字（所以 <code>m.ID</code> 实际是 <code>m.Employee.ID</code> 的简写）。构建结构体时不能直接写 <code>Manager{Name: "Bob"}</code>，必须写出字段名 <code>Employee: Employee{...}</code>。</li>
+                  <li><strong>默认以类型名本身作为字段名，字面量初始化不能省略它</strong>：省略字段名后，Go 默认把类型名 <code>Employee</code> 当成该字段的名字（所以
+                    <code>m.ID</code> 实际是 <code>m.Employee.ID</code> 的简写）。构建结构体时不能直接写
+                    <code>Manager{Name: "Bob"}</code>，必须写出字段名 <code>Employee: Employee{...}</code>。</li>
                   <li><strong>任何自定义类型都可以嵌入</strong>：不仅限于结构体，把带方法的自定义基础类型嵌入结构体，它的方法同样可以直接在外层调用。</li>
                 </ul>
 
@@ -719,8 +786,11 @@ fmt.Println(o.Inner.X) // 10（显式指定嵌入类型名访问内层）</code>
                 </figure>
 
                 <ul>
-                  <li><strong>外层优先</strong>：直接写 <code>o.X</code> 永远命中外层 <code>Outer.X</code>；要读被盖住的内层成员，必须写完整路径 <code>o.Inner.X</code>（同名方法同理）。</li>
-                  <li><strong>同级冲突必须写明路径</strong>：如果结构体同时嵌入 <code>A</code> 和 <code>B</code>，两者都有 <code>X</code> 且外层没有定义 <code>X</code>，直接写 <code>o.X</code> 时编译器分不清你要哪一个（报 <code>ambiguous selector</code>），必须明确写成 <code>o.A.X</code> 或 <code>o.B.X</code>。</li>
+                  <li><strong>外层优先</strong>：直接写 <code>o.X</code> 永远命中外层 <code>Outer.X</code>；要读被盖住的内层成员，必须写完整路径
+                    <code>o.Inner.X</code>（同名方法同理）。</li>
+                  <li><strong>同级冲突必须写明路径</strong>：如果结构体同时嵌入 <code>A</code> 和 <code>B</code>，两者都有 <code>X</code> 且外层没有定义
+                    <code>X</code>，直接写 <code>o.X</code> 时编译器分不清你要哪一个（报 <code>ambiguous selector</code>），必须明确写成
+                    <code>o.A.X</code> 或 <code>o.B.X</code>。</li>
                 </ul>
 
                 <h4>3.2 嵌入绝不是继承：没有父子替换，也不会重写回调外层方法</h4>
@@ -748,7 +818,8 @@ func main() {
 }</code></pre>
                 </figure>
 
-                <p><code>Manager</code> 和 <code>Employee</code> 之间没有父子替换关系，任何需要 <code>Employee</code> 的地方都必须显式写 <code>m.Employee</code>。再看第 2 条——内层方法互相调用时，永远不会回调外层同名方法：</p>
+                <p><code>Manager</code> 和 <code>Employee</code> 之间没有父子替换关系，任何需要 <code>Employee</code> 的地方都必须显式写
+                  <code>m.Employee</code>。再看第 2 条——内层方法互相调用时，永远不会回调外层同名方法：</p>
 
                 <figure class="am-codeblock">
                   <figcaption class="am-code-head"><span class="am-code-title">规则 2：内层方法互相调用，不会回调外层同名方法</span><span
@@ -786,56 +857,79 @@ func main() {
                 <figure class="am-diagram am-flow">
                   <svg class="lesson-svg" viewBox="0 0 880 228" width="880" height="228"
                     font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
-                    role="img" aria-label="对比 Python/TS 继承的动态派发与 Go 结构体嵌入的静态转发：Go 的 o.Double() 实际执行 o.Inner.Double() 并调用 Inner.IntPrinter"
+                    role="img"
+                    aria-label="对比 Python/TS 继承的动态派发与 Go 结构体嵌入的静态转发：Go 的 o.Double() 实际执行 o.Inner.Double() 并调用 Inner.IntPrinter"
                     xmlns="http://www.w3.org/2000/svg">
                     <!-- Left: Python / TS Inheritance -->
-                    <rect x="16" y="16" width="410" height="196" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.4" />
-                    <text x="34" y="42" font-size="13" font-weight="700" fill="#991b1b">Python / TS 类继承（动态派发，self / this 指向子类）</text>
+                    <rect x="16" y="16" width="410" height="196" rx="10" fill="#fef2f2" stroke="#fca5a5"
+                      stroke-width="1.4" />
+                    <text x="34" y="42" font-size="13" font-weight="700" fill="#991b1b">Python / TS 类继承（动态派发，self / this
+                      指向子类）</text>
 
-                    <rect x="34" y="62" width="110" height="44" rx="6" fill="#ffffff" stroke="#ef4444" stroke-width="1.3" />
-                    <text x="89" y="88" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">o.double()</text>
+                    <rect x="34" y="62" width="110" height="44" rx="6" fill="#ffffff" stroke="#ef4444"
+                      stroke-width="1.3" />
+                    <text x="89" y="88" text-anchor="middle" font-size="12" font-weight="700"
+                      fill="#991b1b">o.double()</text>
 
                     <path d="M 144 84 L 174 84" stroke="#dc2626" stroke-width="1.6" />
                     <polygon points="171,80 179,84 171,88" fill="#dc2626" />
 
-                    <rect x="180" y="56" width="230" height="56" rx="6" fill="#fee2e2" stroke="#ef4444" stroke-width="1.3" />
-                    <text x="295" y="79" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">Parent.double(self=o)</text>
-                    <text x="295" y="99" text-anchor="middle" font-size="11.5" fill="#7f1d1d">内部调 this.intPrinter(20)</text>
+                    <rect x="180" y="56" width="230" height="56" rx="6" fill="#fee2e2" stroke="#ef4444"
+                      stroke-width="1.3" />
+                    <text x="295" y="79" text-anchor="middle" font-size="12" font-weight="700"
+                      fill="#991b1b">Parent.double(self=o)</text>
+                    <text x="295" y="99" text-anchor="middle" font-size="11.5" fill="#7f1d1d">内部调
+                      this.intPrinter(20)</text>
 
                     <path d="M 295 112 L 295 140" stroke="#dc2626" stroke-width="1.6" />
                     <polygon points="291,137 295,145 299,137" fill="#dc2626" />
 
-                    <rect x="128" y="146" width="282" height="48" rx="6" fill="#ffffff" stroke="#ef4444" stroke-width="1.4" />
-                    <text x="269" y="167" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">跳转到子类 Outer.intPrinter</text>
+                    <rect x="128" y="146" width="282" height="48" rx="6" fill="#ffffff" stroke="#ef4444"
+                      stroke-width="1.4" />
+                    <text x="269" y="167" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">跳转到子类
+                      Outer.intPrinter</text>
                     <text x="269" y="185" text-anchor="middle" font-size="11.5" fill="#7f1d1d">输出："Outer: 20"</text>
 
                     <!-- Right: Go Embedding -->
-                    <rect x="454" y="16" width="410" height="196" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1.4" />
+                    <rect x="454" y="16" width="410" height="196" rx="10" fill="#f0fdf4" stroke="#86efac"
+                      stroke-width="1.4" />
                     <text x="472" y="42" font-size="13" font-weight="700" fill="#166534">Go 结构体嵌入（无动态派发，仅自动转发给内层）</text>
 
-                    <rect x="472" y="62" width="110" height="44" rx="6" fill="#ffffff" stroke="#22c55e" stroke-width="1.3" />
-                    <text x="527" y="88" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">o.Double()</text>
+                    <rect x="472" y="62" width="110" height="44" rx="6" fill="#ffffff" stroke="#22c55e"
+                      stroke-width="1.3" />
+                    <text x="527" y="88" text-anchor="middle" font-size="12" font-weight="700"
+                      fill="#166534">o.Double()</text>
 
                     <path d="M 582 84 L 612 84" stroke="#16a34a" stroke-width="1.6" />
                     <polygon points="609,80 617,84 609,88" fill="#16a34a" />
 
-                    <rect x="618" y="56" width="230" height="56" rx="6" fill="#dcfce7" stroke="#22c55e" stroke-width="1.3" />
-                    <text x="733" y="79" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">等价于 o.Inner.Double()</text>
-                    <text x="733" y="99" text-anchor="middle" font-size="11.5" fill="#14532d">i 是 Inner，内部调 i.IntPrinter</text>
+                    <rect x="618" y="56" width="230" height="56" rx="6" fill="#dcfce7" stroke="#22c55e"
+                      stroke-width="1.3" />
+                    <text x="733" y="79" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">等价于
+                      o.Inner.Double()</text>
+                    <text x="733" y="99" text-anchor="middle" font-size="11.5" fill="#14532d">i 是 Inner，内部调
+                      i.IntPrinter</text>
 
                     <path d="M 733 112 L 733 140" stroke="#16a34a" stroke-width="1.6" />
                     <polygon points="729,137 733,145 737,137" fill="#16a34a" />
 
-                    <rect x="566" y="146" width="282" height="48" rx="6" fill="#ffffff" stroke="#22c55e" stroke-width="1.4" />
-                    <text x="707" y="167" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">直接执行 Inner.IntPrinter</text>
-                    <text x="707" y="185" text-anchor="middle" font-size="11.5" fill="#14532d">输出："Inner: 20"（完全看不见 Outer）</text>
+                    <rect x="566" y="146" width="282" height="48" rx="6" fill="#ffffff" stroke="#22c55e"
+                      stroke-width="1.4" />
+                    <text x="707" y="167" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">直接执行
+                      Inner.IntPrinter</text>
+                    <text x="707" y="185" text-anchor="middle" font-size="11.5" fill="#14532d">输出："Inner: 20"（完全看不见
+                      Outer）</text>
                   </svg>
                 </figure>
 
                 <p><strong>关于结构体嵌入与方法调用的两个关键结论：</strong></p>
                 <ul>
-                  <li><strong>不会按子类动态回调（无动态派发，Dynamic Dispatch）</strong>：在 Python / TS 的继承里，父类方法调 <code>self.int_printer()</code> 时，运行时会按实际子类对象跳去执行子类重写的方法；而 Go 的 <code>Outer</code> 只是包了一个 <code>Inner</code> 字段，编译器替你省掉了写 <code>.Inner</code> 的转发代码。<code>Inner.Double()</code> 的接收者永远是 <code>Inner</code>，不知道自己被嵌入了，因此绝对不会回调外层的 <code>Outer.IntPrinter</code>。</li>
-                  <li><strong>嵌入方法会计入外层的方法集</strong>：虽然具体类型之间不能直接替换，但只要 <code>Inner</code> 满足某个接口，嵌入了 <code>Inner</code> 的 <code>Outer</code> 也会自动满足这个接口。</li>
+                  <li><strong>不会按子类动态回调（无动态派发，Dynamic Dispatch）</strong>：在 Python / TS 的继承里，父类方法调
+                    <code>self.int_printer()</code> 时，运行时会按实际子类对象跳去执行子类重写的方法；而 Go 的 <code>Outer</code> 只是包了一个
+                    <code>Inner</code> 字段，编译器替你省掉了写 <code>.Inner</code> 的转发代码。<code>Inner.Double()</code> 的接收者永远是
+                    <code>Inner</code>，不知道自己被嵌入了，因此绝对不会回调外层的 <code>Outer.IntPrinter</code>。</li>
+                  <li><strong>嵌入方法会计入外层的方法集</strong>：虽然具体类型之间不能直接替换，但只要 <code>Inner</code> 满足某个接口，嵌入了 <code>Inner</code>
+                    的 <code>Outer</code> 也会自动满足这个接口。</li>
                 </ul>
               </div>
             </div>
@@ -858,7 +952,11 @@ func main() {
 }</code></pre>
                 </figure>
 
-                <p>方法后面不写返回值类型（如下面的 <code>Increment()</code>），表示该方法<strong>没有返回值</strong>（等价于 TS / C 的 <code>void</code>），并不是“任意返回值都能匹配”——如果实现方写成 <code>Increment() int</code>，会因为签名不一致而不满足这个接口。只要某个具体类型的<strong>方法集</strong>包含了接口要求的全部方法，它就<strong>自动满足该接口</strong>——不需要写任何类似 <code>implements</code> 的声明。例如标准库 <code>fmt.Stringer</code> 只要求一个 <code>String() string</code> 方法；下面用同时带有值方法和指针方法的 <code>Counter</code> 做完整验证：</p>
+                <p>方法后面不写返回值类型（如下面的 <code>Increment()</code>），表示该方法<strong>没有返回值</strong>（等价于 TS / C 的
+                  <code>void</code>），并不是“任意返回值都能匹配”——如果实现方写成
+                  <code>Increment() int</code>，会因为签名不一致而不满足这个接口。只要某个具体类型的<strong>方法集</strong>包含了接口要求的全部方法，它就<strong>自动满足该接口</strong>——不需要写任何类似
+                  <code>implements</code> 的声明。例如标准库 <code>fmt.Stringer</code> 只要求一个 <code>String() string</code>
+                  方法；下面用同时带有值方法和指针方法的 <code>Counter</code> 做完整验证：</p>
 
                 <figure class="am-codeblock">
                   <figcaption class="am-code-head"><span class="am-code-title">值实例与指针实例满足接口的差异</span><span
@@ -897,8 +995,13 @@ func main() {
 
                 <p><strong>这段代码解释了第 2.2 节“方法集”为什么重要：</strong></p>
                 <ul>
-                  <li><strong>为什么 <code>valueCounter.Increment()</code> 能直接调用，却不能赋给 <code>Incrementer</code>？</strong>把值 <code>valueCounter</code> 装进接口变量时，装进去的是它的一份拷贝，编译器没法对这份拷贝取地址；就算强行调指针方法，改完也影响不到外面的 <code>valueCounter</code>。因此接口赋值严格按第 2.2 节的方法集来判：<strong>值类型 <code>T</code> 只满足由值方法组成的接口；指针类型 <code>*T</code> 同时满足值方法和指针方法组成的接口</strong>。</li>
-                  <li><strong>命名惯例</strong>：单方法接口通常按动词加 <code>-er</code> 命名，例如 <code>fmt.Stringer</code>、<code>io.Reader</code>、<code>io.Writer</code>、<code>io.Closer</code>、<code>json.Marshaler</code>、<code>http.Handler</code>。</li>
+                  <li><strong>为什么 <code>valueCounter.Increment()</code> 能直接调用，却不能赋给 <code>Incrementer</code>？</strong>把值
+                    <code>valueCounter</code> 装进接口变量时，装进去的是它的一份拷贝，编译器没法对这份拷贝取地址；就算强行调指针方法，改完也影响不到外面的
+                    <code>valueCounter</code>。因此接口赋值严格按第 2.2 节的方法集来判：<strong>值类型 <code>T</code> 只满足由值方法组成的接口；指针类型
+                      <code>*T</code> 同时满足值方法和指针方法组成的接口</strong>。</li>
+                  <li><strong>命名惯例</strong>：单方法接口通常按动词加 <code>-er</code> 命名，例如
+                    <code>fmt.Stringer</code>、<code>io.Reader</code>、<code>io.Writer</code>、<code>io.Closer</code>、<code>json.Marshaler</code>、<code>http.Handler</code>。
+                  </li>
                 </ul>
 
                 <h4>4.2 不用写 <code>implements</code> 的好处：对比 Python / TS / Java 与装饰器组合</h4>
@@ -936,7 +1039,8 @@ func main() {
                   </table>
                 </div>
 
-                <p>看一段典型的 Go 解耦写法：实现方 <code>LogicProvider</code> 对接口一无所知，调用方 <code>Client</code> 按自己需要定义最小接口 <code>Logic</code>：</p>
+                <p>看一段典型的 Go 解耦写法：实现方 <code>LogicProvider</code> 对接口一无所知，调用方 <code>Client</code> 按自己需要定义最小接口
+                  <code>Logic</code>：</p>
 
                 <figure class="am-codeblock">
                   <figcaption class="am-code-head"><span class="am-code-title">调用方按需定义接口，实现方零耦合</span><span
@@ -969,11 +1073,14 @@ func main() {
 }</code></pre>
                 </figure>
 
-                <p>上例中，<code>LogicProvider</code> 既没引用也没声明 <code>Logic</code> 接口；只要它具备签名为 <code>Process(data string) string</code> 的方法，就可以直接赋给 <code>Client.L</code>。</p>
+                <p>上例中，<code>LogicProvider</code> 既没引用也没声明 <code>Logic</code> 接口；只要它具备签名为
+                  <code>Process(data string) string</code> 的方法，就可以直接赋给 <code>Client.L</code>。</p>
 
                 <div class="am-callout am-callout--ok">
                   <div class="am-callout-title">接口归调用方定义，而不是由实现方提前打包</div>
-                  <p>在 Java 里习惯先写 <code>UserService</code> 接口再写 <code>UserServiceImpl</code>；在 Go 里反过来：<strong>具体类型直接写结构体，谁用它、谁按自己需要的最小方法集定义接口</strong>。具体类型拥有额外方法完全没关系——比如一个类型有 5 个方法，调用方只关心其中 1 个，接口就只写这 1 个方法。</p>
+                  <p>在 Java 里习惯先写 <code>UserService</code> 接口再写 <code>UserServiceImpl</code>；在 Go
+                    里反过来：<strong>具体类型直接写结构体，谁用它、谁按自己需要的最小方法集定义接口</strong>。具体类型拥有额外方法完全没关系——比如一个类型有 5 个方法，调用方只关心其中 1
+                    个，接口就只写这 1 个方法。</p>
                 </div>
 
                 <p>当行为高度通用时，优先复用<strong>标准库接口</strong>。标准库里的核心接口就像积木一样，支持<strong>接口嵌入接口</strong>来组合更大能力：</p>
@@ -997,8 +1104,10 @@ type ReadCloser interface {
 }</code></pre>
                 </figure>
 
-                <p><code>io.ReadCloser</code> 把 <code>Reader</code> 和 <code>Closer</code> 嵌入拼在一起，任何同时实现了 <code>Read</code> 和 <code>Close</code> 的类型就自动满足它。同理，结构体里也可以直接嵌入接口（第 15 章写单元测试替身时会用到）。</p>
-                <p>围绕 <code>io.Reader</code> 这类小接口，还能很自然地写出<strong>装饰器模式（Decorator）</strong>——接收一个 <code>io.Reader</code>，包装后返回另一个满足 <code>io.Reader</code> 的类型：</p>
+                <p><code>io.ReadCloser</code> 把 <code>Reader</code> 和 <code>Closer</code> 嵌入拼在一起，任何同时实现了
+                  <code>Read</code> 和 <code>Close</code> 的类型就自动满足它。同理，结构体里也可以直接嵌入接口（第 15 章写单元测试替身时会用到）。</p>
+                <p>围绕 <code>io.Reader</code> 这类小接口，还能很自然地写出<strong>装饰器模式（Decorator）</strong>——接收一个
+                  <code>io.Reader</code>，包装后返回另一个满足 <code>io.Reader</code> 的类型：</p>
 
                 <figure class="am-codeblock">
                   <figcaption class="am-code-head"><span class="am-code-title">复用 io.Reader 实现装饰器链式包装</span><span
@@ -1036,23 +1145,33 @@ func processGzipFile(fileName string) error {
 }</code></pre>
                 </figure>
 
-                <p>标准库里的 <code>gzip.NewReader</code>、<code>bufio.NewReader</code>、<code>io.LimitReader</code> 都遵循同一套路：输入 <code>io.Reader</code>、输出满足 <code>io.Reader</code> 的包装对象。这样就能按需叠加解压、缓冲、限流等能力，而下游 <code>process(r io.Reader)</code> 一行代码不用改。</p>
+                <p>标准库里的 <code>gzip.NewReader</code>、<code>bufio.NewReader</code>、<code>io.LimitReader</code> 都遵循同一套路：输入
+                  <code>io.Reader</code>、输出满足 <code>io.Reader</code> 的包装对象。这样就能按需叠加解压、缓冲、限流等能力，而下游
+                  <code>process(r io.Reader)</code> 一行代码不用改。</p>
 
                 <h4>4.3 核心设计准则：接收接口，返回具体结构体</h4>
-                <p>Go 社区最常被引用的一条 API 设计口诀是 <strong>Accept interfaces, return structs（接收接口，返回具体类型）</strong>，背后的工程原因非常实在：</p>
+                <p>Go 社区最常被引用的一条 API 设计口诀是 <strong>Accept interfaces, return structs（接收接口，返回具体类型）</strong>，背后的工程原因非常实在：
+                </p>
                 <ul>
-                  <li><strong>为什么参数接收接口？</strong>调用方清晰声明最小依赖，可以自由切换真实实现（如磁盘文件、HTTP 响应体）和测试替身（如内存缓冲 <code>bytes.Buffer</code>）。</li>
-                  <li><strong>为什么返回值返回具体结构体？</strong>为了<strong>向后兼容演进</strong>。如果函数返回具体结构体，后续版本给它加新字段或新方法，老调用方一行不用改就能继续编译。但如果函数返回的是对外公开的接口，一旦后续给接口加了新方法，凡是外部自己实现过该接口的代码（包括调用方在单元测试里写的 Mock / Stub 替身）都会因缺少新方法直接编译失败。</li>
+                  <li><strong>为什么参数接收接口？</strong>调用方清晰声明最小依赖，可以自由切换真实实现（如磁盘文件、HTTP 响应体）和测试替身（如内存缓冲
+                    <code>bytes.Buffer</code>）。</li>
+                  <li>
+                    <strong>为什么返回值返回具体结构体？</strong>为了<strong>向后兼容演进</strong>。如果函数返回具体结构体，后续版本给它加新字段或新方法，老调用方一行不用改就能继续编译。但如果函数返回的是对外公开的接口，一旦后续给接口加了新方法，凡是外部自己实现过该接口的代码（包括调用方在单元测试里写的
+                    Mock / Stub 替身）都会因缺少新方法直接编译失败。</li>
                 </ul>
 
                 <p><strong>3 个合理打破这条规则的例外：</strong></p>
                 <ol>
-                  <li><strong>内置 <code>error</code> 接口</strong>：函数可能返回多种具体错误类型，必须统一通过 <code>error</code> 接口返回（详见第 9 章）。</li>
-                  <li><strong>必须按输入返回不同具体类型的场景</strong>：如词法/语法解析器返回多种 Token 节点；如果能拆成独立工厂函数（如 <code>NewMySQLStore</code>、<code>NewPostgresStore</code>），优先拆分，拆不开才返回接口。</li>
+                  <li><strong>内置 <code>error</code> 接口</strong>：函数可能返回多种具体错误类型，必须统一通过 <code>error</code> 接口返回（详见第 9 章）。
+                  </li>
+                  <li><strong>必须按输入返回不同具体类型的场景</strong>：如词法/语法解析器返回多种 Token 节点；如果能拆成独立工厂函数（如
+                    <code>NewMySQLStore</code>、<code>NewPostgresStore</code>），优先拆分，拆不开才返回接口。</li>
                   <li><strong>标准库底层插件协议</strong>：如 <code>database/sql/driver</code> 需要定义一整套给第三方数据库驱动实现的契约。</li>
                 </ol>
 
-                <p><strong>关于性能权衡：</strong>返回具体结构体通常留在栈上，有助于减少堆分配；但<strong>把值传给接口类型的参数往往会触发堆逃逸</strong>（第 6 章讨论过）。工程上的正确做法是<strong>先保证接口清晰易维护，不要凭直觉过早优化</strong>；只有通过性能剖析（Profiling）确认为热路径接口分配瓶颈时，再把该热点函数改成接收具体类型。</p>
+                <p><strong>关于性能权衡：</strong>返回具体结构体通常留在栈上，有助于减少堆分配；但<strong>把值传给接口类型的参数往往会触发堆逃逸</strong>（第 6
+                  章讨论过）。工程上的正确做法是<strong>先保证接口清晰易维护，不要凭直觉过早优化</strong>；只有通过性能剖析（Profiling）确认为热路径接口分配瓶颈时，再把该热点函数改成接收具体类型。
+                </p>
               </div>
             </div>
           </section>
@@ -1090,7 +1209,9 @@ func main() {
 }</code></pre>
                 </figure>
 
-                <p>理解原因只需记住一个事实：<strong>在 Go 运行时，每个接口变量底层都是一个“两字段结构体”——一个指针记录具体类型，另一个指针记录具体数据值</strong>。只有当<strong>类型字段和数据字段同时为 <code>nil</code></strong> 时，接口才等于 <code>nil</code>。</p>
+                <p>理解原因只需记住一个事实：<strong>在 Go
+                    运行时，每个接口变量底层都是一个“两字段结构体”——一个指针记录具体类型，另一个指针记录具体数据值</strong>。只有当<strong>类型字段和数据字段同时为
+                    <code>nil</code></strong> 时，接口才等于 <code>nil</code>。</p>
 
                 <figure class="am-diagram am-flow">
                   <svg class="lesson-svg" viewBox="0 0 880 236" width="880" height="236"
@@ -1098,79 +1219,119 @@ func main() {
                     role="img" aria-label="Go 接口底层双字段结构的三种状态：零值 nil 接口、装着 nil 指针的非 nil 接口、正常非 nil 接口"
                     xmlns="http://www.w3.org/2000/svg">
                     <!-- State 1 -->
-                    <rect x="16" y="16" width="268" height="204" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4" />
-                    <text x="150" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="#334155">1. 零值接口（真正的 nil）</text>
-                    <text x="150" y="61" text-anchor="middle" font-size="11.5" fill="#64748b">var incrementer Incrementer</text>
+                    <rect x="16" y="16" width="268" height="204" rx="10" fill="#f8fafc" stroke="#94a3b8"
+                      stroke-width="1.4" />
+                    <text x="150" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="#334155">1.
+                      零值接口（真正的 nil）</text>
+                    <text x="150" y="61" text-anchor="middle" font-size="11.5" fill="#64748b">var incrementer
+                      Incrementer</text>
 
-                    <rect x="30" y="76" width="120" height="52" rx="5" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2" />
+                    <rect x="30" y="76" width="120" height="52" rx="5" fill="#e2e8f0" stroke="#94a3b8"
+                      stroke-width="1.2" />
                     <text x="90" y="96" text-anchor="middle" font-size="11" fill="#475569">type（具体类型）</text>
-                    <text x="90" y="116" text-anchor="middle" font-size="12.5" font-weight="700" fill="#334155">nil</text>
+                    <text x="90" y="116" text-anchor="middle" font-size="12.5" font-weight="700"
+                      fill="#334155">nil</text>
 
-                    <rect x="150" y="76" width="120" height="52" rx="5" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2" />
+                    <rect x="150" y="76" width="120" height="52" rx="5" fill="#e2e8f0" stroke="#94a3b8"
+                      stroke-width="1.2" />
                     <text x="210" y="96" text-anchor="middle" font-size="11" fill="#475569">value（数据指针）</text>
-                    <text x="210" y="116" text-anchor="middle" font-size="12.5" font-weight="700" fill="#334155">nil</text>
+                    <text x="210" y="116" text-anchor="middle" font-size="12.5" font-weight="700"
+                      fill="#334155">nil</text>
 
-                    <text x="150" y="162" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">incrementer == nil → true</text>
-                    <text x="150" y="186" text-anchor="middle" font-size="11.5" fill="#dc2626">incrementer.Increment() → panic</text>
+                    <text x="150" y="162" text-anchor="middle" font-size="12" font-weight="700"
+                      fill="#166534">incrementer == nil → true</text>
+                    <text x="150" y="186" text-anchor="middle" font-size="11.5" fill="#dc2626">incrementer.Increment() →
+                      panic</text>
                     <text x="150" y="204" text-anchor="middle" font-size="11" fill="#64748b">不知道具体类型，找不到方法表</text>
 
                     <!-- State 2 -->
-                    <rect x="306" y="16" width="268" height="204" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.4" />
-                    <text x="440" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="#991b1b">2. 装着 nil 指针的接口（大坑）</text>
-                    <text x="440" y="61" text-anchor="middle" font-size="11.5" fill="#7f1d1d">incrementer = pointerCounter</text>
+                    <rect x="306" y="16" width="268" height="204" rx="10" fill="#fef2f2" stroke="#fca5a5"
+                      stroke-width="1.4" />
+                    <text x="440" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="#991b1b">2. 装着 nil
+                      指针的接口（大坑）</text>
+                    <text x="440" y="61" text-anchor="middle" font-size="11.5" fill="#7f1d1d">incrementer =
+                      pointerCounter</text>
 
-                    <rect x="320" y="76" width="120" height="52" rx="5" fill="#fee2e2" stroke="#ef4444" stroke-width="1.3" />
+                    <rect x="320" y="76" width="120" height="52" rx="5" fill="#fee2e2" stroke="#ef4444"
+                      stroke-width="1.3" />
                     <text x="380" y="96" text-anchor="middle" font-size="11" fill="#991b1b">type（具体类型）</text>
-                    <text x="380" y="116" text-anchor="middle" font-size="12.5" font-weight="700" fill="#991b1b">*Counter</text>
+                    <text x="380" y="116" text-anchor="middle" font-size="12.5" font-weight="700"
+                      fill="#991b1b">*Counter</text>
 
-                    <rect x="440" y="76" width="120" height="52" rx="5" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.2" />
+                    <rect x="440" y="76" width="120" height="52" rx="5" fill="#e2e8f0" stroke="#94a3b8"
+                      stroke-width="1.2" />
                     <text x="500" y="96" text-anchor="middle" font-size="11" fill="#475569">value（数据指针）</text>
-                    <text x="500" y="116" text-anchor="middle" font-size="12.5" font-weight="700" fill="#334155">nil</text>
+                    <text x="500" y="116" text-anchor="middle" font-size="12.5" font-weight="700"
+                      fill="#334155">nil</text>
 
-                    <text x="440" y="162" text-anchor="middle" font-size="12" font-weight="700" fill="#dc2626">incrementer == nil → false！</text>
-                    <text x="440" y="186" text-anchor="middle" font-size="11.5" fill="#92400e">能进入 (*Counter).Increment()</text>
-                    <text x="440" y="204" text-anchor="middle" font-size="11" fill="#7f1d1d">但方法体没判 nil 时内部仍会 panic</text>
+                    <text x="440" y="162" text-anchor="middle" font-size="12" font-weight="700"
+                      fill="#dc2626">incrementer == nil → false！</text>
+                    <text x="440" y="186" text-anchor="middle" font-size="11.5" fill="#92400e">能进入
+                      (*Counter).Increment()</text>
+                    <text x="440" y="204" text-anchor="middle" font-size="11" fill="#7f1d1d">但方法体没判 nil 时内部仍会
+                      panic</text>
 
                     <!-- State 3 -->
-                    <rect x="596" y="16" width="268" height="204" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1.4" />
-                    <text x="730" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">3. 正常非 nil 接口</text>
-                    <text x="730" y="61" text-anchor="middle" font-size="11.5" fill="#15803d">incrementer = &amp;Counter{}</text>
+                    <rect x="596" y="16" width="268" height="204" rx="10" fill="#f0fdf4" stroke="#86efac"
+                      stroke-width="1.4" />
+                    <text x="730" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">3. 正常非 nil
+                      接口</text>
+                    <text x="730" y="61" text-anchor="middle" font-size="11.5" fill="#15803d">incrementer =
+                      &amp;Counter{}</text>
 
-                    <rect x="610" y="76" width="120" height="52" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.3" />
+                    <rect x="610" y="76" width="120" height="52" rx="5" fill="#dcfce7" stroke="#22c55e"
+                      stroke-width="1.3" />
                     <text x="670" y="96" text-anchor="middle" font-size="11" fill="#166534">type（具体类型）</text>
-                    <text x="670" y="116" text-anchor="middle" font-size="12.5" font-weight="700" fill="#166534">*Counter</text>
+                    <text x="670" y="116" text-anchor="middle" font-size="12.5" font-weight="700"
+                      fill="#166534">*Counter</text>
 
-                    <rect x="730" y="76" width="120" height="52" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.3" />
+                    <rect x="730" y="76" width="120" height="52" rx="5" fill="#dcfce7" stroke="#22c55e"
+                      stroke-width="1.3" />
                     <text x="790" y="96" text-anchor="middle" font-size="11" fill="#166534">value（数据指针）</text>
-                    <text x="790" y="116" text-anchor="middle" font-size="12.5" font-weight="700" fill="#166534">0x1400001...</text>
+                    <text x="790" y="116" text-anchor="middle" font-size="12.5" font-weight="700"
+                      fill="#166534">0x1400001...</text>
 
-                    <text x="730" y="162" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">incrementer == nil → false</text>
-                    <text x="730" y="186" text-anchor="middle" font-size="11.5" fill="#15803d">正常调用 incrementer.Increment()</text>
+                    <text x="730" y="162" text-anchor="middle" font-size="12" font-weight="700"
+                      fill="#166534">incrementer == nil → false</text>
+                    <text x="730" y="186" text-anchor="middle" font-size="11.5" fill="#15803d">正常调用
+                      incrementer.Increment()</text>
                     <text x="730" y="204" text-anchor="middle" font-size="11" fill="#166534">类型与数据均有效</text>
                   </svg>
                 </figure>
 
                 <p><strong>把双字段模型记牢，立刻看清三件事：</strong></p>
                 <ul>
-                  <li><strong>为什么 Go 不把 <code>{*Counter, nil}</code> 算成 <code>nil</code>？调用它又会发生什么？</strong>Go 允许对 <code>nil</code> 指针调用指针方法（见第 2.2 节）。因为 <code>type</code> 槽位已经记着 <code>*Counter</code>，调用 <code>incrementer.Increment()</code> <strong>能进入方法体</strong>（把 <code>c = nil</code> 传进去）；最终崩不崩取决于方法体里有没有判 <code>c == nil</code>——上例 <code>c.total++</code> 没判空会在方法体内部 <code>panic</code>，若写了 <code>if c == nil { return }</code> 则安全运行。相比之下，真正的 <code>nil</code> 接口（状态 1）连方法表都找不到，在调用点当场 <code>panic</code>。</li>
-                  <li><strong>最容易在返回 <code>error</code> 时踩雷</strong>：<code>error</code> 是接口类型。如果函数里声明了具体指针 <code>var customErr *MyError</code>，没出错时直接 <code>return customErr</code>，调用方检查 <code>if err != nil</code> 会得到 <code>true</code>。没出错时永远要显式写 <code>return nil</code>。</li>
-                  <li><strong>无法直接判断非 <code>nil</code> 接口里面的值是不是 <code>nil</code></strong>：如果不知道接口里藏的具体类型，只能用标准库 <code>reflect</code> 反射检查（详见第 16 章）。</li>
+                  <li><strong>为什么 Go 不把 <code>{*Counter, nil}</code> 算成 <code>nil</code>？调用它又会发生什么？</strong>Go 允许对
+                    <code>nil</code> 指针调用指针方法（见第 2.2 节）。因为 <code>type</code> 槽位已经记着 <code>*Counter</code>，调用
+                    <code>incrementer.Increment()</code> <strong>能进入方法体</strong>（把 <code>c = nil</code>
+                    传进去）；最终崩不崩取决于方法体里有没有判 <code>c == nil</code>——上例 <code>c.total++</code> 没判空会在方法体内部
+                    <code>panic</code>，若写了 <code>if c == nil { return }</code> 则安全运行。相比之下，真正的 <code>nil</code> 接口（状态
+                    1）连方法表都找不到，在调用点当场 <code>panic</code>。</li>
+                  <li><strong>最容易在返回 <code>error</code> 时踩雷</strong>：<code>error</code> 是接口类型。如果函数里声明了具体指针
+                    <code>var customErr *MyError</code>，没出错时直接 <code>return customErr</code>，调用方检查
+                    <code>if err != nil</code> 会得到 <code>true</code>。没出错时永远要显式写 <code>return nil</code>。</li>
+                  <li><strong>无法直接判断非 <code>nil</code> 接口里面的值是不是 <code>nil</code></strong>：如果不知道接口里藏的具体类型，只能用标准库
+                    <code>reflect</code> 反射检查（详见第 16 章）。</li>
                 </ul>
 
                 <div class="am-callout am-callout--warn">
                   <div class="am-callout-title">大坑 2：慎用接口的 <code>==</code> / <code>!=</code>，更慎用接口做 Map 的 Key</div>
                   <ul>
-                    <li><strong>编译通过，运行时可能直接 <code>panic</code></strong>：两个接口用 <code>==</code> 比较时，会先比具体类型再比具体值。如果它们装了同一个<strong>不可比较类型</strong>（如切片、Map 或含切片的结构体），编译器拦不住，运行时当场崩溃；把不可比较类型写进 <code>map[SomeInterface]int</code> 当 Key 也会立刻 <code>panic</code>。</li>
-                    <li><strong>无法在语法上限制谁来实现接口</strong>：哪怕现在所有实现都可比较，以后别人新增带切片字段的实现传进来就会线上崩溃。若确实必须比较未知接口，先判 <code>== nil</code>，非空时用 <code>reflect.ValueOf(d).Comparable()</code> 提前探测。</li>
+                    <li><strong>编译通过，运行时可能直接 <code>panic</code></strong>：两个接口用 <code>==</code>
+                      比较时，会先比具体类型再比具体值。如果它们装了同一个<strong>不可比较类型</strong>（如切片、Map 或含切片的结构体），编译器拦不住，运行时当场崩溃；把不可比较类型写进
+                      <code>map[SomeInterface]int</code> 当 Key 也会立刻 <code>panic</code>。</li>
+                    <li><strong>无法在语法上限制谁来实现接口</strong>：哪怕现在所有实现都可比较，以后别人新增带切片字段的实现传进来就会线上崩溃。若确实必须比较未知接口，先判
+                      <code>== nil</code>，非空时用 <code>reflect.ValueOf(d).Comparable()</code> 提前探测。</li>
                   </ul>
                 </div>
 
                 <details class="am-fold am-fold--note">
-                  <summary><span class="am-fold-tag">完整复现</span>接口相等比较的三种结果与运行时 <code>panic</code> 示例（<code>DoublerCompare</code>）</summary>
+                  <summary><span class="am-fold-tag">完整复现</span>接口相等比较的三种结果与运行时 <code>panic</code>
+                    示例（<code>DoublerCompare</code>）</summary>
                   <div class="am-fold-body">
                     <figure class="am-codeblock">
-                      <figcaption class="am-code-head"><span class="am-code-title">接口相等比较的三种结果（含运行时 panic 陷阱）</span><span
-                          class="am-code-lang">go</span></figcaption>
+                      <figcaption class="am-code-head"><span class="am-code-title">接口相等比较的三种结果（含运行时 panic
+                          陷阱）</span><span class="am-code-lang">go</span></figcaption>
                       <pre class="am-code"><code data-lang="go">type Doubler interface {
 	Double()
 }
@@ -1210,7 +1371,9 @@ func main() {
                 </details>
 
                 <h4>5.2 空接口 <code>any</code>：更像 TypeScript 的 <code>unknown</code>，尽量少用</h4>
-                <p>Go 里没有要求任何方法的接口写作 <code>interface{}</code>，即<strong>空接口</strong>——因为所有类型都至少实现了 0 个方法，所以任何值都能装进它。<strong>新代码一律用预声明别名 <code>any</code></strong>（底层定义就是 <code>type any = interface{}</code>），老代码里看到 <code>interface{}</code> 知道两者完全等价即可：</p>
+                <p>Go 里没有要求任何方法的接口写作 <code>interface{}</code>，即<strong>空接口</strong>——因为所有类型都至少实现了 0
+                  个方法，所以任何值都能装进它。<strong>新代码一律用预声明别名 <code>any</code></strong>（底层定义就是
+                  <code>type any = interface{}</code>），老代码里看到 <code>interface{}</code> 知道两者完全等价即可：</p>
 
                 <figure class="am-codeblock">
                   <figcaption class="am-code-head"><span class="am-code-title">any 可装任意值，常见于解析结构不固定的 JSON</span><span
@@ -1234,11 +1397,16 @@ if err := json.Unmarshal(contents, &amp;data); err != nil {
 }</code></pre>
                 </figure>
 
-                <p><strong>写给 TypeScript 工程师的关键校准：</strong>Go 的 <code>any</code> 虽然叫 <code>any</code>，但行为<strong>更像 TS 的 <code>unknown</code></strong>。装进 <code>any</code> 后，编译器不再允许你对它做任何运算或调用任何方法（比如 <code>v + 1</code> 直接编译报错），必须先把它还原成具体类型才能操作。</p>
-                <p><strong>使用原则：</strong>日常写业务代码<strong>尽量避开 <code>any</code></strong>，它只适合两种场景：解析结构不固定的外部数据（如动态 JSON），以及底层依赖反射的通用库（如 <code>fmt.Println</code>、<code>json.Unmarshal</code>）。早期 Go 没有泛型时，标准库 <code>container/list</code> 等通用容器曾被迫用 <code>any</code>；现在写通用数据结构一律改用泛型（详见第 8 章）。</p>
+                <p><strong>写给 TypeScript 工程师的关键校准：</strong>Go 的 <code>any</code> 虽然叫 <code>any</code>，但行为<strong>更像 TS 的
+                    <code>unknown</code></strong>。装进 <code>any</code> 后，编译器不再允许你对它做任何运算或调用任何方法（比如 <code>v + 1</code>
+                  直接编译报错），必须先把它还原成具体类型才能操作。</p>
+                <p><strong>使用原则：</strong>日常写业务代码<strong>尽量避开 <code>any</code></strong>，它只适合两种场景：解析结构不固定的外部数据（如动态
+                  JSON），以及底层依赖反射的通用库（如 <code>fmt.Println</code>、<code>json.Unmarshal</code>）。早期 Go 没有泛型时，标准库
+                  <code>container/list</code> 等通用容器曾被迫用 <code>any</code>；现在写通用数据结构一律改用泛型（详见第 8 章）。</p>
 
                 <h4>5.3 类型断言（Type Assertion）与 Type Switch</h4>
-                <p>要从一个接口变量里取出它背后的具体类型，或者检查它是否同时满足另一个接口，Go 提供两种工具：<strong>类型断言</strong>和<strong>Type Switch</strong>。</p>
+                <p>要从一个接口变量里取出它背后的具体类型，或者检查它是否同时满足另一个接口，Go 提供两种工具：<strong>类型断言</strong>和<strong>Type Switch</strong>。
+                </p>
 
                 <p><strong>1. 类型断言：<code>val, ok := iface.(TargetType)</code></strong></p>
                 <figure class="am-codeblock">
@@ -1266,8 +1434,12 @@ fmt.Println(num + 1)</code></pre>
 
                 <p><strong>类型断言的 3 条要点：</strong></p>
                 <ul>
-                  <li><strong>必须精确匹配具体类型（或另一个接口）</strong>：接口底层的 <code>type</code> 槽位记的是确切类型 <code>MyInt</code>，而不是它的底层类型 <code>int</code>，因此 <code>i.(int)</code> 依然失败。如果要检查接口是否同时满足另一个接口（例如 <code>r.(io.Writer)</code>），写法完全一样。</li>
-                  <li><strong>永远优先写 <code>v, ok := i.(T)</code></strong>：断言失败时 <code>ok</code> 为 <code>false</code>、<code>v</code> 为目标类型的零值，不会触发 <code>panic</code>。哪怕当下确信类型不会错，未来代码重构或被复用时一旦传入意外类型，单返回值写法就会直接把进程搞崩。</li>
+                  <li><strong>必须精确匹配具体类型（或另一个接口）</strong>：接口底层的 <code>type</code> 槽位记的是确切类型 <code>MyInt</code>，而不是它的底层类型
+                    <code>int</code>，因此 <code>i.(int)</code> 依然失败。如果要检查接口是否同时满足另一个接口（例如
+                    <code>r.(io.Writer)</code>），写法完全一样。</li>
+                  <li><strong>永远优先写 <code>v, ok := i.(T)</code></strong>：断言失败时 <code>ok</code> 为
+                    <code>false</code>、<code>v</code> 为目标类型的零值，不会触发
+                    <code>panic</code>。哪怕当下确信类型不会错，未来代码重构或被复用时一旦传入意外类型，单返回值写法就会直接把进程搞崩。</li>
                   <li><strong>分清“类型转换 <code>T(x)</code>”和“类型断言 <code>i.(T)</code>”</strong>，两者长得像但干的完全不是一件事：</li>
                 </ul>
 
@@ -1351,16 +1523,24 @@ func doThings(i any) {
 
                 <p><strong>Type Switch 的 4 个细节：</strong></p>
                 <ul>
-                  <li><strong><code>.(type)</code> 只能在 <code>switch</code> 里使用，且不限于 <code>any</code></strong>：这里的 <code>type</code> 是固定语法关键字，不能单独写在普通赋值语句里（如 <code>t := i.(type)</code> 会编译报错）；任意接口变量（如 <code>io.Reader</code>、<code>error</code>）都能做 Type Switch。</li>
-                  <li><strong>同名赋值 <code>switch i := i.(type)</code> 是推荐惯用法</strong>：第 4 章强调平时要避免内层同名变量盖住外层，但 Type Switch 是极少数例外。写成 <code>i := i.(type)</code> 可以防止在分支里误用还没收窄类型的外层变量（上例为区分注释才写成 <code>j</code>）。</li>
-                  <li><strong>多类型分支和 <code>default</code> 保持原接口类型</strong>：单类型 <code>case int:</code> 会把变量收窄为 <code>int</code>。而在 <code>case nil:</code>、多类型 <code>case bool, rune:</code> 以及 <code>default:</code> 里，变量类型与原接口一致（原接口是 <code>any</code> 就是 <code>any</code>，原接口是 <code>io.Reader</code> 就是 <code>io.Reader</code>）。</li>
-                  <li><strong>禁止使用 <code>fallthrough</code></strong>：和普通 <code>switch</code> 不同，Type Switch 不允许写 <code>fallthrough</code>。</li>
+                  <li><strong><code>.(type)</code> 只能在 <code>switch</code> 里使用，且不限于 <code>any</code></strong>：这里的
+                    <code>type</code> 是固定语法关键字，不能单独写在普通赋值语句里（如 <code>t := i.(type)</code> 会编译报错）；任意接口变量（如
+                    <code>io.Reader</code>、<code>error</code>）都能做 Type Switch。</li>
+                  <li><strong>同名赋值 <code>switch i := i.(type)</code> 是推荐惯用法</strong>：第 4 章强调平时要避免内层同名变量盖住外层，但 Type
+                    Switch 是极少数例外。写成 <code>i := i.(type)</code> 可以防止在分支里误用还没收窄类型的外层变量（上例为区分注释才写成 <code>j</code>）。</li>
+                  <li><strong>多类型分支和 <code>default</code> 保持原接口类型</strong>：单类型 <code>case int:</code> 会把变量收窄为
+                    <code>int</code>。而在 <code>case nil:</code>、多类型 <code>case bool, rune:</code> 以及
+                    <code>default:</code> 里，变量类型与原接口一致（原接口是 <code>any</code> 就是 <code>any</code>，原接口是
+                    <code>io.Reader</code> 就是 <code>io.Reader</code>）。</li>
+                  <li><strong>禁止使用 <code>fallthrough</code></strong>：和普通 <code>switch</code> 不同，Type Switch 不允许写
+                    <code>fallthrough</code>。</li>
                 </ul>
 
                 <h4>5.4 少用类型断言与 Type Switch：仅两类低频场景 + 装饰器盲区</h4>
                 <p>平时写业务代码，接口声明了什么方法就只调什么方法，<strong>不要习惯性地把接口强拆回具体类型</strong>。类型断言与 Type Switch 只适合两类低频场景：</p>
 
-                <p><strong>场景 1：探测可选接口（Optional Interfaces）</strong>——函数先按最基础的小接口工作，再偷偷探测传进来的具体类型有没有实现更强的新接口（用来提速或兼容新老版本 API）：</p>
+                <p><strong>场景 1：探测可选接口（Optional Interfaces）</strong>——函数先按最基础的小接口工作，再偷偷探测传进来的具体类型有没有实现更强的新接口（用来提速或兼容新老版本
+                  API）：</p>
                 <figure class="am-codeblock">
                   <figcaption class="am-code-head"><span class="am-code-title">标准库 io.Copy 探测可选接口跳过中间缓冲拷贝</span><span
                       class="am-code-lang">go</span></figcaption>
@@ -1377,22 +1557,31 @@ func copyBuffer(dst io.Writer, src io.Reader, buf []byte) (int64, error) {
 }</code></pre>
                 </figure>
 
-                <p>靠这种写法，<code>io.Copy</code> 对外保持极简的 <code>io.Reader</code> / <code>io.Writer</code> 签名，内部却能在具体类型支持 <code>io.WriterTo</code> 或 <code>io.ReaderFrom</code> 时省掉中间拷贝；标准库 <code>database/sql</code> 也用同一手法，在不破坏老数据库驱动的前提下探测支持超时取消的新接口。</p>
+                <p>靠这种写法，<code>io.Copy</code> 对外保持极简的 <code>io.Reader</code> / <code>io.Writer</code> 签名，内部却能在具体类型支持
+                  <code>io.WriterTo</code> 或 <code>io.ReaderFrom</code> 时省掉中间拷贝；标准库 <code>database/sql</code>
+                  也用同一手法，在不破坏老数据库驱动的前提下探测支持超时取消的新接口。</p>
 
                 <div class="am-callout am-callout--warn">
                   <div class="am-callout-title">可选接口的盲区：装饰器套壳与包装错误会让类型断言失效</div>
                   <ul>
-                    <li><strong>装饰器会遮住内层的可选接口</strong>：假设底层 <code>*os.File</code> 实现了 <code>io.WriterTo</code>，外面套一层只实现了 <code>Read</code> 的日志包装结构体后，<code>src.(io.WriterTo)</code> 断言就会失败，退回普通循环读写。</li>
-                    <li><strong>包装过的 <code>error</code> 禁止用类型断言拆包</strong>：Go 错误允许层层包装附加上下文，直接对 <code>err</code> 做断言或 Type Switch 匹配不到里层的真实错误，必须用标准库的 <code>errors.Is</code> 和 <code>errors.AsType</code>（或 <code>errors.As</code>，详见第 9 章）。</li>
+                    <li><strong>装饰器会遮住内层的可选接口</strong>：假设底层 <code>*os.File</code> 实现了 <code>io.WriterTo</code>，外面套一层只实现了
+                      <code>Read</code> 的日志包装结构体后，<code>src.(io.WriterTo)</code> 断言就会失败，退回普通循环读写。</li>
+                    <li><strong>包装过的 <code>error</code> 禁止用类型断言拆包</strong>：Go 错误允许层层包装附加上下文，直接对 <code>err</code> 做断言或
+                      Type Switch 匹配不到里层的真实错误，必须用标准库的 <code>errors.Is</code> 和 <code>errors.AsType</code>（或
+                      <code>errors.As</code>，详见第 9 章）。</li>
                   </ul>
                 </div>
 
-                <p><strong>场景 2：处理封闭集合的多形态数据（如语法树节点）</strong>——当一个接口只会由当前包内的固定几种类型实现时，用 Type Switch 分类处理。记住两条防漏规矩：<strong>① 必须写 <code>default</code> 分支</strong>（Go 不做联合类型穷尽检查，新增节点漏改分支时靠 <code>default</code> 立刻报错）；<strong>② 把接口和标记方法写成首字母小写（未导出）</strong>，防止包外冒出未知实现。</p>
+                <p><strong>场景 2：处理封闭集合的多形态数据（如语法树节点）</strong>——当一个接口只会由当前包内的固定几种类型实现时，用 Type Switch
+                  分类处理。记住两条防漏规矩：<strong>① 必须写 <code>default</code> 分支</strong>（Go 不做联合类型穷尽检查，新增节点漏改分支时靠
+                  <code>default</code> 立刻报错）；<strong>② 把接口和标记方法写成首字母小写（未导出）</strong>，防止包外冒出未知实现。</p>
 
                 <details class="am-fold am-fold--note">
-                  <summary><span class="am-fold-tag">标准库案例</span><code>database/sql</code> 探测 <code>StmtExecContext</code> 兼容新旧数据库驱动</summary>
+                  <summary><span class="am-fold-tag">标准库案例</span><code>database/sql</code> 探测
+                    <code>StmtExecContext</code> 兼容新旧数据库驱动</summary>
                   <div class="am-fold-body">
-                    <p>标准库早期定义了 <code>driver.Stmt</code> 接口，后来引入上下文取消（<code>context.Context</code>，第 14 章）时不能直接修改老接口，于是新增可选接口 <code>driver.StmtExecContext</code> 并在调用点用断言探测：</p>
+                    <p>标准库早期定义了 <code>driver.Stmt</code> 接口，后来引入上下文取消（<code>context.Context</code>，第 14
+                      章）时不能直接修改老接口，于是新增可选接口 <code>driver.StmtExecContext</code> 并在调用点用断言探测：</p>
                     <figure class="am-codeblock">
                       <figcaption class="am-code-head"><span class="am-code-title">探测新接口并保留旧驱动兜底路径</span><span
                           class="am-code-lang">go</span></figcaption>
@@ -1412,11 +1601,12 @@ func copyBuffer(dst io.Writer, src io.Reader, buf []byte) (int64, error) {
                 </details>
 
                 <details class="am-fold am-fold--note">
-                  <summary><span class="am-fold-tag">进阶案例</span>用 Type Switch 递归求值表达式树（<code>walkTree</code>）与空壳标记方法</summary>
+                  <summary><span class="am-fold-tag">进阶案例</span>用 Type Switch 递归求值表达式树（<code>walkTree</code>）与空壳标记方法
+                  </summary>
                   <div class="am-fold-body">
                     <figure class="am-codeblock">
-                      <figcaption class="am-code-head"><span class="am-code-title">用未导出标记方法封闭节点类型 + default 防漏</span><span
-                          class="am-code-lang">go</span></figcaption>
+                      <figcaption class="am-code-head"><span class="am-code-title">用未导出标记方法封闭节点类型 + default
+                          防漏</span><span class="am-code-lang">go</span></figcaption>
                       <pre class="am-code"><code data-lang="go">type treeVal interface {
 	isToken() // 首字母小写的空壳标记方法：把实现范围锁死在当前包内
 }
@@ -1459,7 +1649,9 @@ func walkTree(t *treeNode) (int, error) {
 	}
 }</code></pre>
                     </figure>
-                    <p><code>isToken()</code> 方法体什么也不干，因为用不到接收者本身，<code>func (number) isToken()</code> 和 <code>func (operator) isToken()</code> 直接省掉了接收者变量名（见第 2.1 节）；它的唯一目的就是把 <code>number</code> 和 <code>operator</code> 标记成合法的 <code>treeVal</code> 节点，且接口和方法名均为未导出的小写字母，其他包无法实现或嵌入该接口。</p>
+                    <p><code>isToken()</code> 方法体什么也不干，因为用不到接收者本身，<code>func (number) isToken()</code> 和
+                      <code>func (operator) isToken()</code> 直接省掉了接收者变量名（见第 2.1 节）；它的唯一目的就是把 <code>number</code> 和
+                      <code>operator</code> 标记成合法的 <code>treeVal</code> 节点，且接口和方法名均为未导出的小写字母，其他包无法实现或嵌入该接口。</p>
                   </div>
                 </details>
               </div>
@@ -1472,11 +1664,12 @@ func walkTree(t *treeNode) (int, error) {
             <div class="lesson-body">
               <div class="am-md">
                 <h4>6.1 给函数类型挂方法：标准库 <code>http.HandlerFunc</code> 原理</h4>
-                <p>前面提过，Go 允许给<strong>自定义函数类型</strong>挂方法。这个看起来冷门的语法在 Go 生态里极其常用——它的核心作用是<strong>让一个普通函数、闭包或方法值，直接满足单方法接口</strong>。最经典的例子就是标准库 <code>net/http</code>：</p>
+                <p>前面提过，Go 允许给<strong>自定义函数类型</strong>挂方法。这个看起来冷门的语法在 Go
+                  生态里极其常用——它的核心作用是<strong>让一个普通函数、闭包或方法值，直接满足单方法接口</strong>。最经典的例子就是标准库 <code>net/http</code>：</p>
 
                 <figure class="am-codeblock">
-                  <figcaption class="am-code-head"><span class="am-code-title">标准库 http.Handler 接口与 http.HandlerFunc 适配器</span><span
-                      class="am-code-lang">go</span></figcaption>
+                  <figcaption class="am-code-head"><span class="am-code-title">标准库 http.Handler 接口与 http.HandlerFunc
+                      适配器</span><span class="am-code-lang">go</span></figcaption>
                   <pre class="am-code"><code data-lang="go">// 1. 标准库 net/http 内置定义（日常直接 import "net/http" 使用，无需重写）
 type Handler interface {
 	ServeHTTP(http.ResponseWriter, *http.Request)
@@ -1497,23 +1690,30 @@ func hello(w http.ResponseWriter, r *http.Request) {
 var h http.Handler = http.HandlerFunc(hello) // ✅ 类型转换后拥有 ServeHTTP 方法</code></pre>
                 </figure>
 
-                <p>把 <code>http.HandlerFunc(hello)</code> 和 1.2 节的 <code>Score(i)</code> 放在一起看，语法完全一样——<strong><code>类型名(值)</code> 是显式类型转换，不是函数调用</strong>：</p>
+                <p>把 <code>http.HandlerFunc(hello)</code> 和 1.2 节的 <code>Score(i)</code>
+                  放在一起看，语法完全一样——<strong><code>类型名(值)</code> 是显式类型转换，不是函数调用</strong>：</p>
                 <figure class="am-codeblock">
                   <figcaption class="am-code-head"><span class="am-code-title">两行对照：和 Score(i) 一样的类型转换</span><span
                       class="am-code-lang">go</span></figcaption>
                   <pre class="am-code"><code data-lang="go">Score(i)                // 把普通 int 转成 Score（从而拥有 Score 挂的方法）
 http.HandlerFunc(hello) // 把普通函数转成 http.HandlerFunc（从而拥有 ServeHTTP 方法）</code></pre>
                 </figure>
-                <p>转换完，<code>hello</code> 就借壳拿到了 <code>http.HandlerFunc</code> 上挂着的 <code>ServeHTTP</code> 方法，于是普通函数、闭包和方法值都能直接塞进 <code>http.Handler</code> 接口。</p>
+                <p>转换完，<code>hello</code> 就借壳拿到了 <code>http.HandlerFunc</code> 上挂着的 <code>ServeHTTP</code>
+                  方法，于是普通函数、闭包和方法值都能直接塞进 <code>http.Handler</code> 接口。</p>
 
                 <p><strong>设计 API 时，参数该收“函数类型”还是“单方法接口”？</strong></p>
                 <ul>
-                  <li><strong>逻辑简单、无外部依赖状态</strong>（如第 5 章 <code>slices.SortFunc</code> 的比较函数）→ 直接收<strong>函数类型</strong>，省去额外类型定义。</li>
-                  <li><strong>入口背后可能依赖配置、数据库或一串调用链</strong>（如 <code>http.Handler</code>）→ 参数收<strong>单方法接口</strong>，并顺手提供一个同签名的<strong>函数适配器类型</strong>（如 <code>http.HandlerFunc</code>），让带状态的结构体和轻量普通函数都能无缝接入。</li>
+                  <li><strong>逻辑简单、无外部依赖状态</strong>（如第 5 章 <code>slices.SortFunc</code> 的比较函数）→
+                    直接收<strong>函数类型</strong>，省去额外类型定义。</li>
+                  <li><strong>入口背后可能依赖配置、数据库或一串调用链</strong>（如 <code>http.Handler</code>）→
+                    参数收<strong>单方法接口</strong>，并顺手提供一个同签名的<strong>函数适配器类型</strong>（如
+                    <code>http.HandlerFunc</code>），让带状态的结构体和轻量普通函数都能无缝接入。</li>
                 </ul>
 
                 <h4>6.2 隐式接口 + 工厂函数：不用框架也能做好依赖注入（DI）</h4>
-                <p><strong>依赖注入（Dependency Injection）</strong>的核心很直接：<strong>不要在业务代码里把依赖（日志器、数据库、下游客户端）写死成具体实现，而是作为接口参数从外部传进来</strong>。在 Java（Spring）或 TypeScript（NestJS）里，常依赖框架、注解和运行时反射做装配；在 Go 里，隐式接口配合工厂函数让手工装配足够清晰，通常无需引入框架。</p>
+                <p><strong>依赖注入（Dependency
+                    Injection）</strong>的核心很直接：<strong>不要在业务代码里把依赖（日志器、数据库、下游客户端）写死成具体实现，而是作为接口参数从外部传进来</strong>。在
+                  Java（Spring）或 TypeScript（NestJS）里，常依赖框架、注解和运行时反射做装配；在 Go 里，隐式接口配合工厂函数让手工装配足够清晰，通常无需引入框架。</p>
                 <p>下面用一个完整可运行的迷你 HTTP 服务演示全过程——从底层组件、业务逻辑、HTTP 控制器，到最后在 <code>main</code> 里总装：</p>
 
                 <figure class="am-codeblock">
@@ -1632,57 +1832,84 @@ func main() {
                     role="img" aria-label="Go 隐式接口依赖注入架构图：Controller 和 SimpleLogic 仅依赖各自声明的小接口，具体实现互不感知，仅 main 负责组装"
                     xmlns="http://www.w3.org/2000/svg">
                     <!-- Top: main wiring box -->
-                    <rect x="250" y="14" width="380" height="44" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" />
-                    <text x="440" y="34" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e3a8a">main()：唯一知道所有具体类型的装配入口</text>
+                    <rect x="250" y="14" width="380" height="44" rx="8" fill="#eff6ff" stroke="#3b82f6"
+                      stroke-width="1.5" />
+                    <text x="440" y="34" text-anchor="middle" font-size="12.5" font-weight="700"
+                      fill="#1e3a8a">main()：唯一知道所有具体类型的装配入口</text>
                     <text x="440" y="50" text-anchor="middle" font-size="11" fill="#1d4ed8">替换日志库或数据库时，只需改这一处</text>
 
                     <!-- Left: Controller -->
-                    <rect x="20" y="96" width="230" height="148" rx="9" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4" />
-                    <text x="135" y="120" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Controller 层</text>
-                    <rect x="38" y="134" width="194" height="40" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.2" />
-                    <text x="135" y="152" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400e">依赖接口：Logic</text>
-                    <text x="135" y="167" text-anchor="middle" font-size="10.5" fill="#78350f">仅要 SayHello(userID)</text>
-                    <rect x="38" y="186" width="194" height="40" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.2" />
-                    <text x="135" y="204" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400e">依赖接口：Logger</text>
+                    <rect x="20" y="96" width="230" height="148" rx="9" fill="#f8fafc" stroke="#94a3b8"
+                      stroke-width="1.4" />
+                    <text x="135" y="120" text-anchor="middle" font-size="13" font-weight="700"
+                      fill="#0f172a">Controller 层</text>
+                    <rect x="38" y="134" width="194" height="40" rx="6" fill="#fffbeb" stroke="#f59e0b"
+                      stroke-width="1.2" />
+                    <text x="135" y="152" text-anchor="middle" font-size="11.5" font-weight="700"
+                      fill="#92400e">依赖接口：Logic</text>
+                    <text x="135" y="167" text-anchor="middle" font-size="10.5" fill="#78350f">仅要
+                      SayHello(userID)</text>
+                    <rect x="38" y="186" width="194" height="40" rx="6" fill="#fffbeb" stroke="#f59e0b"
+                      stroke-width="1.2" />
+                    <text x="135" y="204" text-anchor="middle" font-size="11.5" font-weight="700"
+                      fill="#92400e">依赖接口：Logger</text>
                     <text x="135" y="219" text-anchor="middle" font-size="10.5" fill="#78350f">仅要 Log(message)</text>
 
                     <!-- Middle: SimpleLogic -->
-                    <rect x="316" y="96" width="248" height="148" rx="9" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.4" />
-                    <text x="440" y="120" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">SimpleLogic（具体实现）</text>
-                    <text x="440" y="138" text-anchor="middle" font-size="11" fill="#15803d">有 SayHello + SayGoodbye</text>
-                    <rect x="334" y="150" width="212" height="36" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.2" />
-                    <text x="440" y="172" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400e">依赖接口：DataStore</text>
-                    <rect x="334" y="196" width="212" height="36" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.2" />
-                    <text x="440" y="218" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400e">依赖接口：Logger</text>
+                    <rect x="316" y="96" width="248" height="148" rx="9" fill="#f0fdf4" stroke="#22c55e"
+                      stroke-width="1.4" />
+                    <text x="440" y="120" text-anchor="middle" font-size="13" font-weight="700"
+                      fill="#166534">SimpleLogic（具体实现）</text>
+                    <text x="440" y="138" text-anchor="middle" font-size="11" fill="#15803d">有 SayHello +
+                      SayGoodbye</text>
+                    <rect x="334" y="150" width="212" height="36" rx="6" fill="#fffbeb" stroke="#f59e0b"
+                      stroke-width="1.2" />
+                    <text x="440" y="172" text-anchor="middle" font-size="11.5" font-weight="700"
+                      fill="#92400e">依赖接口：DataStore</text>
+                    <rect x="334" y="196" width="212" height="36" rx="6" fill="#fffbeb" stroke="#f59e0b"
+                      stroke-width="1.2" />
+                    <text x="440" y="218" text-anchor="middle" font-size="11.5" font-weight="700"
+                      fill="#92400e">依赖接口：Logger</text>
 
                     <!-- Right: Providers -->
-                    <rect x="630" y="96" width="230" height="148" rx="9" fill="#f0fdf4" stroke="#22c55e" stroke-width="1.4" />
-                    <text x="745" y="120" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">底层具体实现（零耦合）</text>
-                    <rect x="648" y="136" width="194" height="42" rx="6" fill="#dcfce7" stroke="#22c55e" stroke-width="1.2" />
-                    <text x="745" y="155" text-anchor="middle" font-size="11.5" font-weight="700" fill="#166534">SimpleDataStore</text>
+                    <rect x="630" y="96" width="230" height="148" rx="9" fill="#f0fdf4" stroke="#22c55e"
+                      stroke-width="1.4" />
+                    <text x="745" y="120" text-anchor="middle" font-size="13" font-weight="700"
+                      fill="#166534">底层具体实现（零耦合）</text>
+                    <rect x="648" y="136" width="194" height="42" rx="6" fill="#dcfce7" stroke="#22c55e"
+                      stroke-width="1.2" />
+                    <text x="745" y="155" text-anchor="middle" font-size="11.5" font-weight="700"
+                      fill="#166534">SimpleDataStore</text>
                     <text x="745" y="170" text-anchor="middle" font-size="10.5" fill="#14532d">实现 UserNameForID</text>
-                    <rect x="648" y="188" width="194" height="42" rx="6" fill="#dcfce7" stroke="#22c55e" stroke-width="1.2" />
-                    <text x="745" y="207" text-anchor="middle" font-size="11.5" font-weight="700" fill="#166534">LoggerAdapter(LogOutput)</text>
+                    <rect x="648" y="188" width="194" height="42" rx="6" fill="#dcfce7" stroke="#22c55e"
+                      stroke-width="1.2" />
+                    <text x="745" y="207" text-anchor="middle" font-size="11.5" font-weight="700"
+                      fill="#166534">LoggerAdapter(LogOutput)</text>
                     <text x="745" y="222" text-anchor="middle" font-size="10.5" fill="#14532d">函数适配器实现 Log</text>
 
                     <!-- Dashed implicit satisfaction arrows -->
                     <path d="M 316 154 L 236 154" stroke="#16a34a" stroke-width="1.6" stroke-dasharray="5 3" />
                     <polygon points="240,150 232,154 240,158" fill="#16a34a" />
-                    <text x="283" y="147" text-anchor="middle" font-size="10.5" font-weight="700" fill="#15803d">隐式满足</text>
+                    <text x="283" y="147" text-anchor="middle" font-size="10.5" font-weight="700"
+                      fill="#15803d">隐式满足</text>
 
                     <path d="M 648 164 L 550 164" stroke="#16a34a" stroke-width="1.6" stroke-dasharray="5 3" />
                     <polygon points="554,160 546,164 554,168" fill="#16a34a" />
-                    <text x="597" y="157" text-anchor="middle" font-size="10.5" font-weight="700" fill="#15803d">隐式满足</text>
+                    <text x="597" y="157" text-anchor="middle" font-size="10.5" font-weight="700"
+                      fill="#15803d">隐式满足</text>
 
                     <path d="M 648 214 L 550 214" stroke="#16a34a" stroke-width="1.6" stroke-dasharray="5 3" />
                     <polygon points="554,210 546,214 554,218" fill="#16a34a" />
-                    <text x="597" y="207" text-anchor="middle" font-size="10.5" font-weight="700" fill="#15803d">隐式满足</text>
+                    <text x="597" y="207" text-anchor="middle" font-size="10.5" font-weight="700"
+                      fill="#15803d">隐式满足</text>
 
                     <!-- Bottom dashed arc: LoggerAdapter also satisfies Controller's Logger -->
-                    <path d="M 745 230 L 745 264 L 135 264 L 135 231" fill="none" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="5 3" />
+                    <path d="M 745 230 L 745 264 L 135 264 L 135 231" fill="none" stroke="#16a34a" stroke-width="1.5"
+                      stroke-dasharray="5 3" />
                     <polygon points="131,234 135,226 139,234" fill="#16a34a" />
                     <rect x="280" y="253" width="320" height="20" rx="4" fill="#fdfcf8" />
-                    <text x="440" y="267" text-anchor="middle" font-size="10.5" font-weight="700" fill="#15803d">同一 LoggerAdapter 同时满足 Controller.Logger</text>
+                    <text x="440" y="267" text-anchor="middle" font-size="10.5" font-weight="700" fill="#15803d">同一
+                      LoggerAdapter 同时满足 Controller.Logger</text>
 
                     <!-- main wiring arrows -->
                     <path d="M 310 58 L 135 90" stroke="#2563eb" stroke-width="1.4" />
@@ -1696,17 +1923,27 @@ func main() {
 
                 <p><strong>把这套代码串起来，就能看到本章全部概念如何协同工作：</strong></p>
                 <ol>
-                  <li><strong>彻底解耦与按需裁剪</strong>：<code>SimpleDataStore</code> 和 <code>LogOutput</code> 不知道任何接口；<code>Controller</code> 只需要 <code>SayHello</code>，就只定义单方法 <code>Logic</code> 接口，完全不管 <code>SimpleLogic</code> 还有 <code>SayGoodbye</code>。</li>
-                  <li><strong>全链路“接收接口，返回结构体”</strong>：<code>NewSimpleLogic</code> 和 <code>NewController</code> 的参数全是接口，返回值全是具体结构体，同时把内部依赖字段写成未导出小写字母，减少包外误改。</li>
-                  <li><strong>方法值 + 函数适配器配合</strong>：最后一行 <code>http.HandleFunc("GET /hello", c.SayHello)</code> 把 <code>c.SayHello</code> 当成方法值传进去。随后 <code>http.HandleFunc</code> 内部再把它转成函数类型 <code>http.HandlerFunc</code>，从而满足 <code>http.Handler</code> 接口。</li>
-                  <li><strong>天生好测</strong>：写单元测试时，只要传一个把日志写进内存切片的假 <code>Logger</code> 或假 <code>DataStore</code> 进 <code>NewSimpleLogic</code>，无需起数据库就能测完核心逻辑（详见第 15 章）。</li>
+                  <li><strong>彻底解耦与按需裁剪</strong>：<code>SimpleDataStore</code> 和 <code>LogOutput</code>
+                    不知道任何接口；<code>Controller</code> 只需要 <code>SayHello</code>，就只定义单方法 <code>Logic</code> 接口，完全不管
+                    <code>SimpleLogic</code> 还有 <code>SayGoodbye</code>。</li>
+                  <li><strong>全链路“接收接口，返回结构体”</strong>：<code>NewSimpleLogic</code> 和 <code>NewController</code>
+                    的参数全是接口，返回值全是具体结构体，同时把内部依赖字段写成未导出小写字母，减少包外误改。</li>
+                  <li><strong>方法值 + 函数适配器配合</strong>：最后一行 <code>http.HandleFunc("GET /hello", c.SayHello)</code> 把
+                    <code>c.SayHello</code> 当成方法值传进去。随后 <code>http.HandleFunc</code> 内部再把它转成函数类型
+                    <code>http.HandlerFunc</code>，从而满足 <code>http.Handler</code> 接口。</li>
+                  <li><strong>天生好测</strong>：写单元测试时，只要传一个把日志写进内存切片的假 <code>Logger</code> 或假 <code>DataStore</code> 进
+                    <code>NewSimpleLogic</code>，无需起数据库就能测完核心逻辑（详见第 15 章）。</li>
                 </ol>
 
                 <details class="am-fold am-fold--note">
                   <summary><span class="am-fold-tag">概念补注</span>代码生成 DI 工具与“Go 到底算不算面向对象语言？”</summary>
                   <div class="am-fold-body">
-                    <p><strong>关于 DI 工具（如 Wire）：</strong>绝大多数 Go 项目直接在 <code>main</code> 里手工装配最清晰，编译期直接查错、零魔法开销。如果超大型项目的依赖图有几十上百层，手工拼装嫌啰嗦，业界也有基于编译期代码生成（如早年 Google 推出的 Wire）的辅助工具，自动生成你原本手写在 <code>main</code> 里的初始化代码，而不是在运行时用反射注入。</p>
-                    <p><strong>Go 到底算什么风格？</strong>Go 既不是纯过程式（有自定义类型、方法和接口），也不是经典面向对象（没有类、继承和方法重写），更不是纯函数式（虽有一等函数和闭包）。硬往某套传统套路里硬塞，写出来的代码往往别扭又啰嗦；顺着 Go 的“结构体存数据 + 嵌入做组合 + 小接口做解耦”来写，才最省心。</p>
+                    <p><strong>关于 DI 工具（如 Wire）：</strong>绝大多数 Go 项目直接在 <code>main</code>
+                      里手工装配最清晰，编译期直接查错、零魔法开销。如果超大型项目的依赖图有几十上百层，手工拼装嫌啰嗦，业界也有基于编译期代码生成（如早年 Google 推出的
+                      Wire）的辅助工具，自动生成你原本手写在 <code>main</code> 里的初始化代码，而不是在运行时用反射注入。</p>
+                    <p><strong>Go 到底算什么风格？</strong>Go
+                      既不是纯过程式（有自定义类型、方法和接口），也不是经典面向对象（没有类、继承和方法重写），更不是纯函数式（虽有一等函数和闭包）。硬往某套传统套路里硬塞，写出来的代码往往别扭又啰嗦；顺着 Go
+                      的“结构体存数据 + 嵌入做组合 + 小接口做解耦”来写，才最省心。</p>
                   </div>
                 </details>
               </div>
@@ -1721,9 +1958,11 @@ func main() {
                 <h4>7.1 原书课后练习（三题连贯实战，点击展开参考解答）</h4>
 
                 <details class="am-fold am-fold--exercise">
-                  <summary><span class="am-fold-tag">练习 1</span>定义篮球联赛结构体 <code>Team</code> 与 <code>League</code></summary>
+                  <summary><span class="am-fold-tag">练习 1</span>定义篮球联赛结构体 <code>Team</code> 与 <code>League</code>
+                  </summary>
                   <div class="am-fold-body">
-                    <p><strong>题目要求：</strong>管理一个篮球联赛。定义两个结构体：<code>Team</code> 包含队名和球员名单；<code>League</code> 包含联赛名称、队伍集合 <code>Teams</code> 以及记录各队胜场数的 <code>Wins</code>（队名映射到胜场数）。</p>
+                    <p><strong>题目要求：</strong>管理一个篮球联赛。定义两个结构体：<code>Team</code> 包含队名和球员名单；<code>League</code>
+                      包含联赛名称、队伍集合 <code>Teams</code> 以及记录各队胜场数的 <code>Wins</code>（队名映射到胜场数）。</p>
                     <p><strong>参考解答：</strong></p>
                     <figure class="am-codeblock">
                       <figcaption class="am-code-head"><span class="am-code-title">练习 1 参考代码</span><span
@@ -1739,18 +1978,23 @@ type League struct {
 	Wins  map[string]int
 }</code></pre>
                     </figure>
-                    <p>把 <code>Teams</code> 设计成 <code>map[string]Team</code>（以队名为 Key），方便后续 <code>MatchResult</code> 在 O(1) 时间内校验参赛队伍是否存在。</p>
+                    <p>把 <code>Teams</code> 设计成 <code>map[string]Team</code>（以队名为 Key），方便后续 <code>MatchResult</code> 在
+                      O(1) 时间内校验参赛队伍是否存在。</p>
                   </div>
                 </details>
 
                 <details class="am-fold am-fold--exercise">
-                  <summary><span class="am-fold-tag">练习 2</span>为 <code>League</code> 添加 <code>MatchResult</code> 与 <code>Ranking</code> 方法</summary>
+                  <summary><span class="am-fold-tag">练习 2</span>为 <code>League</code> 添加 <code>MatchResult</code> 与
+                    <code>Ranking</code> 方法</summary>
                   <div class="am-fold-body">
-                    <p><strong>题目要求：</strong>为 <code>League</code> 添加两个方法：<code>MatchResult(team1 string, score1 int, team2 string, score2 int)</code> 更新获胜队伍的 <code>Wins</code>；<code>Ranking() []string</code> 按胜场数从高到低返回所有队名切片。在 <code>main</code> 中构造测试数据并调用。</p>
+                    <p><strong>题目要求：</strong>为 <code>League</code>
+                      添加两个方法：<code>MatchResult(team1 string, score1 int, team2 string, score2 int)</code> 更新获胜队伍的
+                      <code>Wins</code>；<code>Ranking() []string</code> 按胜场数从高到低返回所有队名切片。在 <code>main</code> 中构造测试数据并调用。
+                    </p>
                     <p><strong>参考解答：</strong></p>
                     <figure class="am-codeblock">
-                      <figcaption class="am-code-head"><span class="am-code-title">练习 2 参考代码（配合现代 slices.SortFunc 排序）</span><span
-                          class="am-code-lang">go</span></figcaption>
+                      <figcaption class="am-code-head"><span class="am-code-title">练习 2 参考代码（配合现代 slices.SortFunc
+                          排序）</span><span class="am-code-lang">go</span></figcaption>
                       <pre class="am-code"><code data-lang="go">func (l *League) MatchResult(team1 string, score1 int, team2 string, score2 int) {
 	// 确认两支参赛队都在联赛名单中
 	if _, ok := l.Teams[team1]; !ok {
@@ -1789,16 +2033,20 @@ func (l *League) Ranking() []string {
                     </figure>
                     <p><strong>两个工程细节：</strong></p>
                     <ul>
-                      <li>按第 2.2 节的一致性原则，<code>MatchResult</code> 会修改状态且可能延迟初始化 <code>Wins</code>，两个方法统一用指针接收者 <code>*League</code>。</li>
+                      <li>按第 2.2 节的一致性原则，<code>MatchResult</code> 会修改状态且可能延迟初始化 <code>Wins</code>，两个方法统一用指针接收者
+                        <code>*League</code>。</li>
                       <li>Go 遍历 <code>map</code> 顺序随机，因此在比较函数里胜场打平时用队名做二次排序，保证结果稳定可复现。</li>
                     </ul>
                   </div>
                 </details>
 
                 <details class="am-fold am-fold--exercise">
-                  <summary><span class="am-fold-tag">练习 3</span>定义 <code>Ranker</code> 接口与 <code>RankPrinter</code>，组装完整可运行程序</summary>
+                  <summary><span class="am-fold-tag">练习 3</span>定义 <code>Ranker</code> 接口与
+                    <code>RankPrinter</code>，组装完整可运行程序</summary>
                   <div class="am-fold-body">
-                    <p><strong>题目要求：</strong>定义只包含单个方法 <code>Ranking() []string</code> 的接口 <code>Ranker</code>；编写函数 <code>RankPrinter(r Ranker, w io.Writer)</code>，使用 <code>io.WriteString</code> 把排名逐行写入 <code>w</code>，并在 <code>main</code> 中调用。</p>
+                    <p><strong>题目要求：</strong>定义只包含单个方法 <code>Ranking() []string</code> 的接口 <code>Ranker</code>；编写函数
+                      <code>RankPrinter(r Ranker, w io.Writer)</code>，使用 <code>io.WriteString</code> 把排名逐行写入
+                      <code>w</code>，并在 <code>main</code> 中调用。</p>
                     <p><strong>完整可运行代码（串联练习 1–3）：</strong></p>
                     <figure class="am-codeblock">
                       <figcaption class="am-code-head"><span class="am-code-title">练习 1–3 完整参考实现</span><span
@@ -1899,7 +2147,10 @@ Nigeria
 India
 Italy</code></pre>
                     </figure>
-                    <p>注意调用点传的是 <code>&amp;l</code>（因为 <code>Ranking</code> 是指针接收者，只有 <code>*League</code> 满足 <code>Ranker</code>）以及 <code>os.Stdout</code>（底层是 <code>*os.File</code>，隐式满足 <code>io.Writer</code>）；<code>io.WriteString</code> 会把字符串直接写入任意 <code>io.Writer</code>，省去手动转成 <code>[]byte</code>。</p>
+                    <p>注意调用点传的是 <code>&amp;l</code>（因为 <code>Ranking</code> 是指针接收者，只有 <code>*League</code> 满足
+                      <code>Ranker</code>）以及 <code>os.Stdout</code>（底层是 <code>*os.File</code>，隐式满足
+                      <code>io.Writer</code>）；<code>io.WriteString</code> 会把字符串直接写入任意 <code>io.Writer</code>，省去手动转成
+                      <code>[]byte</code>。</p>
                   </div>
                 </details>
 
@@ -1908,7 +2159,8 @@ Italy</code></pre>
                 <div class="am-callout am-callout--ok">
                   <div class="am-callout-title">压干水分：日常写 Go 90% 就用这 4 件事（其余细节按需展开查阅）</div>
                   <ol>
-                    <li><strong><code>struct</code> 存数据 + 外面挂方法</strong>：只要有方法会改字段，该类型的所有方法直接统一用指针接收者 <code>(*T)</code>，省掉绝大多数值/指针混用烦恼。</li>
+                    <li><strong><code>struct</code> 存数据 + 外面挂方法</strong>：只要有方法会改字段，该类型的所有方法直接统一用指针接收者
+                      <code>(*T)</code>，省掉绝大多数值/指针混用烦恼。</li>
                     <li><strong>复用字段/方法 → 结构体嵌入</strong>：把它当成“省掉中间字段名的普通组合字段”，绝不当成父类继承。</li>
                     <li><strong>解耦与写单测 → 调用方定义小接口</strong>：参数收接口、返回值返具体结构体，实现方不用写 <code>implements</code>。</li>
                     <li><strong>拼装程序 → 在 <code>main()</code> 里把具体实现传给工厂函数</strong>：谁依赖什么就传什么，不用上 DI 框架。</li>
@@ -1916,12 +2168,25 @@ Italy</code></pre>
                 </div>
 
                 <ol>
-                  <li><strong>没有类继承，自定义类型也不同于 C 的 <code>typedef</code></strong>：C 的 <code>typedef int Score</code> 只是起别名、能和 <code>int</code> 随便互赋（对应 Go 带 <code>=</code> 的 <code>type Score = int</code>）；Go 不带 <code>=</code> 的 <code>type HighScore Score</code> 会创建独立强类型且清空方法集。结构体嵌入只是把字段和方法提升到外层，内层方法互相调用时<strong>没有动态派发</strong>，永远不会跳到外层同名方法。</li>
-                  <li><strong>值/指针接收者的差异会在接口赋值时集中爆发</strong>：虽然平时对值变量 <code>c.Increment()</code> 有自动取地址的语法糖，但<strong>值类型 <code>T</code> 的方法集不含指针方法</strong>，所以把 <code>Counter</code> 值赋给要求指针方法的接口会直接编译报错。另外，Go 允许对 <code>nil</code> 指针调用指针接收者方法，这和 Python / TS 见空即崩完全不同。</li>
-                  <li><strong>接口由调用方按需定义，且保留到运行时</strong>：和 TypeScript 一样是自动结构匹配，但 Go 接口不会被编译擦除，支撑运行时类型断言和 Type Switch；日常遵循“接收接口，返回具体结构体”，既保持解耦又方便 API 向后兼容演进。</li>
-                  <li><strong>接口底层是 <code>{type, value}</code> 双指针（类似 C 的 <code>{vtable*, void*}</code>），避开两大运行时坑</strong>：把值为 <code>nil</code> 的具体指针装进接口后，<code>iface == nil</code> 会变成 <code>false</code>。另外，对接口做 <code>==</code> 或拿接口当 Map Key 时，只要底层装的是切片、Map 等不可比较类型，编译通过但运行时会直接 <code>panic</code>。</li>
-                  <li><strong><code>any</code> 像 TS 的 <code>unknown</code> 和带类型检查的 C <code>void*</code>，断言必写 <code>comma ok</code></strong>：不像 C 的 <code>void*</code> 强转错了会静默读坏内存，Go 装进 <code>any</code> 后必须用 <code>v, ok := i.(T)</code> 或 Type Switch 在运行时核对具体类型；而且类型断言看不穿装饰器包装和包装后的 <code>error</code>。</li>
-                  <li><strong>函数类型也能挂方法，零框架拼出清晰依赖注入</strong>：像标准库 <code>http.HandlerFunc</code> 那样给函数类型挂上单方法，就能把普通函数或方法值（如 <code>c.SayHello</code>）直接接入接口；靠接口和工厂函数在 <code>main</code> 里直接装配依赖，不用引入注解或反射容器框架。</li>
+                  <li><strong>没有类继承，自定义类型也不同于 C 的 <code>typedef</code></strong>：C 的 <code>typedef int Score</code>
+                    只是起别名、能和 <code>int</code> 随便互赋（对应 Go 带 <code>=</code> 的 <code>type Score = int</code>）；Go 不带
+                    <code>=</code> 的 <code>type HighScore Score</code>
+                    会创建独立强类型且清空方法集。结构体嵌入只是把字段和方法提升到外层，内层方法互相调用时<strong>没有动态派发</strong>，永远不会跳到外层同名方法。</li>
+                  <li><strong>值/指针接收者的差异会在接口赋值时集中爆发</strong>：虽然平时对值变量 <code>c.Increment()</code> 有自动取地址的语法糖，但<strong>值类型
+                      <code>T</code> 的方法集不含指针方法</strong>，所以把 <code>Counter</code> 值赋给要求指针方法的接口会直接编译报错。另外，Go 允许对
+                    <code>nil</code> 指针调用指针接收者方法，这和 Python / TS 见空即崩完全不同。</li>
+                  <li><strong>接口由调用方按需定义，且保留到运行时</strong>：和 TypeScript 一样是自动结构匹配，但 Go 接口不会被编译擦除，支撑运行时类型断言和 Type
+                    Switch；日常遵循“接收接口，返回具体结构体”，既保持解耦又方便 API 向后兼容演进。</li>
+                  <li><strong>接口底层是 <code>{type, value}</code> 双指针（类似 C 的
+                      <code>{vtable*, void*}</code>），避开两大运行时坑</strong>：把值为 <code>nil</code>
+                    的具体指针装进接口后，<code>iface == nil</code> 会变成 <code>false</code>。另外，对接口做 <code>==</code> 或拿接口当 Map Key
+                    时，只要底层装的是切片、Map 等不可比较类型，编译通过但运行时会直接 <code>panic</code>。</li>
+                  <li><strong><code>any</code> 像 TS 的 <code>unknown</code> 和带类型检查的 C <code>void*</code>，断言必写
+                      <code>comma ok</code></strong>：不像 C 的 <code>void*</code> 强转错了会静默读坏内存，Go 装进 <code>any</code> 后必须用
+                    <code>v, ok := i.(T)</code> 或 Type Switch 在运行时核对具体类型；而且类型断言看不穿装饰器包装和包装后的 <code>error</code>。</li>
+                  <li><strong>函数类型也能挂方法，零框架拼出清晰依赖注入</strong>：像标准库 <code>http.HandlerFunc</code>
+                    那样给函数类型挂上单方法，就能把普通函数或方法值（如 <code>c.SayHello</code>）直接接入接口；靠接口和工厂函数在 <code>main</code>
+                    里直接装配依赖，不用引入注解或反射容器框架。</li>
                 </ol>
               </div>
             </div>
