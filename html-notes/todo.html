@@ -233,7 +233,7 @@
 
         <div class="todo-toolbar" aria-label="待办统计与筛选">
           <div class="todo-stats">
-            <span>待办 <strong id="todo-open-count">1</strong></span>
+            <span>待办 <strong id="todo-open-count">2</strong></span>
             <span>已完成 <strong id="todo-done-count">0</strong></span>
           </div>
           <div class="todo-filters" role="group" aria-label="按状态筛选">
@@ -248,6 +248,112 @@
           <h3>Go 语言</h3>
           <div class="lesson-body"><div class="am-md">
             <div class="todo-list">
+              <article class="todo-card" data-todo-id="go-dependency-inversion">
+                <div class="todo-card-head">
+                  <input class="todo-check" type="checkbox" id="chk-go-dependency-inversion" aria-label="标记完成：动手练用 Go 隐式接口做依赖反转解开包循环依赖">
+                  <div class="todo-title-wrap">
+                    <div class="todo-title-row">
+                      <label class="todo-title" for="chk-go-dependency-inversion">动手练：用 Go 隐式接口做「依赖反转」解开包循环依赖</label>
+                      <span class="todo-status">待办</span>
+                    </div>
+                    <div class="todo-meta">
+                      <span class="todo-tag">Go</span>
+                      <span>来源：<a href="go/ch10-modules-packages-and-imports.html#sec-boundaries-and-layout">Ch.10 · 3.2 禁止循环依赖与三种解法</a></span>
+                      <span>记录日期：2026-12-24</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="todo-body">
+                  <p>遇到「包 A 调用包 B，而包 B 的参数又写死了包 A 的结构体（导致 <code>A ⇄ B</code> 编译报错）」时，把包 B 的参数换成<strong>包 B 自己定义的最小接口</strong>、删掉包 B 对包 A 的 <code>import</code>，让包 A 靠隐式接口反过来满足它。练习重点：</p>
+                  <ul>
+                    <li><strong>先复现报错</strong>：写 <code>order</code> 和 <code>notify</code> 两个包，让 <code>notify.Send(o order.Order)</code> 反向导入 <code>order</code>，跑 <code>go build ./...</code> 观察 <code>import cycle not allowed</code></li>
+                    <li><strong>再接口断环</strong>：在 <code>notify</code> 内定义 <code>type Message interface { Summary() string }</code>，删掉 <code>import "myapp/order"</code>，给 <code>order.Order</code> 补 <code>Summary() string</code>，验证依赖变为单向 <code>order → notify</code></li>
+                    <li><strong>记住核心原则</strong>：在 Go 里<strong>接口定义在消费方（需要能力的那一侧）</strong>，不是提供方；这样消费方无需 <code>import</code> 任何具体实现包</li>
+                  </ul>
+
+                  <details class="am-fold am-fold--note">
+                    <summary><span class="am-fold-tag">速查对照</span>依赖反转前后对比与完整可运行练习代码（<code>order</code> + <code>notify</code>）</summary>
+                    <div class="am-fold-body">
+                      <div class="am-table-wrap"><table>
+                        <thead>
+                          <tr>
+                            <th>阶段</th>
+                            <th>谁迁就谁</th>
+                            <th>编译期 <code>import</code> 方向</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td><strong>反转前</strong></td>
+                            <td><code>notify</code> 迁就 <code>order</code>（参数写死 <code>order.Order</code>，被迫 <code>import order</code>）</td>
+                            <td><code>order ⇄ notify</code>（成环，编译报错）</td>
+                          </tr>
+                          <tr>
+                            <td><strong>反转后</strong></td>
+                            <td><code>notify</code> 定接口规矩（<code>Message</code>），<code>order</code> 迁就 <code>notify</code>（实现 <code>Summary()</code>）</td>
+                            <td><code>order → notify</code>（单向，编译通过）</td>
+                          </tr>
+                        </tbody>
+                      </table></div>
+
+                      <figure class="am-codeblock">
+                        <figcaption class="am-code-head"><span class="am-code-title">go.mod</span><span class="am-code-lang">text</span></figcaption>
+                        <pre class="am-code"><code data-lang="text">module example.com/dip_demo
+
+go 1.27</code></pre>
+                      </figure>
+
+                      <figure class="am-codeblock">
+                        <figcaption class="am-code-head"><span class="am-code-title">notify/notify.go（定义最小接口，不再 import order）</span><span class="am-code-lang">go</span></figcaption>
+                        <pre class="am-code"><code data-lang="go">package notify
+
+import "fmt"
+
+type Message interface {
+	Summary() string
+}
+
+func Send(m Message) {
+	fmt.Println("发送通知：", m.Summary())
+}</code></pre>
+                      </figure>
+
+                      <figure class="am-codeblock">
+                        <figcaption class="am-code-head"><span class="am-code-title">order/order.go（单向 import notify，实现 Summary 即满足接口）</span><span class="am-code-lang">go</span></figcaption>
+                        <pre class="am-code"><code data-lang="go">package order
+
+import "example.com/dip_demo/notify"
+
+type Order struct {
+	ID string
+}
+
+func (o Order) Summary() string {
+	return "订单 " + o.ID
+}
+
+func Create(o Order) {
+	notify.Send(o)
+}</code></pre>
+                      </figure>
+
+                      <figure class="am-codeblock">
+                        <figcaption class="am-code-head"><span class="am-code-title">main.go</span><span class="am-code-lang">go</span></figcaption>
+                        <pre class="am-code"><code data-lang="go">package main
+
+import "example.com/dip_demo/order"
+
+func main() {
+	order.Create(order.Order{ID: "A-1001"})
+	// 输出：发送通知： 订单 A-1001
+}</code></pre>
+                      </figure>
+                    </div>
+                  </details>
+                </div>
+              </article>
+
               <article class="todo-card" data-todo-id="go-strings-pkg">
                 <div class="todo-card-head">
                   <input class="todo-check" type="checkbox" id="chk-go-strings-pkg" aria-label="标记完成：补课 Go strings 标准库高频函数">

@@ -8,7 +8,7 @@
     homeLabel: '← 返回笔记总书架',
     searchPlaceholder: '查找本系列章节',
     unitLabel: '章',
-    upcoming: 'Ch.10 模块、包与导入',
+    upcoming: 'Ch.11 Go 工具链',
     groups: [
       {
         title: '《Learning Go (2nd Ed.)》',
@@ -48,6 +48,10 @@
           {
             file: 'ch09-errors.html',
             title: 'Ch.9 错误处理：创建、传递、检查与 panic / recover',
+          },
+          {
+            file: 'ch10-modules-packages-and-imports.html',
+            title: 'Ch.10 模块、包与导入',
           },
         ],
       },

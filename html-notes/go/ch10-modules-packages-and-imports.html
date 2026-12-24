@@ -1,0 +1,1911 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ch.10 模块、包与导入 · Learning Go (2nd Ed.) · Study Notes</title>
+  <script src="../assets/boot.js"></script>
+  <link rel="stylesheet" href="../assets/tutorial.css">
+  <script src="nav.js" defer></script>
+  <script src="../assets/tutorial.js" defer></script>
+</head>
+
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+      <details id="chapter-menu" open>
+        <summary>展开 / 收起目录</summary>
+        <div class="menu-body">
+          <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+          <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+          <div class="search-count" id="search-count" aria-live="polite"></div>
+          <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+            <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+          </nav>
+        </div>
+      </details>
+    </aside>
+
+    <main class="content">
+      <div class="reading">
+        <p class="reading-rule"><a href="../index.html">← 笔记总书架</a> · 参考书目：<em>Learning Go: An Idiomatic Approach to
+            Real-World Go Programming, 2nd Edition</em>（Jon Bodner）· Chapter 10（pp. 223–261）· 校准版本：Go 1.27.5</p>
+
+        <article class="chapter" id="ch10-modules-packages-and-imports">
+          <header class="chapter-header">
+            <span class="kind">LEARNING GO (2ND ED.) · CHAPTER 10</span>
+            <h2>第 10 章：模块、包与导入</h2>
+          </header>
+
+          <div class="am-md">
+            <p><strong>本章主干：</strong>先建立<strong>仓库 / 模块 / 包</strong>三层模型与 <code>go.mod</code> 基础结构，再分两条主线展开——<strong>模块内</strong>怎么分包、导入、控边界与组织目录，以及<strong>模块间</strong>怎么管理依赖、解析版本、多模块联调与发布。</p>
+            <div class="am-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>对比项</th>
+                    <th>Python / TypeScript (Node.js)</th>
+                    <th>Go</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>分发与版本单元</strong></td>
+                    <td>Python 的 distribution package / Node.js 的 package（<code>package.json</code>）</td>
+                    <td><strong>模块（module）</strong>，由根目录的 <code>go.mod</code> 定义</td>
+                  </tr>
+                  <tr>
+                    <td><strong>代码命名空间</strong></td>
+                    <td>单个文件即一个模块，同目录跨文件仍需 <code>import</code></td>
+                    <td><strong>包（package）</strong>以目录为单位，同目录 <code>.go</code> 文件共享作用域</td>
+                  </tr>
+                  <tr>
+                    <td><strong>可见性控制</strong></td>
+                    <td><code>export</code> 关键字（TS）或下划线约定（Python，无编译器强制检查）</td>
+                    <td>首字母大写即导出；<code>internal</code> 目录由编译器限制包外导入</td>
+                  </tr>
+                  <tr>
+                    <td><strong>依赖版本解析</strong></td>
+                    <td>默认解析到最新兼容版；npm 允许同一依赖装多个版本副本</td>
+                    <td><strong>最小版本选择（MVS）</strong>，同一路径只保留一个版本；<code>v2+</code> 改写导入路径</td>
+                  </tr>
+                  <tr>
+                    <td><strong>发布与分发</strong></td>
+                    <td>构建后上传中心仓库（PyPI / npm registry）</td>
+                    <td>推送 Git 仓库并打版本标签即发布，靠代理缓存与校验和数据库防删库与篡改</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- ==================== 1. 全局框架：仓库、模块、包与 go.mod ==================== -->
+          <section class="lesson-section" id="sec-global-model">
+            <h3>1. 全局框架：仓库、模块、包与 <code>go.mod</code></h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>1.1 仓库、模块与包的层次关系</h4>
+                <p>Go 用三层概念管理代码，职责严格分开：</p>
+                <ul>
+                  <li><strong>仓库（Repository）</strong>：Git 等版本控制系统里的项目仓库。</li>
+                  <li><strong>模块（Module）</strong>：独立分发、统一打版本号的源码单元，根目录必须有 <code>go.mod</code>。实践上坚持<strong>一个仓库只放一个模块</strong>，避免在单仓库里并行维护多套版本号。</li>
+                  <li><strong>包（Package）</strong>：模块内部的代码组织单位，对应一个文件夹。同一目录下的所有 <code>.go</code> 文件共同组成一个包。</li>
+                </ul>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 900 258" width="900" height="258"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="Go 仓库、模块与包三层结构图">
+                    <text x="450" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#141413">三层包含关系：仓库包含模块，模块按目录拆分为一个或多个包</text>
+
+                    <!-- Repository -->
+                    <rect x="20" y="40" width="860" height="204" rx="12" fill="#f5f4ed" stroke="#d1cfc5" stroke-width="1.5" />
+                    <text x="38" y="64" font-size="13" font-weight="700" fill="#141413">仓库（Repository）· 例：https://github.com/acme/billing</text>
+
+                    <!-- Module -->
+                    <rect x="40" y="78" width="820" height="150" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5" />
+                    <text x="58" y="102" font-size="13" font-weight="700" fill="#1d4ed8">模块（Module）· go.mod 声明唯一模块路径：github.com/acme/billing（按整体打版本标签 v1.2.0）</text>
+
+                    <!-- Package 1 -->
+                    <rect x="58" y="118" width="248" height="94" rx="8" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.3" />
+                    <text x="182" y="140" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e3a8a">根包（目录 /）</text>
+                    <line x1="72" y1="150" x2="292" y2="150" stroke="#e2e8f0" stroke-width="1" />
+                    <text x="72" y="170" font-size="11.5" fill="#334155">package billing</text>
+                    <text x="72" y="188" font-size="11.5" fill="#5e5d59">billing.go / invoice.go</text>
+                    <text x="72" y="204" font-size="11" fill="#5e5d59">路径：github.com/acme/billing</text>
+
+                    <!-- Package 2 -->
+                    <rect x="326" y="118" width="252" height="94" rx="8" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.3" />
+                    <text x="452" y="140" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e3a8a">子包（目录 /tax）</text>
+                    <line x1="340" y1="150" x2="564" y2="150" stroke="#e2e8f0" stroke-width="1" />
+                    <text x="340" y="170" font-size="11.5" fill="#334155">package tax</text>
+                    <text x="340" y="188" font-size="11.5" fill="#5e5d59">tax.go / rates.go</text>
+                    <text x="340" y="204" font-size="11" fill="#5e5d59">路径：.../billing/tax</text>
+
+                    <!-- Package 3 -->
+                    <rect x="598" y="118" width="244" height="94" rx="8" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.3" />
+                    <text x="720" y="140" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e3a8a">私有子包（目录 /internal/db）</text>
+                    <line x1="612" y1="150" x2="828" y2="150" stroke="#e2e8f0" stroke-width="1" />
+                    <text x="612" y="170" font-size="11.5" fill="#334155">package db</text>
+                    <text x="612" y="188" font-size="11.5" fill="#5e5d59">仅模块内可见（第 3 节详解）</text>
+                    <text x="612" y="204" font-size="11" fill="#5e5d59">路径：.../billing/internal/db</text>
+                  </svg>
+                </figure>
+
+                <p>注意术语反转：<strong>Go 和 Node.js 把 module 与 package 的含义刚好对调了</strong>——Node.js 的 package 对应 Go 的 module，Node.js 的 module 对应 Go 的 package。</p>
+                <p>Go 不设中心包名注册表（类似 npm / PyPI），而是复用 DNS 域名体系实现去中心化分发。每个模块在 <code>go.mod</code> 里声明全局唯一的<strong>模块路径（module path）</strong>，同时充当<strong>唯一标识</strong>与<strong>下载寻址入口</strong>：</p>
+                <ul>
+                  <li><strong>域名格式</strong>：首段须为域名（去掉 <code>https://</code> 和 <code>.git</code>），常见直接用仓库路径（如 <code>github.com/acme/billing</code>）；也可绑定自有域名再重定向到真实仓库（如 <code>go.uber.org/zap</code>），使导入路径与托管平台解耦。</li>
+                  <li><strong>统一全小写</strong>：Go 对模块路径严格区分大小写，但 macOS/Windows 文件系统与 GitHub/DNS 均不区分；全小写可避免跨平台缓存冲突与路径校验报错。</li>
+                  <li><strong>短名限制与本地占位写法</strong>：首段不含点号 <code>.</code> 的路径（如 <code>fmt</code>、<code>net/http</code>）全部保留给标准库。用短名（如 <code>hello_world</code>）虽可本机编译，但推送到远程仓库后无法被外部拉取或安装——既因无域名可寻址，也会在拉取时触发 <code>go.mod</code> 路径一致性校验失败。<strong>不打算发布的本地项目统一用保留域名 <code>example.com/&lt;项目名&gt;</code></strong>（导入本模块子包时直接读本地目录，不会真的联网）。</li>
+                </ul>
+
+                <h4>1.2 全章知识地图：模块内与模块间</h4>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 900 250" width="900" height="250"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="第 10 章模块与包全景地图">
+                    <defs>
+                      <marker id="map-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
+                      </marker>
+                      <marker id="map-arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 0 1 L 10 5 L 0 9 z" fill="#16a34a" />
+                      </marker>
+                    </defs>
+
+                    <text x="450" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#141413">第 10 章全景：先管好模块内部的代码组织，再管好模块之间的依赖与发布</text>
+
+                    <!-- Track 1: Inside module -->
+                    <rect x="18" y="42" width="864" height="90" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5" />
+                    <text x="34" y="64" font-size="12.5" font-weight="700" fill="#1d4ed8">主线 A · 模块内（怎么拆包与控边界）</text>
+
+                    <rect x="34" y="74" width="388" height="46" rx="7" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.3" />
+                    <text x="48" y="94" font-size="12" font-weight="700" fill="#1e3a8a">第 2 节 · 创建包、导入写法与 Go Doc 文档</text>
+                    <text x="48" y="111" font-size="11" fill="#5e5d59">首字母导出 · 完整导入路径 · 4 种 import 形式 · 文档注释</text>
+
+                    <line x1="422" y1="97" x2="472" y2="97" stroke="#2563eb" stroke-width="1.6" marker-end="url(#map-arrow)" />
+
+                    <rect x="476" y="74" width="388" height="46" rx="7" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.3" />
+                    <text x="490" y="94" font-size="12" font-weight="700" fill="#1e3a8a">第 3 节 · 可见边界、依赖方向与目录组织</text>
+                    <text x="490" y="111" font-size="11" fill="#5e5d59">internal 隔离 · 禁止循环依赖 · 应用/库目录结构</text>
+
+                    <!-- Track 2: Between modules -->
+                    <rect x="18" y="146" width="864" height="90" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5" />
+                    <text x="34" y="168" font-size="12.5" font-weight="700" fill="#15803d">主线 B · 模块间（怎么用别人的库、怎么发自己的库）</text>
+
+                    <rect x="34" y="178" width="388" height="46" rx="7" fill="#ffffff" stroke="#86efac" stroke-width="1.3" />
+                    <text x="48" y="198" font-size="12" font-weight="700" fill="#166534">第 4 节 · 第三方依赖与版本选择</text>
+                    <text x="48" y="215" font-size="11" fill="#5e5d59">go get / tidy / go.sum · MVS 最小版本选择 · v2+ 路径规则</text>
+
+                    <line x1="422" y1="201" x2="472" y2="201" stroke="#16a34a" stroke-width="1.6" marker-end="url(#map-arrow-green)" />
+
+                    <rect x="476" y="178" width="388" height="46" rx="7" fill="#ffffff" stroke="#86efac" stroke-width="1.3" />
+                    <text x="490" y="198" font-size="12" font-weight="700" fill="#166534">第 5 节 · 发布模块、多模块工作区与代理校验</text>
+                    <text x="490" y="215" font-size="11" fill="#5e5d59">Git Tag 发布 · go.work 本地联调 · GOPROXY / GOPRIVATE</text>
+                  </svg>
+                </figure>
+
+                <h4>1.3 <code>go.mod</code> 的核心结构与最低版本控制（高频）</h4>
+                <p>在根目录执行 <code>go mod init &lt;模块路径&gt;</code> 创建 <code>go.mod</code>。日常靠 <code>go get</code> 和 <code>go mod tidy</code> 自动维护，一般无需手改。文件核心结构只有三块：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">go.mod 核心语法骨架</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">module &lt;全局唯一模块路径&gt;
+
+go &lt;最低 Go 版本&gt;
+
+require (
+	&lt;直接依赖模块路径&gt; &lt;版本号&gt;
+)
+
+require (
+	&lt;间接依赖模块路径&gt; &lt;版本号&gt; // indirect
+)</code></pre>
+                </figure>
+
+                <ul>
+                  <li><code>module &lt;path&gt;</code>：声明模块唯一路径，模块内所有子包的导入路径都以它为前缀。</li>
+                  <li><code>go &lt;version&gt;</code>：既声明编译所需的最低 Go 版本，也决定<strong>本模块内的语言语义级别</strong>——同一程序里混用老依赖和新代码时，编译器按各自 <code>go.mod</code> 里的 <code>go</code> 版本分别生效，不会互相破坏。</li>
+                  <li><code>require (...)</code>：记录依赖的最低版本要求。第一块是代码直接 <code>import</code> 的依赖；第二块带 <code>// indirect</code> 的主要是依赖的依赖（或尚未在源码中导入的依赖）。把间接依赖也写入 <code>go.mod</code>，能让 Go 无需下载整棵传递依赖图就确定精确版本，因此 <code>go.mod</code> 同时承担了依赖清单与版本锁的角色。</li>
+                </ul>
+
+                <p><code>go</code> 版本直接控制模块内语言语义——Go 1.22 起 <code>for</code> 循环变量改为每轮独立分配，但只要把 <code>go.mod</code> 的 <code>go</code> 版本写成 <code>1.21</code>，新工具链仍会为该模块保留旧语义：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">go.mod（仅切换 go 行版本号对比）</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">module example.com/loopvar
+
+go 1.21 // 改为 go 1.27 后重新执行 go run .</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">验证 go.mod 版本语义差异的最小程序（main.go）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func main() {
+	x := []int{1, 2, 3}
+	for _, v := range x {
+		fmt.Printf("%p\n", &amp;v) // %p 打印指针内存地址
+	}
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">同一份代码在不同 go.mod 版本下执行 go run . 的真实输出</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text"># go.mod 写 go 1.21（每轮复用同一个变量地址）
+0x7c0c7ee3e120
+0x7c0c7ee3e120
+0x7c0c7ee3e120
+
+# go.mod 写 go 1.27（每轮分配新变量）
+0x5c627c488020
+0x5c627c488028
+0x5c627c488040</code></pre>
+                </figure>
+
+                <p>如果项目 <code>go.mod</code> 要求的版本高于本机已安装的 Go 版本，默认会自动下载对应的较新工具链来构建。</p>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">按需了解</span>工具链切换控制（<code>toolchain</code> / <code>GOTOOLCHAIN</code>）与 <code>go.mod</code> 全量指令速查</summary>
+                  <div class="am-fold-body">
+                    <p>可用 <code>go.mod</code> 里的 <code>toolchain</code> 指令或环境变量 <code>GOTOOLCHAIN</code> 控制自动下载行为（环境变量优先级更高）：</p>
+                    <ul>
+                      <li><code>GOTOOLCHAIN=auto</code>（默认）：项目要求更高版本时自动下载并切换工具链。</li>
+                      <li><code>GOTOOLCHAIN=local</code>：禁止自动下载，强制使用本机工具链（版本不够直接报错）。</li>
+                      <li><code>GOTOOLCHAIN=go1.26.0 go build</code>：临时指定具体版本构建，本机缺失时自动拉取。</li>
+                    </ul>
+                    <div class="am-table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th><code>go.mod</code> 指令</th>
+                            <th>频率</th>
+                            <th>用途</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td><code>module</code> / <code>go</code> / <code>require</code></td>
+                            <td><strong>高频</strong></td>
+                            <td>模块路径、最低 Go 版本与依赖列表</td>
+                          </tr>
+                          <tr>
+                            <td><code>toolchain</code></td>
+                            <td>按需</td>
+                            <td>建议使用的 Go 工具链版本</td>
+                          </tr>
+                          <tr>
+                            <td><code>replace</code> / <code>exclude</code></td>
+                            <td>按需</td>
+                            <td>重定向依赖到 fork，或排除第三方库的缺陷版本（第 4 节折叠块）</td>
+                          </tr>
+                          <tr>
+                            <td><code>retract</code></td>
+                            <td>按需（库作者）</td>
+                            <td>撤回自己库已发布的缺陷版本（第 5 节折叠块）</td>
+                          </tr>
+                          <tr>
+                            <td><code>tool</code></td>
+                            <td>按需</td>
+                            <td>锁定项目级开发工具，配合 <code>go get -tool</code> 与 <code>go tool</code>（第 1 / 11 章）</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 2. 模块内（上）：创建包、导入写法与文档注释 ==================== -->
+          <section class="lesson-section" id="sec-packages-and-imports">
+            <h3>2. 模块内（上）：创建包、导入写法与文档注释</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>2.1 创建包、导出规则与完整导入路径（高频）</h4>
+                <p>Go 不设 <code>export</code> / <code>private</code> 关键字，直接用<strong>标识符的首字母大小写</strong>控制包外可见性：首字母大写即导出（包外可访问），首字母小写或下划线开头则仅限当前包内使用。常量、变量、函数、类型、方法和结构体字段全部遵循这一条规则。</p>
+                <p>看一个三包最小模块，注意 <code>do-format</code> 目录名和文件里的 <code>package format</code> 刻意不同：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">目录结构</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">package_example/
+├── go.mod                 # 声明模块路径：example.com/package_example
+├── main.go                # package main
+├── math/
+│   └── math.go            # package math
+└── do-format/
+    └── formatter.go       # package format（目录名带连字符，无法作合法标识符）</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">go.mod（执行 go mod init example.com/package_example 生成）</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">module example.com/package_example
+
+go 1.27</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">math/math.go</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package math
+
+func Double(a int) int { // 首字母大写：导出给其他包调用
+	return a * 2
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">do-format/formatter.go</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package format
+
+import "fmt"
+
+func Number(num int) string {
+	return fmt.Sprintf("The number is %d", num)
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">main.go</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+
+	"example.com/package_example/do-format"
+	"example.com/package_example/math"
+)
+
+func main() {
+	num := math.Double(2)
+	output := format.Number(num) // 包名来自 package format，而不是目录名 do-format
+	fmt.Println(output)
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">运行输出（go run .）</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">The number is 4</code></pre>
+                </figure>
+
+                <p>从这段代码提炼 4 条核心规则：</p>
+                <ul>
+                  <li><strong>导入路径 = <code>go.mod</code> 的模块路径 + 相对目录</strong>：标准库直接写短路径（如 <code>"fmt"</code>），本模块子包和第三方包一律写完整路径；只要前缀命中当前 <code>go.mod</code> 的 <code>module</code> 路径，编译器就直接读本地子目录，不会联网访问 <code>example.com</code>。</li>
+                  <li><strong>调用前缀由 <code>package</code> 子句决定，不看目录名</strong>：上面导入路径是 <code>.../do-format</code>，调用时写 <code>format.Number</code>。日常应让包名与目录名一致，仅三种情况例外：入口包 <code>package main</code>、目录名含连字符等非法字符（应避免）、以及 <code>/v2</code> 等主版本目录。</li>
+                  <li><strong>同目录所有 <code>.go</code> 文件必须声明同一个包名</strong>（唯一例外是第 15 章黑盒测试用的 <code>_test</code> 后缀包）。</li>
+                  <li><strong><code>import</code> 只在当前文件生效</strong>：同包下的两个文件如果都要用 <code>fmt</code>，必须各自导入。</li>
+                </ul>
+
+                <div class="am-callout am-callout--warn">
+                  <div class="am-callout-title">避坑：两条直接导致编译失败的导入写法</div>
+                  <figure class="am-codeblock">
+                    <figcaption class="am-code-head"><span class="am-code-title">反例：相对路径导入与未使用的导入均编不过</span><span
+                        class="am-code-lang">go</span></figcaption>
+                    <pre class="am-code"><code data-lang="go">import (
+	"./math" // 编译失败：模块模式下不支持相对路径导入
+	"os"     // 编译失败：如果本文件没调用 os 的任何符号，直接报 unused import
+)</code></pre>
+                  </figure>
+                  <p>禁止相对路径导入，是为了保证每个包在全程序里只有<strong>唯一的规范导入路径</strong>（避免同一目录被不同路径引用两次，导致包级变量和 <code>init()</code> 语义混乱）；禁止未用导入能防止多余依赖拖慢编译并带入意外初始化副作用。</p>
+                </div>
+
+                <h4>2.2 包命名规范与 4 种导入写法（高频）</h4>
+                <p>包名应是清晰的领域名词，函数名是动词，避免把包名在函数名里再念一遍：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">包名与函数名搭配对照</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">util.ExtractNames(s)  // 差：util 没传递任何领域信息
+names.ExtractNames(s) // 冗余：函数名重复了包名 names
+names.Extract(s)      // 好：名词包 + 动词函数，读起来自然
+names.Format(s)       // 好：同一领域的动作收在同一个包下
+sort.Sort(data)       // 例外：标识符名与包名完全一致时允许（如 context.Context）</code></pre>
+                </figure>
+
+                <p>Go 的 <code>import</code> 一共有 4 种写法，日常 99% 只用前两种：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">Go 的 4 种 import 语法形式</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">import (
+	"fmt"                 // 1. 标准导入（高频）
+	crand "crypto/rand"   // 2. 别名导入（高频，解决重名冲突）
+	_ "github.com/lib/pq" // 3. 空白导入（仅触发 init 初始化）
+	. "strings"           // 4. 点导入（把导出符号并入当前作用域，不推荐）
+)</code></pre>
+                </figure>
+
+                <ul>
+                  <li><code>"&lt;import-path&gt;"</code>：默认导入，用目标文件 <code>package</code> 子句里的名字作前缀。</li>
+                  <li><code>&lt;alias&gt; "&lt;import-path&gt;"</code>：在当前文件内给包起别名，用于解决两个包同名（或与当前文件局部变量同名）的冲突。</li>
+                  <li><code>_ "&lt;import-path&gt;"</code>：不引入任何符号，只触发该包的 <code>init()</code> 自动初始化（详见本节末折叠块）。</li>
+                  <li><code>. "&lt;import-path&gt;"</code>：调用时省去包前缀。<strong>不推荐使用</strong>，会让人看不出标识符来自本包还是外部包。</li>
+                </ul>
+
+                <p>当同一个文件要同时使用加密随机数 <code>crypto/rand</code> 和普通伪随机数 <code>math/rand/v2</code>（两者包名都是 <code>rand</code>）时，给其中一个起别名即可：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">别名导入实战：同时使用 crypto/rand 与 math/rand/v2（main.go）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	crand "crypto/rand" // 本文件内用 crand 访问 crypto/rand
+	"fmt"
+	"math/rand/v2" // 路径以 /v2 结尾，包名仍是 rand
+)
+
+func newSeededRand() *rand.Rand {
+	var seed [32]byte
+	if _, err := crand.Read(seed[:]); err != nil {
+		panic("cannot seed random generator: " + err.Error())
+	}
+	return rand.New(rand.NewChaCha8(seed))
+}
+
+func main() {
+	r := newSeededRand()
+	fmt.Println("random number:", r.IntN(100))
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">运行输出（每次运行随机变化）</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">random number: 99</code></pre>
+                </figure>
+
+                <h4>2.3 用 Go Doc 注释生成文档与本地预览（高频）</h4>
+                <p>所有对外导出的包、类型、函数、常量和变量都应配 Go Doc 注释。Go 直接解析紧贴声明的 <code>//</code> 注释生成文档，无需 JSDoc 式的标签语法：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">符合 Go Doc 规范的包注释、类型注释与函数注释（convert.go）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// Package convert provides utilities to convert money between currencies.
+package convert
+
+import "errors"
+
+// Money represents an amount of money and its currency code.
+//
+// Supported currency codes follow ISO 4217 (for example, "USD" and "EUR").
+type Money struct {
+	Value    int64
+	Currency string
+}
+
+// Convert converts from to the target currency code.
+//
+// If an error is returned, the [Money] result is the zero value.
+//
+// # Supported Currencies
+//
+//   - USD - US Dollar
+//   - EUR - Euro
+//
+// More information on exchange rates can be found at [Investopedia].
+//
+// [Investopedia]: https://www.investopedia.com/terms/e/exchangerate.asp
+func Convert(from Money, to string) (Money, error) {
+	if from.Currency == to {
+		return from, nil
+	}
+	return Money{}, errors.New("unsupported currency conversion")
+}</code></pre>
+                </figure>
+
+                <p>Go Doc 注释写法速查（注释与声明之间<strong>不能有空行</strong>）：</p>
+                <ul>
+                  <li><code>// Package &lt;包名&gt; ...</code>：包级注释，紧贴 <code>package</code> 行上方；内容很长时习惯单独放到同目录的 <code>doc.go</code>。</li>
+                  <li><code>// &lt;符号名&gt; ...</code>：导出符号注释，首词即符号名（英文语境可加 <code>A</code> / <code>An</code>）。</li>
+                  <li><code>//</code>（空注释行）：分段；<code>// # &lt;标题&gt;</code> 生成小节标题（仅支持单级 <code>#</code>）；缩进后以 <code>-</code> / <code>*</code> / <code>1.</code> 开头生成列表，普通多缩进内容渲染为代码块。</li>
+                  <li><code>[Symbol]</code> / <code>[pkg.Symbol]</code>：链接到本包或其他包的导出符号；<code>[文本]</code> 搭配文末 <code>// [文本]: &lt;URL&gt;</code> 生成网页超链接。</li>
+                </ul>
+
+                <p>查看与预览文档的常用命令：</p>
+                <ul>
+                  <li><code>go doc &lt;pkg&gt;</code> / <code>go doc &lt;pkg&gt;.&lt;Symbol&gt;</code>：在终端查看包概览或单个符号文档（加 <code>-all</code> 显示全部）。</li>
+                  <li><code>go doc -http</code>：直接启动本地网页版文档服务，实时预览渲染后的排版与链接。</li>
+                  <li><code>pkgsite</code>（<code>go install golang.org/x/pkgsite/cmd/pkgsite@latest</code>）：本地按线上 <a href="https://pkg.go.dev" target="_blank" rel="noopener">pkg.go.dev</a> 完全一致的样式预览文档；公开模块发布后会被 <code>pkg.go.dev</code> 自动索引。</li>
+                </ul>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">按需了解</span><code>init()</code> 自动初始化函数与空白导入（<code>import _ "pkg"</code>）</summary>
+                  <div class="am-fold-body">
+                    <p><code>func init()</code> 无参数也无返回值，且不能被普通代码显式调用。无论一个包被多少处导入，它的 <code>init()</code> 都只在 <code>main()</code> 之前<strong>严格执行一次</strong>（先初始化被依赖包；同包内先求值包级变量，再按文件名字典序、文件内自上而下执行各 <code>init()</code>）。同一个包甚至同一个文件允许写多个 <code>init()</code>。</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">go.mod</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">module example.com/init_example
+
+go 1.27</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">config/config.go</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package config
+
+import "fmt"
+
+var AllowedModes map[string]bool
+
+func init() {
+	fmt.Println("1. config.init() 运行")
+	AllowedModes = map[string]bool{"dev": true, "prod": true}
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">main.go</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+
+	"example.com/init_example/config"
+)
+
+func init() {
+	fmt.Println("2. main.init() 运行")
+}
+
+func main() {
+	fmt.Println("3. main() 运行，dev 允许吗？", config.AllowedModes["dev"])
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">1. config.init() 运行
+2. main.init() 运行
+3. main() 运行，dev 允许吗？ true</code></pre>
+                    </figure>
+                    <p>因为 <code>init()</code> 隐式执行且只能靠修改全局状态生效，日常尽量避免，仅遵守三条边界：</p>
+                    <ul>
+                      <li><strong>只初始化“实质只读”的包级数据</strong>：只有单个表达式写不完、且后续绝不修改的包级查找表才考虑 <code>init()</code>；可变状态放进结构体由普通构造函数返回。</li>
+                      <li><strong>空白导入仅用于标准库约定的副作用注册</strong>：例如 <code>database/sql</code> 数据库驱动（<code>_ "github.com/lib/pq"</code>）、<code>image</code> 解码器、<code>_ "net/http/pprof"</code> 或配合 <code>//go:embed</code> 的 <code>_ "embed"</code>；自己写插件机制时，直接提供显式注册函数。</li>
+                      <li><strong>涉及 I/O 必须写进包文档</strong>：如果 <code>init()</code> 会读文件、环境变量或发网络请求，必须在包注释里明确说明。</li>
+                    </ul>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 3. 模块内（下）：可见边界、依赖方向与目录组织 ==================== -->
+          <section class="lesson-section" id="sec-boundaries-and-layout">
+            <h3>3. 模块内（下）：可见边界、依赖方向与目录组织</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>3.1 用 <code>internal</code> 目录隔离模块内部代码（高频）</h4>
+                <p>Go 的三档可见性靠<strong>「首字母大小写 + <code>internal/</code> 目录」</strong>组合实现（大小写只区分包内与包外，<code>internal/</code> 控制哪些包有资格 <code>import</code>）：</p>
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>可见范围</th>
+                        <th>Go 写法</th>
+                        <th>访问规则</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>仅当前包内可见</strong></td>
+                        <td>首字母<strong>小写</strong></td>
+                        <td>仅同目录 <code>.go</code> 文件可用；同模块的其他包也调不到</td>
+                      </tr>
+                      <tr>
+                        <td><strong>仅内部跨包共享（不对模块外暴露）</strong></td>
+                        <td>首字母<strong>大写</strong> + 放进 <code>internal/</code> 目录</td>
+                        <td>仍须大写才能跨包调用；编译器只允许 <code>internal</code> 直接父目录子树内的包（父包、兄弟包及其子包）导入，子树外导入直接报错</td>
+                      </tr>
+                      <tr>
+                        <td><strong>对外公开 API</strong></td>
+                        <td>首字母<strong>大写</strong> + 放在非 <code>internal/</code> 目录</td>
+                        <td>模块内外的任何包都能导入并调用</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 900 364" width="900" height="364"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="Go internal 目录访问权限边界树状图">
+                    <defs>
+                      <marker id="int-arrow-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                        <path d="M 0 1 L 10 5 L 0 9 z" fill="#16a34a" />
+                      </marker>
+                      <marker id="int-arrow-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                        <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626" />
+                      </marker>
+                    </defs>
+
+                    <!-- Title & Legend -->
+                    <text x="450" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#141413">internal 导入边界：仅允许直接父目录（foo/）整棵子树内的包导入</text>
+                    <rect x="196" y="38" width="12" height="12" rx="3" fill="#dbeafe" stroke="#2563eb" stroke-width="1.3" />
+                    <text x="214" y="49" font-size="12" fill="#5e5d59">受保护目标包</text>
+                    <rect x="328" y="38" width="12" height="12" rx="3" fill="#dcfce7" stroke="#16a34a" stroke-width="1.3" />
+                    <text x="346" y="49" font-size="12" fill="#5e5d59">允许 import foo/internal</text>
+                    <rect x="524" y="38" width="12" height="12" rx="3" fill="#fee2e2" stroke="#dc2626" stroke-width="1.3" />
+                    <text x="542" y="49" font-size="12" fill="#5e5d59">禁止 import（编译报错）</text>
+
+                    <!-- External module (outside current module) -->
+                    <rect x="24" y="70" width="224" height="60" rx="10" fill="#f5f4ed" stroke="#b0aea5" stroke-width="1.4" stroke-dasharray="4 3" />
+                    <text x="40" y="95" font-size="13" font-weight="700" fill="#5e5d59">其他外部模块</text>
+                    <rect x="148" y="80" width="88" height="24" rx="12" fill="#fee2e2" stroke="#fca5a5" stroke-width="1" />
+                    <text x="192" y="96" text-anchor="middle" font-size="12" font-weight="600" fill="#b91c1c">✗ 不可导入</text>
+                    <text x="40" y="117" font-size="12" fill="#73726c">模块外的任何项目</text>
+
+                    <!-- Level 0: Module root -->
+                    <rect x="280" y="70" width="340" height="60" rx="10" fill="#ffffff" stroke="#d1cfc5" stroke-width="1.5" />
+                    <text x="298" y="95" font-size="13" font-weight="700" fill="#141413">internal_example/</text>
+                    <rect x="518" y="80" width="88" height="24" rx="12" fill="#fee2e2" stroke="#fca5a5" stroke-width="1" />
+                    <text x="562" y="96" text-anchor="middle" font-size="12" font-weight="600" fill="#b91c1c">✗ 不可导入</text>
+                    <text x="298" y="117" font-size="12" fill="#5e5d59">go.mod · example.go（模块根目录）</text>
+
+                    <!-- Directory tree lines: root -> bar/ & foo/ -->
+                    <path d="M 450 130 L 450 148 M 136 148 L 585 148 M 136 148 L 136 180 M 585 148 L 585 182"
+                      fill="none" stroke="#b0aea5" stroke-width="1.5" />
+
+                    <!-- Level 1 Left: bar/ (outside boundary) -->
+                    <rect x="24" y="180" width="224" height="68" rx="10" fill="#ffffff" stroke="#d1cfc5" stroke-width="1.5" />
+                    <text x="40" y="205" font-size="13" font-weight="700" fill="#141413">bar/</text>
+                    <rect x="148" y="190" width="88" height="24" rx="12" fill="#fee2e2" stroke="#fca5a5" stroke-width="1" />
+                    <text x="192" y="206" text-anchor="middle" font-size="12" font-weight="600" fill="#b91c1c">✗ 不可导入</text>
+                    <text x="40" y="231" font-size="12" fill="#5e5d59">bar.go（在 foo/ 子树之外）</text>
+
+                    <!-- Allowed Subtree Boundary Box (foo/) -->
+                    <rect x="280" y="160" width="596" height="194" rx="12" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.6" stroke-dasharray="6 4" />
+                    <rect x="644" y="148" width="216" height="24" rx="12" fill="#dcfce7" stroke="#16a34a" stroke-width="1.4" />
+                    <text x="752" y="164" text-anchor="middle" font-size="12" font-weight="700" fill="#15803d">允许导入边界：foo/ 整棵子树</text>
+
+                    <!-- Level 1 Right: foo/ (direct parent) -->
+                    <rect x="444" y="182" width="282" height="58" rx="10" fill="#ffffff" stroke="#86efac" stroke-width="1.5" />
+                    <text x="460" y="206" font-size="13" font-weight="700" fill="#141413">foo/</text>
+                    <rect x="634" y="191" width="78" height="24" rx="12" fill="#dcfce7" stroke="#86efac" stroke-width="1" />
+                    <text x="673" y="207" text-anchor="middle" font-size="12" font-weight="600" fill="#15803d">✓ 可导入</text>
+                    <text x="460" y="228" font-size="12" fill="#5e5d59">foo.go（internal 的直接父包）</text>
+
+                    <!-- Directory tree lines: foo/ -> foo/internal/ & foo/sibling/ -->
+                    <path d="M 585 240 L 585 254 M 432 254 L 736 254 M 432 254 L 432 268 M 736 254 L 736 268"
+                      fill="none" stroke="#86efac" stroke-width="1.6" />
+
+                    <!-- Level 2 Left: foo/internal/ (target) -->
+                    <rect x="300" y="268" width="264" height="72" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8" />
+                    <text x="316" y="293" font-size="13" font-weight="700" fill="#1d4ed8">foo/internal/</text>
+                    <rect x="484" y="278" width="66" height="24" rx="12" fill="#dbeafe" stroke="#93c5fd" stroke-width="1" />
+                    <text x="517" y="294" text-anchor="middle" font-size="12" font-weight="600" fill="#1d4ed8">目标包</text>
+                    <text x="316" y="314" font-size="12" fill="#1e3a8a">internal.go（导出 Doubler）</text>
+                    <text x="316" y="332" font-size="12" fill="#5e5d59">其下级子包同样受保护</text>
+
+                    <!-- Level 2 Right: foo/sibling/ (allowed sibling) -->
+                    <rect x="612" y="268" width="248" height="72" rx="10" fill="#ffffff" stroke="#86efac" stroke-width="1.5" />
+                    <text x="628" y="293" font-size="13" font-weight="700" fill="#141413">foo/sibling/</text>
+                    <rect x="768" y="278" width="78" height="24" rx="12" fill="#dcfce7" stroke="#86efac" stroke-width="1" />
+                    <text x="807" y="294" text-anchor="middle" font-size="12" font-weight="600" fill="#15803d">✓ 可导入</text>
+                    <text x="628" y="314" font-size="12" fill="#5e5d59">sibling.go（及下级子包）</text>
+                    <text x="628" y="332" font-size="12" fill="#15803d">同属 foo/ 子树</text>
+
+                    <!-- Allowed import arrow: sibling -> internal -->
+                    <line x1="612" y1="304" x2="570" y2="304" stroke="#16a34a" stroke-width="1.8" marker-end="url(#int-arrow-ok)" />
+
+                    <!-- Blocked import arrow: bar -> boundary wall -->
+                    <path d="M 136 248 L 136 304 L 264 304" fill="none" stroke="#dc2626" stroke-width="1.7" stroke-dasharray="5 3" marker-end="url(#int-arrow-err)" />
+                    <circle cx="280" cy="304" r="10" fill="#dc2626" />
+                    <path d="M 276 300 L 284 308 M 284 300 L 276 308" stroke="#ffffff" stroke-width="2" stroke-linecap="round" />
+                    <text x="200" y="325" text-anchor="middle" font-size="12" font-weight="600" fill="#b91c1c">import 被边界拦截</text>
+                  </svg>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">完整目录结构（与上图一一对应）</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">internal_example/
+├── go.mod
+├── example.go                 # 根包：在 foo/ 之外 → 导入 foo/internal 报错
+├── bar/
+│   └── bar.go                 # 兄弟子树：在 foo/ 之外 → 导入 foo/internal 报错
+└── foo/
+    ├── foo.go                 # 直接父包：在 foo/ 内 → 允许导入
+    ├── internal/
+    │   └── internal.go        # 受保护的目标包：导出 Doubler
+    └── sibling/
+        └── sibling.go         # 兄弟包：在 foo/ 内 → 允许导入</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">go.mod</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">module example.com/internal_example
+
+go 1.27</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">受保护的目标包：foo/internal/internal.go</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package internal
+
+// 仍须首字母大写导出，同模块里的其他包（foo、foo/sibling）才能调用
+func Doubler(a int) int {
+	return a * 2
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">合法导入 ①（直接父包）：foo/foo.go</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package foo
+
+import "example.com/internal_example/foo/internal"
+
+func UseInternal(a int) int {
+	return internal.Doubler(a)
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">合法导入 ②（同父目录兄弟包）：foo/sibling/sibling.go</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package sibling
+
+import "example.com/internal_example/foo/internal"
+
+func AlsoOK(a int) int {
+	return internal.Doubler(a)
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">越界导入 ①（foo/ 子树之外的兄弟目录）：bar/bar.go</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package bar
+
+import "example.com/internal_example/foo/internal"
+
+func Bad(a int) int {
+	return internal.Doubler(a)
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">越界导入 ②（foo/ 的上级模块根目录）：example.go</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package internal_example
+
+import "example.com/internal_example/foo/internal"
+
+func BadAtRoot(a int) int {
+	return internal.Doubler(a)
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">真实编译验证（./... 表示当前目录及全部子目录）</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">$ go build ./foo/...    # foo、foo/internal、foo/sibling 全部通过（无报错）
+
+$ go build ./...
+package example.com/internal_example
+	example.go:3:8: use of internal package example.com/internal_example/foo/internal not allowed
+package example.com/internal_example/bar
+	bar/bar.go:3:8: use of internal package example.com/internal_example/foo/internal not allowed</code></pre>
+                </figure>
+
+                <p>日常最常用的做法是把 <code>internal/</code> 直接放在<strong>模块根目录</strong>：此时直接父目录就是整个模块，模块内所有包都能共享它，模块外的任何项目都无法导入。</p>
+
+                <h4>3.2 禁止循环依赖与三种解法（高频）</h4>
+                <p>Go 按包的依赖有向无环图逐层编译并确定 <code>init()</code> 执行顺序：只要包 A 直接或间接导入了包 B，包 B 就不能再直接或间接导入包 A。</p>
+
+                <div class="am-callout am-callout--err">
+                  <div class="am-callout-title">反例：person 与 pet 互相导入，直接触发编译错误</div>
+                  <figure class="am-codeblock">
+                    <figcaption class="am-code-head"><span class="am-code-title">go.mod</span><span
+                        class="am-code-lang">text</span></figcaption>
+                    <pre class="am-code"><code data-lang="text">module example.com/cycle_example
+
+go 1.27</code></pre>
+                  </figure>
+                  <figure class="am-codeblock">
+                    <figcaption class="am-code-head"><span class="am-code-title">person/person.go</span><span
+                        class="am-code-lang">go</span></figcaption>
+                    <pre class="am-code"><code data-lang="go">package person
+
+import "example.com/cycle_example/pet"
+
+type Person struct {
+	Name    string
+	PetName string
+}
+
+func (p Person) Pet() pet.Pet { return pet.Lookup(p.PetName) }</code></pre>
+                  </figure>
+                  <figure class="am-codeblock">
+                    <figcaption class="am-code-head"><span class="am-code-title">pet/pet.go</span><span
+                        class="am-code-lang">go</span></figcaption>
+                    <pre class="am-code"><code data-lang="go">package pet
+
+import "example.com/cycle_example/person"
+
+type Pet struct {
+	Name      string
+	OwnerName string
+}
+
+func Lookup(name string) Pet { return Pet{Name: name, OwnerName: "Bob"} }
+
+func (p Pet) Owner() person.Person { return person.Person{Name: p.OwnerName, PetName: p.Name} }</code></pre>
+                  </figure>
+                  <figure class="am-codeblock">
+                    <figcaption class="am-code-head"><span class="am-code-title">真实编译错误（go build ./...）</span><span
+                        class="am-code-lang">text</span></figcaption>
+                    <pre class="am-code"><code data-lang="text">package example.com/cycle_example/person
+	imports example.com/cycle_example/pet from person.go
+	imports example.com/cycle_example/person from pet.go: import cycle not allowed</code></pre>
+                  </figure>
+                </div>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>破解循环依赖的解法</th>
+                        <th>适用场景</th>
+                        <th>具体做法</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>① 合并成同一个包</strong>（最常用）</td>
+                        <td>两个包紧密耦合，本来就属于同一领域（如上面的 <code>person</code> 与 <code>pet</code>）</td>
+                        <td>移入同一目录共享作用域，直接消除跨包导入</td>
+                      </tr>
+                      <tr>
+                        <td><strong>② 抽离共享类型到公共包</strong></td>
+                        <td>两个包只是共用少量基础数据结构</td>
+                        <td>把公共类型提炼到第三个底层包，让双方单向依赖它</td>
+                      </tr>
+                      <tr>
+                        <td><strong>③ 用接口反转依赖</strong></td>
+                        <td>两层职责独立，但下层需要回调上层能力</td>
+                        <td>利用 Go 隐式接口：一侧只定义所需接口而不导入对方，由更上层的调用方注入具体实现</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <h4>3.3 模块目录组织惯例（高频）</h4>
+                <p>小项目先全部放在根目录同一个包，等规模上来再按“应用”或“库”套用下方布局：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">三种常见且干净的 Go 模块目录布局</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text"># 1. 单二进制应用                # 2. 多二进制应用               # 3. 对外库（可附带命令行工具）
+myapp/                          myapp/                          mylib/
+├── go.mod                      ├── go.mod                      ├── go.mod      # module github.com/acme/mylib
+├── main.go  (薄启动入口)        ├── cmd/                        ├── lib.go      # 根包 package mylib（与仓库同名）
+└── internal/                   │   ├── server/main.go          ├── internal/   # 内部复用实现，不对外暴露
+    ├── customer/               │   └── cli/main.go             └── cmd/
+    └── inventory/              └── internal/                       └── mylib-cli/main.go
+                                    ├── customer/
+                                    └── inventory/</code></pre>
+                </figure>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>组织维度</th>
+                        <th>推荐做法</th>
+                        <th>反例与原因</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>拆包方式</strong></td>
+                        <td>按业务领域纵向切片（<code>customer/</code>、<code>inventory/</code>）</td>
+                        <td>避免按 <code>models/</code>、<code>controllers/</code>、<code>dao/</code> 横向分层，极易引发循环依赖</td>
+                      </tr>
+                      <tr>
+                        <td><strong>公开边界</strong></td>
+                        <td>默认放进 <code>internal/</code>，确认对外承诺后再移出</td>
+                        <td>公开符号一旦被外部依赖（海勒姆定律），想收回只能升主版本</td>
+                      </tr>
+                      <tr>
+                        <td><strong>对外库命名</strong></td>
+                        <td>仓库名用合法 Go 标识符（不含连字符 <code>-</code>）</td>
+                        <td>让根包名与仓库名一致，避免导入路径与调用前缀不统一</td>
+                      </tr>
+                      <tr>
+                        <td><strong>多入口程序</strong></td>
+                        <td>每个可执行入口放在 <code>cmd/&lt;程序名&gt;/main.go</code></td>
+                        <td>可执行入口只做参数解析与组装，业务逻辑放进 <code>internal/</code></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div class="am-callout am-callout--warn">
+                  <div class="am-callout-title">避坑：不要照搬 GitHub 上的 <code>golang-standards/project-layout</code></div>
+                  <p>Go 团队负责人 Russ Cox 已公开明确表示该仓库并非官方标准；强行套用 <code>pkg/</code> 等十几个空目录只会人为制造多余的导入层级。</p>
+                </div>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">按需了解</span>对外库重构：用类型别名（<code>type Bar = Foo</code>）平滑重命名公开 API</summary>
+                  <div class="am-fold-body">
+                    <p>库发布后想重命名或迁移公开符号，直接删旧名会破坏向后兼容。各导出符号的兼容改名能力对照：</p>
+                    <div class="am-table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>导出符号类型</th>
+                            <th>兼容迁移写法</th>
+                            <th>限制与注意点</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td><strong>类型</strong>（含泛型类型）</td>
+                            <td><code>type Old = New</code>（带 <code>=</code> 的类型别名）</td>
+                            <td>编译期与原类型完全等价、共享全部方法；不能在别名上新增方法；跨包别名不暴露未导出成员</td>
+                          </tr>
+                          <tr>
+                            <td><strong>函数</strong></td>
+                            <td>保留旧函数，内部直接转发调用新函数</td>
+                            <td>签名必须保持完全一致</td>
+                          </tr>
+                          <tr>
+                            <td><strong>常量</strong></td>
+                            <td>保留旧常量名，赋以同类型同值</td>
+                            <td>若为无类型常量，保持同样字面值</td>
+                          </tr>
+                          <tr>
+                            <td><strong>包级变量 / 结构体字段</strong></td>
+                            <td><strong>无语言级别名机制</strong></td>
+                            <td>一旦导出就无法无痛改名，发布前须一次定好名字</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">语法对比：类型别名（带 =）vs 新类型定义（不带 =）</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">type Bar = Foo // 类型别名：Bar 与 Foo 是同一个类型，可直接互相赋值、共享全部方法
+type Baz Foo   // 新类型定义（第 7 章）：Baz 是独立新类型，不能直接赋值给 Foo，也不继承方法</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">类型别名完整可运行示例（main.go）</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+type Foo struct {
+	x int
+	S string
+}
+
+func (f Foo) Hello() string { return "hello " + f.S }
+
+type Bar = Foo // Bar 与 Foo 编译期完全等价
+
+func main() {
+	bar := Bar{x: 20, S: "Go"}
+	var f Foo = bar // 无需类型转换，直接赋值
+	fmt.Println(f.Hello(), f.x)
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">运行输出</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">hello Go 20</code></pre>
+                    </figure>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 4. 模块间（上）：第三方依赖与版本选择机制 ==================== -->
+          <section class="lesson-section" id="sec-dependencies-and-versions">
+            <h3>4. 模块间（上）：第三方依赖与版本选择机制</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>4.1 拉取、锁定与清理依赖（高频）</h4>
+                <p>Go 把本模块源码和实际用到的第三方包源码一起编译成<strong>单个独立二进制</strong>（未被引用的包不会编进去）。标准引入流程：源码写完整 <code>import</code> → 执行 <code>go mod tidy</code> → 运行构建。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">引入第三方高精度小数库 shopspring/decimal（main.go）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+
+	"github.com/shopspring/decimal"
+)
+
+func main() {
+	price := decimal.RequireFromString("19.99")
+	tax := price.Mul(decimal.RequireFromString("0.08"))
+	fmt.Println("total:", price.Add(tax).StringFixed(2))
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">执行 go mod init / tidy / run 的真实输出及生成文件</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">$ go mod init example.com/price_demo
+$ go mod tidy
+go: finding module for package github.com/shopspring/decimal
+go: downloading github.com/shopspring/decimal v1.6.0
+go: found github.com/shopspring/decimal in github.com/shopspring/decimal v1.6.0
+
+$ go run .
+total: 21.59
+
+# 自动更新后的 go.mod
+module example.com/price_demo
+
+go 1.27
+
+require github.com/shopspring/decimal v1.6.0
+
+# 自动生成的 go.sum（第 1 条校验模块压缩包，第 2 条校验该模块的 go.mod）
+github.com/shopspring/decimal v1.6.0 h1:DcTwjCj4tJPLuGZYsR9W0hyX9pQwMIkdo26Ig1T9xX4=
+github.com/shopspring/decimal v1.6.0/go.mod h1:gawqmDU56v4yIKSwfBSFip1HdCCXN8/+DMd9qYNcwME=</code></pre>
+                </figure>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>命令</th>
+                        <th>频率</th>
+                        <th>作用</th>
+                        <th>关键注意点</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><code>go mod tidy</code></td>
+                        <td><strong>高频主力</strong></td>
+                        <td>扫描源码 <code>import</code>，补齐缺失依赖、清理无用依赖并修正 <code>// indirect</code></td>
+                        <td>增删代码里的导入后顺手执行一次</td>
+                      </tr>
+                      <tr>
+                        <td><code>go get &lt;mod&gt;</code></td>
+                        <td>高频</td>
+                        <td>显式添加或升降级依赖版本（仅改 <code>go.mod</code> / <code>go.sum</code>）</td>
+                        <td>不扫描源码，新增依赖先保守标 <code>// indirect</code>；不安装可执行工具</td>
+                      </tr>
+                      <tr>
+                        <td><code>go install &lt;pkg&gt;@&lt;ver&gt;</code></td>
+                        <td>按需</td>
+                        <td>编译并安装 Go 命令行工具到本机 <code>GOBIN</code></td>
+                        <td>不会改动当前项目的 <code>go.mod</code></td>
+                      </tr>
+                      <tr>
+                        <td><code>go clean -modcache</code></td>
+                        <td>低频</td>
+                        <td>清空本机全局模块源码缓存</td>
+                        <td>下载过的依赖默认在本机跨项目复用，平时无需清理</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>文件</th>
+                        <th>核心职责</th>
+                        <th>是否提交 Git</th>
+                        <th>与 npm / Python 对照</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong><code>go.mod</code></strong></td>
+                        <td>同时充当<strong>依赖清单 + 精确版本锁</strong>（含直接依赖与 <code>// indirect</code> 传递依赖）</td>
+                        <td><strong>必须提交</strong></td>
+                        <td>对应 <code>package.json</code> + <code>package-lock.json</code> 的版本选择部分</td>
+                      </tr>
+                      <tr>
+                        <td><strong><code>go.sum</code></strong></td>
+                        <td>纯<strong>防篡改哈希校验清单</strong>（有外部依赖时由 <code>go mod tidy</code> / <code>go get</code> 自动生成，纯标准库项目不会生成；每版本记压缩包与 <code>/go.mod</code> 两条哈希）</td>
+                        <td><strong>必须提交</strong></td>
+                        <td>只对应 lockfile 里的 integrity 哈希校验，<strong>不决定</strong>选哪个版本</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <h4>4.2 语义化版本与最小版本选择（MVS）（高频）</h4>
+                <p>Go 模块版本号强制采用语义化版本（SemVer），不同版本号格式的含义与自动选择规则：</p>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>版本号形式</th>
+                        <th>示例</th>
+                        <th>含义与自动选择规则</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>正式版 <code>vMAJOR.MINOR.PATCH</code></strong></td>
+                        <td><code>v1.2.3</code></td>
+                        <td>必须以小写 <code>v</code> 开头；补丁修 bug、次版本加兼容功能、主版本做不兼容变更</td>
+                      </tr>
+                      <tr>
+                        <td><strong>初始开发版 <code>v0.x.y</code></strong></td>
+                        <td><code>v0.4.1</code></td>
+                        <td>API 尚未承诺稳定，次版本也可能包含破坏性改动</td>
+                      </tr>
+                      <tr>
+                        <td><strong>预发布版</strong></td>
+                        <td><code>v1.4.0-beta1</code></td>
+                        <td>不会被自动选中，必须显式写 <code>@v1.4.0-beta1</code> 才会安装</td>
+                      </tr>
+                      <tr>
+                        <td><strong>伪版本（pseudoversion）</strong></td>
+                        <td><code>v0.0.0-20220918024742-1835a89362c9</code></td>
+                        <td>绑定具体 Git commit（基础前缀 + UTC 提交时间 + 12 位 commit 哈希）；上游未打标签或按分支/提交拉取时自动生成</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <p><code>go.mod</code> 里的 <code>require D v1.1.0</code> 表示<strong>至少需要 <code>v1.1.0</code>（即 <code>D ≥ v1.1.0</code>）</strong>。多个依赖同时要求同一个库的不同版本时，Go 执行<strong>最小版本选择（Minimal Version Selection，MVS）</strong>：</p>
+                <p><strong>核心公式：</strong><code>min{ 同时满足全部要求的版本 } = max{ 各模块声明的最低下限 }</code></p>
+                <p>看全部合法版本，选的是<strong>最低</strong>那个（绝不自动追新）；看各模块声明的下限列表，结果正好等于<strong>最高</strong>那个下限。只要 <code>go.mod</code> 不变，构建结果就完全确定。</p>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 900 322" width="900" height="322"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="Go 最小版本选择 MVS 依赖解析图">
+                    <defs>
+                      <marker id="mvs-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                        <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
+                      </marker>
+                      <marker id="mvs-arrow-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                        <path d="M 0 1 L 10 5 L 0 9 z" fill="#16a34a" />
+                      </marker>
+                    </defs>
+
+                    <text x="450" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#141413">最小版本选择（MVS）：在全部合法版本里选最低版（= 声明下限里的最高值）</text>
+
+                    <!-- App -->
+                    <rect x="355" y="42" width="190" height="42" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8" />
+                    <text x="450" y="68" text-anchor="middle" font-size="13" font-weight="700" fill="#1d4ed8">你的主模块 App</text>
+
+                    <!-- Bus App -> A, B, C -->
+                    <path d="M 450 84 L 450 100 M 155 100 L 745 100" fill="none" stroke="#93c5fd" stroke-width="1.6" />
+                    <line x1="155" y1="100" x2="155" y2="114" stroke="#2563eb" stroke-width="1.6" marker-end="url(#mvs-arrow)" />
+                    <line x1="450" y1="100" x2="450" y2="114" stroke="#2563eb" stroke-width="1.6" marker-end="url(#mvs-arrow)" />
+                    <line x1="745" y1="100" x2="745" y2="114" stroke="#2563eb" stroke-width="1.6" marker-end="url(#mvs-arrow)" />
+
+                    <!-- A, B, C -->
+                    <rect x="40" y="118" width="230" height="56" rx="10" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.5" />
+                    <text x="155" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="#141413">模块 A</text>
+                    <text x="155" y="162" text-anchor="middle" font-size="12" fill="#5e5d59">require D v1.1.0（要求 ≥ 1.1.0）</text>
+
+                    <rect x="335" y="118" width="230" height="56" rx="10" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.5" />
+                    <text x="450" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="#141413">模块 B</text>
+                    <text x="450" y="162" text-anchor="middle" font-size="12" fill="#5e5d59">require D v1.2.0（要求 ≥ 1.2.0）</text>
+
+                    <rect x="630" y="118" width="230" height="56" rx="10" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.5" />
+                    <text x="745" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="#141413">模块 C</text>
+                    <text x="745" y="162" text-anchor="middle" font-size="12" fill="#5e5d59">require D v1.2.3（要求 ≥ 1.2.3）</text>
+
+                    <!-- Collector A, B, C -> Selected D -->
+                    <path d="M 155 174 L 155 192 M 450 174 L 450 192 M 745 174 L 745 192 M 155 192 L 745 192"
+                      fill="none" stroke="#86efac" stroke-width="1.6" />
+                    <line x1="285" y1="192" x2="285" y2="212" stroke="#16a34a" stroke-width="1.8" marker-end="url(#mvs-arrow-ok)" />
+
+                    <!-- Selected D -->
+                    <rect x="40" y="216" width="490" height="88" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.8" />
+                    <text x="58" y="242" font-size="13" font-weight="700" fill="#15803d">最终选用：模块 D v1.2.3</text>
+                    <rect x="408" y="225" width="106" height="24" rx="12" fill="#dcfce7" stroke="#86efac" stroke-width="1" />
+                    <text x="461" y="241" text-anchor="middle" font-size="12" font-weight="600" fill="#15803d">✓ 编入二进制</text>
+                    <text x="58" y="268" font-size="12" fill="#334155">三项约束交集为 D ≥ v1.2.3（合法版本：v1.2.3、v1.5.0、v1.9.0…）</text>
+                    <text x="58" y="289" font-size="12" fill="#15803d" font-weight="600">MVS 选合法集合里的最低版（= 声明下限里的最高值），仅编入一份</text>
+
+                    <!-- Ignored Remote Latest -->
+                    <rect x="554" y="216" width="306" height="88" rx="10" fill="#f5f4ed" stroke="#b0aea5" stroke-width="1.5" stroke-dasharray="5 3" />
+                    <text x="572" y="242" font-size="13" font-weight="700" fill="#5e5d59">远程新版：D v1.9.0</text>
+                    <rect x="752" y="225" width="92" height="24" rx="12" fill="#fee2e2" stroke="#fca5a5" stroke-width="1" />
+                    <text x="798" y="241" text-anchor="middle" font-size="12" font-weight="600" fill="#b91c1c">不自动追新</text>
+                    <text x="572" y="268" font-size="12" fill="#73726c">虽也满足 ≥ v1.2.3，但无 go.mod 要求</text>
+                    <text x="572" y="289" font-size="12" fill="#73726c">Go MVS 不像 npm/pip 那样自动追新</text>
+                  </svg>
+                </figure>
+
+                <ul>
+                  <li><strong>为什么不需要复杂的版本求解器</strong>：Go 要求同一导入路径的新版必须向后兼容旧版（不兼容则换新路径 <code>/v2</code>），因此 <code>go.mod</code> 只写最低版本下限、不写上限区间，直接取各下限的最大值即可唯一求解，也不会像 npm 那样把同一主版本的多份副本塞进产物。</li>
+                  <li><strong>排查版本来源</strong>：运行 <code>go mod graph</code> 打印全部 <code>父模块 依赖模块@版本</code> 关系，定位是哪个依赖拉高了版本。</li>
+                </ul>
+
+                <h4>4.3 查看版本、升降级与主版本（<code>v2</code> 及以上）路径规则（高频）</h4>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>命令</th>
+                        <th>作用范围</th>
+                        <th>效果示例</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><code>go list -m -versions &lt;mod&gt;</code></td>
+                        <td>查询远程已发布的全部版本标签</td>
+                        <td>列出 <code>v1.0.0 v1.1.0 v1.2.0 ...</code>（<code>-m</code> 表示查模块）</td>
+                      </tr>
+                      <tr>
+                        <td><code>go get &lt;mod&gt;@&lt;ver&gt;</code></td>
+                        <td>精准升到或回退到指定版本</td>
+                        <td><code>@v1.0.0</code> 回退；<code>@latest</code> 只把该模块自身升到最新兼容版</td>
+                      </tr>
+                      <tr>
+                        <td><code>go get -u=patch &lt;mod&gt;</code></td>
+                        <td>该模块及其依赖升到最新补丁版</td>
+                        <td><code>v1.1.0 → v1.1.2</code>（不跨到 <code>v1.2.0</code>）</td>
+                      </tr>
+                      <tr>
+                        <td><code>go get -u &lt;mod&gt;</code></td>
+                        <td>该模块及其依赖升到最新兼容次版本</td>
+                        <td><code>v1.1.0 → v1.2.1</code>（绝不自动跨到 <code>v2</code>）</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <p>按语义化版本规则，主版本号升到 <code>v2.0.0</code> 及以上（<code>v2.x.y</code>、<code>v3.x.y</code>……简称 <code>v2+</code>）意味着<strong>不向后兼容的破坏性改动</strong>（如删函数、改签名）。<code>v0</code> 属初期开发、<code>v1</code> 是首个稳定大版本，默认占原始路径；从 <code>v2</code> 起，Go 强制在路径末尾加 <code>/v2</code>、<code>/v3</code>（语义导入版本控制 / SIV），把新主版本视作<strong>独立的新模块</strong>——既彻底避免把 <code>v1</code> 暗中升到破坏性的 <code>v2</code>，也让同一程序可同时导入 <code>v1</code> 和 <code>v2</code> 分批迁移：</p>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>对比项</th>
+                        <th><code>v0</code> / <code>v1</code></th>
+                        <th><code>v2</code> 及以上（<code>vN</code>）</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong><code>go.mod</code> 模块路径</strong></td>
+                        <td><code>github.com/acme/simpletax</code></td>
+                        <td>末尾必须加 <code>/vN</code>：<code>github.com/acme/simpletax/v2</code></td>
+                      </tr>
+                      <tr>
+                        <td><strong>源码 <code>import</code> 路径</strong></td>
+                        <td><code>"github.com/acme/simpletax"</code></td>
+                        <td><code>"github.com/acme/simpletax/v2"</code></td>
+                      </tr>
+                      <tr>
+                        <td><strong>包内 <code>package</code> 子句</strong></td>
+                        <td><code>package simpletax</code></td>
+                        <td><strong>保持不变</strong>：仍是 <code>package simpletax</code>（调用前缀仍是 <code>simpletax.</code>）</td>
+                      </tr>
+                      <tr>
+                        <td><strong>同进程共存能力</strong></td>
+                        <td colspan="2">因导入路径不同，<code>v1</code> 与 <code>v2</code> 可在同一程序内共存，大型项目可按包分批迁移，迁完跑 <code>go mod tidy</code> 清掉 <code>v1</code></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">调用 v2 模块完整代码（main.go）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"log"
+
+	"github.com/learning-go-book-2e/simpletax/v2" // 导入路径带 /v2，调用前缀仍是 simpletax
+)
+
+func main() {
+	rate, err := simpletax.ForCountryPostalCode("US", "12345")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("tax rate:", rate)
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">执行 go mod init / tidy / run 后的输出及生成的 go.mod</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">$ go mod init example.com/tax_demo &amp;&amp; go mod tidy &amp;&amp; go run .
+tax rate: 0.08
+
+# 生成的 go.mod（v2 路径直接体现在 require 中）
+module example.com/tax_demo
+
+go 1.27
+
+require github.com/learning-go-book-2e/simpletax/v2 v2.0.0
+
+require github.com/shopspring/decimal v1.3.1 // indirect</code></pre>
+                </figure>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">按需了解</span>干预依赖解析：<code>replace</code>、<code>exclude</code> 与本地 <code>go mod vendor</code></summary>
+                  <div class="am-fold-body">
+                    <div class="am-table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>机制</th>
+                            <th>用途</th>
+                            <th>生效范围与禁忌</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td><strong><code>replace</code></strong></td>
+                            <td>把某依赖重定向到 fork 或其他版本</td>
+                            <td>仅对当前主模块生效，不传染给下游；<strong>切勿提交指向本机路径的 <code>replace</code></strong>（本地联调用 <code>go.work</code>）</td>
+                          </tr>
+                          <tr>
+                            <td><strong><code>exclude</code></strong></td>
+                            <td>屏蔽某个已知有 bug 的依赖版本</td>
+                            <td>仅对当前主模块生效；若排除的是唯一版本，须再用 <code>go get</code> 指定替代版本</td>
+                          </tr>
+                          <tr>
+                            <td><strong><code>go mod vendor</code></strong></td>
+                            <td>把全部依赖源码复制到根目录 <code>vendor/</code> 离线构建</td>
+                            <td>适合无外网 CI；每次修改 <code>go.mod</code> 后必须重跑 <code>go mod vendor</code>，否则 <code>go build</code> 直接报错</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">replace 与 exclude 语法模板及示例（go.mod）</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">// 语法：replace &lt;原模块&gt; [&lt;原版本&gt;] => &lt;替换模块&gt; &lt;替换版本&gt;
+replace github.com/jonbodner/proteus => github.com/someone/my_proteus v1.0.0        // 替换全部版本
+replace github.com/jonbodner/proteus v0.10.0 => github.com/someone/my_proteus v1.0.1 // 仅替换 v0.10.0
+
+// 语法：exclude &lt;模块&gt; &lt;版本号&gt;
+exclude github.com/jonbodner/proteus v0.10.1</code></pre>
+                    </figure>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 5. 模块间（下）：发布模块、多模块工作区与代理校验 ==================== -->
+          <section class="lesson-section" id="sec-publishing-workspaces-proxy">
+            <h3>5. 模块间（下）：发布模块、多模块工作区与代理校验</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>5.1 发布与升级自己的模块（高频）</h4>
+                <p>Go 无需打包上传中心仓库：把源码、<code>go.mod</code>、<code>go.sum</code> 和开源协议 <code>LICENSE</code>（优先选 MIT / Apache-2.0 / BSD 等宽松协议，避免 GPL 强传染导致商业项目无法静态链接）推到 Git 仓库，打上 SemVer 标签即发布完成：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">发布 v1.0.0 模块</span><span
+                      class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash">git add .
+git commit -m "release v1.0.0"
+git tag v1.0.0
+git push origin main --tags</code></pre>
+                </figure>
+
+                <p>发布不兼容的 <code>v2+</code> 主版本时，先选定一种仓库布局，再完成 3 项必做改动（① 新 <code>go.mod</code> 模块路径加 <code>/v2</code>；② 模块内引用自身子包的 <code>import</code> 前缀同步加 <code>/v2</code>；③ 打 <code>v2.0.0</code> 标签）：</p>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th><code>v2+</code> 仓库布局</th>
+                        <th>目录 / 分支做法</th>
+                        <th>适用场景</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>子目录方式</strong></td>
+                        <td>仓库根新建 <code>v2/</code> 目录放新代码与新 <code>go.mod</code>，在主分支打 <code>v2.0.0</code></td>
+                        <td>需要长期并行维护 <code>v1</code> 与 <code>v2</code></td>
+                      </tr>
+                      <tr>
+                        <td><strong>分支方式</strong></td>
+                        <td>新建 <code>v2</code> 分支放新代码（或切 <code>v1</code> 维护旧版、主分支升 <code>v2</code>），在对应分支打 <code>v2.0.0</code></td>
+                        <td>仓库目录保持扁平，不想出现多层版本子目录</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">上游两种 v2 仓库布局与下游统一安装方式对照</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">【下游项目（两种上游布局下，写法 100% 相同）】
+安装 v1：go get github.com/acme/foo      → go.mod 写入 require github.com/acme/foo v1.2.0
+安装 v2：go get github.com/acme/foo/v2   → go.mod 写入 require github.com/acme/foo/v2 v2.0.0
+
+【上游仓库 github.com/acme/foo @ tag v2.0.0（Go 工具链 / 代理自动分辨）】
+方式 A（子目录）：                           方式 B（分支）：
+├── go.mod      # module .../foo（v1）       ├── go.mod      # module .../foo/v2
+├── foo.go                                   └── foo.go
+└── v2/                                      （仓库里无 v2/go.mod；v1 留在 v1 分支与 v1.x.y 标签）
+    ├── go.mod  # module .../foo/v2          → 命中根目录 go.mod，将仓库根目录映射为 .../foo/v2
+    └── foo.go
+→ 命中 v2/go.mod，只取 v2/ 目录源码</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>对下游完全透明，且不影响 <code>v1</code></strong>：Go 靠 <strong>Git 标签</strong>决定版本号（<code>go.mod</code> 里不写自身版本号）。下游拉 <code>.../foo</code> 只匹配 <code>v0</code> / <code>v1</code> 标签，拉 <code>.../foo/v2</code> 只匹配 <code>v2</code> 标签；采用分支方式时，随时可切回 <code>v1</code> 分支继续打 <code>v1.2.4</code> 补丁标签，两条线互不干扰。</li>
+                  <li><strong>上游两处 <code>go.mod</code> 严格互斥</strong>：Go 拉取 <code>v2.0.0</code> 时会同时检查上游仓库的根目录 <code>go.mod</code> 与 <code>v2/go.mod</code>——要么<strong>只有 <code>v2/go.mod</code> 声明 <code>/v2</code></strong>（取 <code>v2/</code>），要么<strong>不存在 <code>v2/go.mod</code> 且根目录 <code>go.mod</code> 声明 <code>/v2</code></strong>（取根目录）；两处同时声明 <code>/v2</code>，或 <code>v2/go.mod</code> 存在却漏写 <code>/v2</code>，都会直接报错拒绝模糊匹配。</li>
+                </ul>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">按需了解</span>误发缺陷版本：用 <code>retract</code> 撤回（以及与 <code>exclude</code> 的区别）</summary>
+                  <div class="am-fold-body">
+                    <p>公共代理会永久缓存已发布的版本与哈希，<strong>禁止删掉重打同一个 Git 标签</strong>（会触发下游校验和冲突报错）。正确做法是在库自己的 <code>go.mod</code> 里加 <code>retract</code> 并发布新版本（若新版本只加了 <code>retract</code> 没有代码改动，把新版本号自身也一并撤回）：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">retract 语法：撤回单版本与闭区间（注释会直接展示给下游用户）</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">retract (
+	v1.5.0           // 未完整测试，误发布
+	[v1.7.0, v1.8.5] // 闭区间：包含 v1.7.0 到 v1.8.5 的全部版本
+)</code></pre>
+                    </figure>
+                    <div class="am-table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>指令</th>
+                            <th>谁写在谁的 <code>go.mod</code> 里</th>
+                            <th>影响范围</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td><strong><code>retract</code></strong></td>
+                            <td><strong>库作者</strong>写在自己库的 <code>go.mod</code></td>
+                            <td>阻止<strong>所有下游用户</strong>自动选到该缺陷版本（已锁定的旧构建不受影响）</td>
+                          </tr>
+                          <tr>
+                            <td><strong><code>exclude</code></strong></td>
+                            <td><strong>使用方</strong>写在自己项目的 <code>go.mod</code></td>
+                            <td>仅阻止<strong>当前项目</strong>选到第三方依赖的指定版本</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </details>
+
+                <h4>5.2 用工作区（<code>go.work</code>）同时开发多个本地模块（高频）</h4>
+                <p>本地同时开发库 <code>workspace_lib</code> 和调用它的应用 <code>workspace_app</code> 时，库尚未推远程打标签，应用直接构建会找不到该模块。<strong>工作区（Workspace）</strong>让本机多个模块直接互认本地源码，无需改写任何 <code>go.mod</code>。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">完整多模块目录结构</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">my_workspace/
+├── workspace_lib/
+│   ├── go.mod
+│   └── lib.go
+└── workspace_app/
+    ├── go.mod
+    └── app.go</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">workspace_lib/go.mod</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">module example.com/workspace_lib
+
+go 1.27</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">workspace_lib/lib.go</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package workspace_lib
+
+func AddNums(a, b int) int {
+	return a + b
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">workspace_app/go.mod（联调期间无需写 require）</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">module example.com/workspace_app
+
+go 1.27</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">workspace_app/app.go</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+
+	"example.com/workspace_lib"
+)
+
+func main() {
+	fmt.Println(workspace_lib.AddNums(2, 3))
+}</code></pre>
+                </figure>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>使用阶段</th>
+                        <th>命令与执行目录</th>
+                        <th>作用与注意点</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>启用工作区</strong><br>（1 条即可）</td>
+                        <td>在共同父目录 <code>my_workspace/</code>：<br><code>go work init ./workspace_app ./workspace_lib</code></td>
+                        <td>创建 <code>go.work</code> 并一次性加入要联调的本地模块（目标目录内必须已有 <code>go.mod</code>）；此后在任意子模块跑 <code>go run</code> / <code>go build</code> 都会自动生效</td>
+                      </tr>
+                      <tr>
+                        <td><strong>后续追加模块</strong><br>（按需）</td>
+                        <td>在共同父目录 <code>my_workspace/</code>：<br><code>go work use ./another_lib</code></td>
+                        <td>已有 <code>go.work</code> 后再新增本地模块时才跑；初始化已全部加入时无需执行</td>
+                      </tr>
+                      <tr>
+                        <td><strong>发版前验真</strong><br>（非启用步骤）</td>
+                        <td>进到具体模块目录 <code>workspace_app/</code>：<br><code>GOWORK=off go build .</code></td>
+                        <td>Shell 单次临时环境变量写法：<code>GOWORK=off</code> <strong>只对这一次 <code>go build .</code> 生效</strong>（跑完自动恢复，平时联调不用跑）；用于验证脱离本地 <code>go.work</code> 后仅靠 <code>go.mod</code> 能否独立编过</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">创建 go.work、联调运行与发版前关闭工作区验真</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">$ cd my_workspace &amp;&amp; go work init ./workspace_app ./workspace_lib
+
+# 生成的 my_workspace/go.work
+go 1.27.5
+
+use (
+	./workspace_app
+	./workspace_lib
+)
+
+# 工作区自动生效：直接运行 app，无需修改任何 go.mod
+$ cd workspace_app &amp;&amp; go run .
+5
+
+# 发版前验真：仅对本次构建临时关闭工作区，立刻暴露缺失远程依赖
+$ GOWORK=off go build .
+app.go:6:2: no required module provides package example.com/workspace_lib; to add it:
+	go get example.com/workspace_lib</code></pre>
+                </figure>
+
+                <div class="am-callout am-callout--warn">
+                  <div class="am-callout-title">避坑：绝不提交 <code>go.work</code>，发版必须自底向上</div>
+                  <p><code>go.work</code> 只记录本机相对路径，绝不入库。联调完成发版按三步走：① 先提交最底层库并打版本标签（如 <code>v1.0.0</code>）→ ② 在上层模块执行 <code>go get &lt;底层库&gt;@v1.0.0</code> 写入 <code>go.mod</code> → ③ 跑 <code>GOWORK=off go build</code> 确认脱离本地工作区能独立构建。</p>
+                </div>
+
+                <h4>5.3 依赖从哪下载、怎么防篡改，以及公司私有仓库怎么配（按需）</h4>
+                <p>Go 没有类似 npm / PyPI 的中心包仓库，源码散落在作者各自的 Git 仓库里。每次 <code>go get</code> 若都直接连作者的 GitHub，会有两个现实风险：<strong>作者删库导致构建失败</strong>，以及<strong>作者删掉旧标签、换成恶意代码再重打同名标签</strong>。Go 默认靠两道官方服务挡住这两个风险，并留出一个白名单放行公司内网私有库：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">执行 go get 拉取依赖时的实际路径（公开库 vs 公司私有库）</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text"># 1. 公开库（如 github.com/shopspring/decimal@v1.6.0，默认自动生效）
+本机 go get
+  ├─► 先向 GOPROXY（默认 proxy.golang.org）下载永久缓存包   ← 原作者删库也能正常拉到
+  └─► 再向 GOSUMDB（默认 sum.golang.org）核对首次发布哈希   ← 旧标签被偷偷覆盖会直接报错拒绝
+        └─► 核对通过 → 把哈希写入本项目 go.sum
+
+# 2. 命中 GOPRIVATE 的公司私有库（如 git.corp.com/team/auth）
+本机 go get
+  └─► 跳过公网代理与哈希库，直接用本机 Git（SSH / Token）连公司内网仓库拉代码</code></pre>
+                </figure>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>环境变量</th>
+                        <th>默认值</th>
+                        <th>具体作用</th>
+                        <th>什么时候需要手动改</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong><code>GOPROXY</code></strong></td>
+                        <td><code>https://proxy.golang.org,direct</code></td>
+                        <td><strong>代码缓存代理（防删库）</strong>：官方代理永久保存拉过的每个版本；末尾的 <code>,direct</code> 表示代理找不到时，回退成直接连源 Git 仓库</td>
+                        <td>访问默认代理受限，或公司有内网代理时</td>
+                      </tr>
+                      <tr>
+                        <td><strong><code>GOSUMDB</code></strong></td>
+                        <td><code>sum.golang.org</code></td>
+                        <td><strong>全局哈希公证表（防篡改）</strong>：记录每个公开版本首次发布时的哈希且不可覆盖；下载后的代码哈希对不上就直接拒绝安装</td>
+                        <td>平时不用改；私有库靠下面的 <code>GOPRIVATE</code> 自动跳过即可</td>
+                      </tr>
+                      <tr>
+                        <td><strong><code>GOPRIVATE</code></strong></td>
+                        <td>空</td>
+                        <td><strong>私有库白名单（不外泄、能连通）</strong>：填入公司私有仓库域名后，Go 不把模块路径发给公网代理和校验库，直接走本机 Git 凭据拉取内网代码</td>
+                        <td>需要引入公司内部私有 Git 仓库时</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">配置公司私有仓库与切换镜像代理（写入 Go 全局配置）</span><span
+                      class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash"># 1. 配置公司私有库域名/路径前缀（多个用逗号分隔）
+go env -w GOPRIVATE="git.corp.com,*.example.com"
+
+# 2. 仅当默认 proxy.golang.org 访问超时时，切换镜像代理
+go env -w GOPROXY="https://goproxy.cn,direct"</code></pre>
+                </figure>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">按需了解</span>企业自建代理（Athens / Artifactory）与关闭代理</summary>
+                  <div class="am-fold-body">
+                    <ul>
+                      <li><code>go env -w GOPROXY="https://goproxy.internal.example.com,direct"</code>：指向公司内网自建代理（如开源 Athens 或企业级 Artifactory / Sonatype），集中缓存外网依赖并统一管理私有库鉴权。</li>
+                      <li><code>go env -w GOPROXY=direct</code>：完全绕开代理直连源仓库，但会失去删库缓存保护，一般不推荐。</li>
+                    </ul>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 6. 课后练习与本章速览 ==================== -->
+          <section class="lesson-section" id="sec-exercises-and-summary">
+            <h3>6. 课后练习与本章速览</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>6.1 课后练习（含完整可运行解答）</h4>
+                <p>三道练习围绕同一个数学模块递进：发布 <code>v1.0.0</code> → 补充 Go Doc 发布 <code>v1.0.1</code> → 改造成泛型并按 <code>/v2</code> 路径发布 <code>v2.0.0</code>。</p>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 1</span>创建公开模块并实现 <code>Add(a, b int) int</code>，发布 <code>v1.0.0</code></summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>在自己的公开仓库初始化一个 Go 模块，导出 <code>Add(a, b int) int</code> 返回两数之和，打上 <code>v1.0.0</code> 标签。</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">ch10math/go.mod（yourname 替换为你的账号）</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">module github.com/yourname/ch10math
+
+go 1.27</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">ch10math/math.go</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package ch10math
+
+func Add(a, b int) int {
+	return a + b
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">初始化与打标签命令（推送前需已创建远程空仓库）</span><span
+                          class="am-code-lang">bash</span></figcaption>
+                      <pre class="am-code"><code data-lang="bash">go mod init github.com/yourname/ch10math
+git init -b main &amp;&amp; git add . &amp;&amp; git commit -m "initial v1.0.0"
+git tag v1.0.0
+git remote add origin https://github.com/yourname/ch10math.git
+git push -u origin main --tags</code></pre>
+                    </figure>
+                    <p>要点：仓库名与包名保持一致（不含连字符），根目录同时放入 <code>LICENSE</code>（如 MIT）与 <code>go.mod</code>。</p>
+                  </div>
+                </details>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 2</span>补齐 Go Doc 包注释与函数注释（含外部链接），发布 <code>v1.0.1</code></summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>复用练习 1 的 <code>ch10math/go.mod</code>，为包和 <code>Add</code> 编写 Go Doc 注释，加入指向 <code>https://www.mathsisfun.com/numbers/addition.html</code> 的链接并发布 <code>v1.0.1</code>。</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">ch10math/math.go（v1.0.1）</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">// Package ch10math provides basic arithmetic utilities.
+package ch10math
+
+// Add returns the sum of two integers.
+//
+// For more information on addition, see [Math is Fun].
+//
+// [Math is Fun]: https://www.mathsisfun.com/numbers/addition.html
+func Add(a, b int) int {
+	return a + b
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">本地验证文档输出（go doc -all）</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">$ go doc -all
+package ch10math // import "github.com/yourname/ch10math"
+
+Package ch10math provides basic arithmetic utilities.
+
+FUNCTIONS
+
+func Add(a, b int) int
+    Add returns the sum of two integers.
+
+    For more information on addition, see Math is Fun.
+
+[Math is Fun]: https://www.mathsisfun.com/numbers/addition.html</code></pre>
+                    </figure>
+                    <p>要点：只补文档未改 API 签名，递增补丁号发 <code>v1.0.1</code>；也可用 <code>go doc -http</code> 预览网页排版。</p>
+                  </div>
+                </details>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 3</span>把 <code>Add</code> 改为泛型版本并按 <code>/v2</code> 路径规则发布 <code>v2.0.0</code></summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>导入 <code>golang.org/x/exp/constraints</code>，组合 <code>Integer</code> 与 <code>Float</code> 定义接口 <code>Number</code>，将 <code>Add</code> 改为泛型函数；因破坏了 v1 签名兼容性，采用 <code>v2/</code> 子目录方式发布 <code>v2.0.0</code>。</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">ch10math/v2/go.mod</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">module github.com/yourname/ch10math/v2
+
+go 1.27</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">ch10math/v2/math.go</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">// Package ch10math provides generic arithmetic utilities.
+package ch10math
+
+import "golang.org/x/exp/constraints"
+
+// Number matches any integer or floating-point type.
+type Number interface {
+	constraints.Integer | constraints.Float
+}
+
+// Add returns the sum of two numbers of the same [Number] type.
+//
+// For more information on addition, see [Math is Fun].
+//
+// [Math is Fun]: https://www.mathsisfun.com/numbers/addition.html
+func Add[T Number](a, b T) T {
+	return a + b
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">caller/go.mod</span><span
+                          class="am-code-lang">text</span></figcaption>
+                      <pre class="am-code"><code data-lang="text">module example.com/caller
+
+go 1.27</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">caller/main.go</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+
+	"github.com/yourname/ch10math/v2" // 路径以 /v2 结尾，包名仍是 ch10math
+)
+
+func main() {
+	fmt.Println(ch10math.Add(3, 4))
+	fmt.Println(ch10math.Add(1.5, 2.25))
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">同步依赖、本地工作区验证与打标签发布</span><span
+                          class="am-code-lang">bash</span></figcaption>
+                      <pre class="am-code"><code data-lang="bash"># 1. 在 v2 目录拉取 constraints 依赖，并初始化 caller/go.mod
+(cd ch10math/v2 &amp;&amp; go mod tidy)
+(cd caller &amp;&amp; go mod init example.com/caller)
+
+# 2. 外层建临时工作区验证，验完删除 go.work（不提交）
+go work init ./ch10math/v2 ./caller &amp;&amp; (cd caller &amp;&amp; go run .)
+rm go.work
+# 输出：
+# 7
+# 3.75
+
+# 3. 提交并发布 v2.0.0
+cd ch10math &amp;&amp; git add v2 &amp;&amp; git commit -m "release v2.0.0 with generic Add"
+git tag v2.0.0 &amp;&amp; git push origin main --tags</code></pre>
+                    </figure>
+                    <p>要点：<code>v2/go.mod</code> 路径必须以 <code>/v2</code> 结尾，源码里的 <code>package ch10math</code> 不变，调用方仍写 <code>ch10math.Add(...)</code>。</p>
+                  </div>
+                </details>
+
+                <h4>6.2 本章速览</h4>
+                <div class="am-callout am-callout--ok">
+                  <div class="am-callout-title">日常使用 Go 模块与包，90% 就用这 4 件事</div>
+                  <ol>
+                    <li><strong>项目结构</strong>：一仓库一模块（根 <code>go.mod</code>）；内部共享代码全放 <code>internal/</code>，多入口放 <code>cmd/&lt;app&gt;/</code>，按业务切片拆包避免循环依赖。</li>
+                    <li><strong>包与导入</strong>：大小写控包内/包外，<code>internal/</code> 控模块内/外；导入写完整路径，重名包起别名，导出符号配 Go Doc 注释。</li>
+                    <li><strong>依赖维护</strong>：加删依赖跑 <code>go get</code> + <code>go mod tidy</code>，同时提交 <code>go.mod</code> 与 <code>go.sum</code>；记住 MVS 不自动追新，<code>v2+</code> 路径末尾带 <code>/vN</code>。</li>
+                    <li><strong>多模块与私有库</strong>：本地联调用 <code>go.work</code>（不提交，发版前跑 <code>GOWORK=off go build</code> 验真）；公司私有仓库配好 <code>GOPRIVATE</code>。</li>
+                  </ol>
+                </div>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Go 机制</th>
+                        <th>和 Python / TypeScript 真正不同的点</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>module / package 术语</strong></td>
+                        <td>与 Node.js 刚好对调；Go 按<strong>目录</strong>分包，同目录共享作用域，<code>import</code> 按文件独立生效且禁用未用导入</td>
+                      </tr>
+                      <tr>
+                        <td><strong>可见性与依赖边界</strong></td>
+                        <td><code>internal/</code> 隔离与禁止循环依赖全部由<strong>编译器强制拦截</strong>，不是团队约定</td>
+                      </tr>
+                      <tr>
+                        <td><strong>版本解析与多版本</strong></td>
+                        <td>采用 <strong>MVS</strong> 选最低满足版而非自动追新；<code>v2+</code> 通过改写导入路径在同进程内与 <code>v1</code> 共存</td>
+                      </tr>
+                      <tr>
+                        <td><strong>发布与供应链安全</strong></td>
+                        <td>推 Git 打 tag 即发布；靠 <code>GOPROXY</code> 防删库、<code>GOSUMDB</code> + <code>go.sum</code> 防篡改</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">
+            <a href="ch09-errors.html">← 上一章：Ch.9 错误处理：创建、传递、检查与 panic / recover</a>
+            <a href="#ch10-modules-packages-and-imports">回到本页顶部 ↑</a>
+            <span class="chapter-nav-muted">待更新：Ch.11 Go 工具链</span>
+          </nav>
+        </article>
+
+        <footer class="footer">
+          <p>《Learning Go (2nd Ed.)》逐章精读笔记 · Chapter 10（Modules, Packages, and Imports）</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+</body>
+
+</html>
