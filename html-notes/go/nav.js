@@ -8,7 +8,7 @@
     homeLabel: '← 返回笔记总书架',
     searchPlaceholder: '查找本系列章节',
     unitLabel: '章',
-    upcoming: 'Ch.11 Go 工具链',
+    upcoming: 'Ch.12 Go 并发编程',
     groups: [
       {
         title: '《Learning Go (2nd Ed.)》',
@@ -52,6 +52,10 @@
           {
             file: 'ch10-modules-packages-and-imports.html',
             title: 'Ch.10 模块、包与导入',
+          },
+          {
+            file: 'ch11-go-tooling.html',
+            title: 'Ch.11 Go 工具链',
           },
         ],
       },

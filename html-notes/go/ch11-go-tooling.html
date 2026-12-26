@@ -1,0 +1,1519 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ch.11 Go 工具链 · Learning Go (2nd Ed.) · Study Notes</title>
+  <script src="../assets/boot.js"></script>
+  <link rel="stylesheet" href="../assets/tutorial.css">
+  <script src="nav.js" defer></script>
+  <script src="../assets/tutorial.js" defer></script>
+</head>
+
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+      <details id="chapter-menu" open>
+        <summary>展开 / 收起目录</summary>
+        <div class="menu-body">
+          <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+          <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+          <div class="search-count" id="search-count" aria-live="polite"></div>
+          <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+            <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+          </nav>
+        </div>
+      </details>
+    </aside>
+
+    <main class="content">
+      <div class="reading">
+        <p class="reading-rule"><a href="../index.html">← 笔记总书架</a> · 参考书目：<em>Learning Go: An Idiomatic Approach to
+            Real-World Go Programming, 2nd Edition</em>（Jon Bodner）· Chapter 11（pp. 263–286）· 校准版本：Go 1.27.5</p>
+
+        <article class="chapter" id="ch11-go-tooling">
+          <header class="chapter-header">
+            <span class="kind">LEARNING GO (2ND ED.) · CHAPTER 11</span>
+            <h2>第 11 章：Go 工具链</h2>
+          </header>
+
+          <div class="am-md">
+            <p><strong>本章主干：</strong>前几章已经覆盖了 <code>go build</code>、<code>go fmt</code>、<code>go vet</code>、<code>go mod</code>、<code>go get</code>、<code>go work</code> 与 <code>go doc</code>（<code>go test</code> 留到第 15 章）。本章按研发流程补全 Go 工具链的其余核心环节：<strong>快速运行与第三方工具管理</strong> → <strong>静态质量检查与依赖漏洞审计</strong> → <strong>编译期文件嵌入与代码生成</strong> → <strong>跨平台构建、条件编译与产物溯源</strong> → <strong>多版本验证与内置文档</strong>。</p>
+
+            <div class="am-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>工程环节</th>
+                    <th>Python / TypeScript (Node.js)</th>
+                    <th>Go</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>临时跑单个脚本</strong></td>
+                    <td>解释器或运行时直接执行源码文件</td>
+                    <td><code>go run</code> 先编译到临时目录执行，结束后自动删除二进制</td>
+                  </tr>
+                  <tr>
+                    <td><strong>开发 CLI 工具分发</strong></td>
+                    <td><code>pipx</code> / <code>uvx</code> 或 <code>npm -g</code> / <code>npx</code> / <code>devDependencies</code></td>
+                    <td>全局用 <code>go install pkg@ver</code>；项目锁版本用 <code>go get -tool</code> + <code>go tool</code></td>
+                  </tr>
+                  <tr>
+                    <td><strong>静态检查与漏洞审计</strong></td>
+                    <td>Ruff / ESLint；<code>pip-audit</code> / <code>npm audit</code> 按依赖清单报漏洞</td>
+                    <td><code>go vet</code> + <code>staticcheck</code> / <code>golangci-lint</code>；<code>govulncheck</code> 做调用链分析，区分是否真调用到漏洞函数</td>
+                  </tr>
+                  <tr>
+                    <td><strong>静态资源随程序分发</strong></td>
+                    <td>打包进 wheel / bundle，或随源码目录一起部署</td>
+                    <td><code>//go:embed</code> 在编译期把文件/目录直接打进单个可执行文件</td>
+                  </tr>
+                  <tr>
+                    <td><strong>跨平台部署与产物溯源</strong></td>
+                    <td>依赖目标机器预装解释器或运行时；需自行记录构建 commit</td>
+                    <td>设 <code>GOOS</code> / <code>GOARCH</code> 直接交叉编译单文件；二进制自动内嵌依赖版本与 Git 提交记录</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <figure class="am-diagram am-flow">
+              <svg class="lesson-svg" viewBox="0 0 920 220" width="920" height="220"
+                font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                role="img" aria-label="Go 工具链四阶段工作流全景图">
+                <text x="460" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#141413">Go 工具链四阶段分工：从本地快跑到跨平台发布与溯源</text>
+
+                <defs>
+                  <marker id="arrow-ch11" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                    <path d="M 0 1 L 8 5 L 0 9 z" fill="#64748b" />
+                  </marker>
+                </defs>
+
+                <!-- Stage 1 -->
+                <rect x="20" y="46" width="198" height="154" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5" />
+                <text x="119" y="70" text-anchor="middle" font-size="13" font-weight="700" fill="#1d4ed8">1. 运行与工具管理</text>
+                <line x1="36" y1="82" x2="202" y2="82" stroke="#bfdbfe" stroke-width="1" />
+                <text x="36" y="106" font-size="12" fill="#1e3a8a">• go run（临时快跑）</text>
+                <text x="36" y="128" font-size="12" fill="#1e3a8a">• go install（全局 CLI）</text>
+                <text x="36" y="150" font-size="12" fill="#1e3a8a">• go tool（项目锁版本）</text>
+                <text x="36" y="172" font-size="12" fill="#1e3a8a">• goimports（整理导入）</text>
+
+                <line x1="218" y1="123" x2="246" y2="123" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow-ch11)" />
+
+                <!-- Stage 2 -->
+                <rect x="250" y="46" width="198" height="154" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5" />
+                <text x="349" y="70" text-anchor="middle" font-size="13" font-weight="700" fill="#15803d">2. 质量与安全门禁</text>
+                <line x1="266" y1="82" x2="432" y2="82" stroke="#bbf7d0" stroke-width="1" />
+                <text x="266" y="106" font-size="12" fill="#14532d">• go vet（内置基础检查）</text>
+                <text x="266" y="128" font-size="12" fill="#14532d">• staticcheck / revive</text>
+                <text x="266" y="150" font-size="12" fill="#14532d">• golangci-lint（聚合）</text>
+                <text x="266" y="172" font-size="12" fill="#14532d">• govulncheck（漏洞）</text>
+
+                <line x1="448" y1="123" x2="476" y2="123" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow-ch11)" />
+
+                <!-- Stage 3 -->
+                <rect x="480" y="46" width="198" height="154" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5" />
+                <text x="579" y="70" text-anchor="middle" font-size="13" font-weight="700" fill="#b45309">3. 编译期嵌入与生成</text>
+                <line x1="496" y1="82" x2="662" y2="82" stroke="#fde68a" stroke-width="1" />
+                <text x="496" y="106" font-size="12" fill="#78350f">• //go:embed（资源内嵌）</text>
+                <text x="496" y="128" font-size="12" fill="#78350f">• embed.FS（虚拟文件）</text>
+                <text x="496" y="150" font-size="12" fill="#78350f">• go generate（生成代码）</text>
+                <text x="496" y="172" font-size="12" fill="#78350f">• Makefile 衔接构建流</text>
+
+                <line x1="678" y1="123" x2="706" y2="123" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow-ch11)" />
+
+                <!-- Stage 4 -->
+                <rect x="710" y="46" width="190" height="154" rx="10" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5" />
+                <text x="805" y="70" text-anchor="middle" font-size="13" font-weight="700" fill="#6d28d9">4. 跨平台与产物溯源</text>
+                <line x1="726" y1="82" x2="884" y2="82" stroke="#ddd6fe" stroke-width="1" />
+                <text x="726" y="106" font-size="12" fill="#4c1d95">• GOOS / GOARCH</text>
+                <text x="726" y="128" font-size="12" fill="#4c1d95">• //go:build 条件编译</text>
+                <text x="726" y="150" font-size="12" fill="#4c1d95">• go version -m 溯源</text>
+                <text x="726" y="172" font-size="12" fill="#4c1d95">• GOTOOLCHAIN 切版本</text>
+              </svg>
+            </figure>
+          </div>
+
+          <!-- ==================== 1. 快速运行与第三方工具管理 ==================== -->
+          <section class="lesson-section" id="sec-run-and-install">
+            <h3>1. 快速运行与管理第三方工具（<code>go run</code>、<code>go install</code> 与 <code>go tool</code>）</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>1.1 <code>go run</code>：像脚本一样直接执行源码</h4>
+                <p>Go 是编译型语言，程序运行前必须编译成机器码可执行文件。为了在验证小想法或写一次性脚本时保持接近 Python / Node.js 的即时反馈，Go 提供了 <code>go run</code>，把编译与执行合并成一步。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">单文件示例：hello.go</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("Hello, world!")
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">用 go run 编译并直接执行，不污染当前目录</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash">$ go run hello.go
+Hello, world!
+$ ls
+hello.go</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>底层发生了什么</strong>：<code>go run</code> 并不是解释执行，而是把代码编译成二进制放进系统临时目录，运行该二进制，进程退出后自动清理临时产物，所以当前目录下不会多出可执行文件。</li>
+                  <li><strong>目录内多文件用法</strong>：模块内如果 <code>package main</code> 拆成了多个 <code>.go</code> 文件，执行 <code>go run .</code>（传入包路径），而不是只传单个 <code>main.go</code>。</li>
+                </ul>
+
+                <p><strong>临时执行远程 CLI（类似 <code>npx</code> / <code>uvx</code>）</strong>：<code>go run</code> 还可以直接传入远程可执行包的路径和版本号，自动下载、编译并运行一次，跑完即删临时二进制，既不安装到本机目录，也不改动当前项目的 <code>go.mod</code>。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">临时运行一次远程压测工具 hey，不留本地安装产物</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash"># 语法：go run &lt;远程 main 包路径&gt;@&lt;版本&gt; [传给该工具的参数]
+go run github.com/rakyll/hey@latest -n 50 -c 10 https://go.dev</code></pre>
+                </figure>
+
+                <ul>
+                  <li><code>github.com/rakyll/hey</code>：HTTP 压测工具 <code>hey</code> 的远程仓库路径（其内部是可执行的 <code>package main</code>）。</li>
+                  <li><code>@latest</code>：拉取最新稳定版本（也可锁定具体版本如 <code>@v0.1.4</code>）；<strong>不可省略</strong>，否则 Go 会去查当前目录的 <code>go.mod</code> 并报错。</li>
+                  <li><code>-n 50 -c 10 https://go.dev</code>：原样传给 <code>hey</code> 的业务参数（发 50 次请求、并发 10）。</li>
+                </ul>
+
+                <h4>1.2 全局安装命令行工具：<code>go install</code></h4>
+                <p>如果某个第三方命令行工具你会在电脑上反复使用（如压测工具、编辑器插件），可以用 <code>go install</code> 编译并安装到本机全局（类比 <code>npm install -g</code> / <code>pipx install</code>）。与 Node.js / Python 不同，<strong>Go 没有 npm / PyPI 那种按短名称查包的中心注册库</strong>，命令里直接写完整的仓库路径（模块路径 + <code>main</code> 包路径），并在末尾加上 <code>@version</code> 或 <code>@latest</code>。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">把远程工具编译安装到本机全局目录 ~/go/bin</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash"># 下载源码并编译成原生可执行文件 hey，放进 $GOBIN（默认 ~/go/bin），不改 go.mod
+go install github.com/rakyll/hey@latest
+
+# 将 ~/go/bin 加入 PATH 后，在电脑任意目录都可以直接执行
+hey -n 50 https://go.dev</code></pre>
+                </figure>
+
+                <div class="am-callout am-callout--warn">
+                  <div class="am-callout-title"><code>go install</code> 必须显式带上 <code>@version</code> 或 <code>@latest</code></div>
+                  <p>如果省略 <code>@version</code>（只写 <code>go install github.com/rakyll/hey</code>），Go 不会去拉最新版本，而是退回到“按当前目录的 <code>go.mod</code> 解析”：不在模块目录里直接报错，模块里没写该依赖也报错，写了旧版则会装成旧版。安装全局工具时一律写清 <code>@v1.2.3</code> 或 <code>@latest</code>。</p>
+                </div>
+
+                <ul>
+                  <li><strong>把全局工具目录加入 <code>PATH</code></strong>：<code>go install</code> 默认把可执行文件放进 <code>~/go/bin</code>（可用环境变量 <code>GOBIN</code> 修改）。把这个目录加入系统 <code>PATH</code>（例如 <code>export PATH="$HOME/go/bin:$PATH"</code>），才能直接敲命令名运行；产物本身是普通原生二进制，也能拷到任意目录。</li>
+                  <li><strong>下载来源依赖 <code>GOPROXY</code></strong>：和 <code>go get</code> 一样，<code>go install</code> 默认通过模块代理服务器（<code>GOPROXY</code>）下载源码包；只有直连公司私有代码仓库时，本机才需要安装 <code>git</code>。</li>
+                  <li><strong>无需手配 <code>GOROOT</code> 与 <code>GOPATH</code></strong>：早期 Go 教程常要求手动配置这两个环境变量。现在 Go 会自动识别自身安装目录（<code>GOROOT</code>），模块机制（<code>go.mod</code>）也取代了早期的 <code>GOPATH</code> 开发模式；需要查环境变量含义时运行 <code>go help environment</code> 即可。</li>
+                </ul>
+
+                <h4>1.3 项目级开发工具：<code>go get -tool</code> 与 <code>go tool</code></h4>
+                <p><code>go install</code> 会把工具装进本机全局 <code>~/go/bin</code>，整台电脑只能保留一个版本——不同项目需要不同版本时会冲突，队友各自安装也容易版本打架。</p>
+                <p>对于代码生成器、检查器这类需要全团队和 CI 版本一致的开发期 CLI 工具，Go 用<strong>“<code>go get -tool</code> 登记 + <code>go tool</code> 调起”</strong>解决隔离问题（类比 Node.js 的 <code>devDependencies</code> + <code>npx</code>，或 Python 的 <code>uv add --dev</code> + <code>uv run</code>）：</p>
+                <ul>
+                  <li><strong>为什么登记用 <code>go get -tool</code></strong>：只把工具路径与版本号写进当前项目的 <code>go.mod</code>，<strong>不往全局 <code>~/go/bin</code> 写可执行文件</strong>。</li>
+                  <li><strong>为什么运行必须加 <code>go tool</code></strong>：因为工具没装进系统 <code>PATH</code>，直接敲命令名要么报找不到，要么撞到本机全局装的别的版本；用 <code>go tool &lt;工具名&gt;</code> 调起时，Go 会先读当前项目 <code>go.mod</code> 里锁定的版本，自动编译到构建缓存并执行，实现跨项目版本隔离、队友和 CI 免手装。</li>
+                </ul>
+
+                <p>以枚举字符串生成器 <code>stringer</code> 为例：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">把开发工具登记进项目 go.mod，团队成员直接用 go tool 运行</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash"># 1. 登记工具到当前项目的 go.mod（只需一人执行一次，随代码提交）
+go get -tool golang.org/x/tools/cmd/stringer@latest
+
+# 2. 队友或 CI 拉下代码后无需手装，直接按 go.mod 锁定的版本运行
+go tool stringer -help</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">执行 go get -tool 后，go.mod 中新增的工具声明与锁版本记录</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">module myproject
+
+require golang.org/x/tools v0.31.0 // indirect
+
+tool golang.org/x/tools/cmd/stringer</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>和普通 <code>go get</code> 装代码依赖库的区别</strong>：普通 <code>go get</code> 装的是源码里 <code>import</code> 的业务库，会编译进最终程序；<code>go get -tool</code> 登记的是开发期终端命令，业务代码不 <code>import</code> 它，<strong>不会编进最终二进制</strong>，且因为多了 <code>tool</code> 声明，跑 <code>go mod tidy</code> 时不会被当成无用依赖误删。</li>
+                </ul>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>命令方式</th>
+                        <th>适用场景</th>
+                        <th>版本归属</th>
+                        <th>产物落盘位置</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><code>go run pkg@ver</code>（按需）</td>
+                        <td>一次性试用，不留全局命令</td>
+                        <td>命令行临时指定</td>
+                        <td>临时目录，跑完即删</td>
+                      </tr>
+                      <tr>
+                        <td><code>go install pkg@ver</code>（高频）</td>
+                        <td>个人常用全局 CLI（压测、编辑器工具）</td>
+                        <td>本机全局，重跑 <code>@latest</code> 覆盖升级</td>
+                        <td><code>$GOBIN</code>（默认 <code>~/go/bin</code>）</td>
+                      </tr>
+                      <tr>
+                        <td><code>go get -tool</code> + <code>go tool</code>（高频）</td>
+                        <td>团队共享的代码生成器、检查工具</td>
+                        <td>写入项目 <code>go.mod</code>，全员一致</td>
+                        <td>Go 构建缓存，无需全员手装</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <h4>1.4 自动整理导入的格式化工具：<code>goimports</code></h4>
+                <p>内置的 <code>go fmt</code> 只调整缩进、空格与换行，不管 <code>import</code> 块。<code>goimports</code> 是 <code>go fmt</code> 的增强版，在格式化代码的同时额外完成三件事：删除未使用的 <code>import</code>、按标准库与第三方分组排序、尝试自动补全漏写的 <code>import</code>。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">goimports 自动补全漏写导入并删掉多余导入</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// 整理前：os 没用到，fmt 漏写了导入
+package main
+
+import "os"
+
+func main() {
+	fmt.Println("hello")
+}
+
+// 执行 goimports -w main.go 后：自动删掉 "os" 并补上 "fmt"
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("hello")
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">安装 goimports 并批量整理整个项目目录</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash"># 安装到全局 ~/go/bin（VS Code / GoLand 保存文件时通常会自动调用它）
+go install golang.org/x/tools/cmd/goimports@latest
+
+# 不加参数时，只把整理后的代码打印到终端，不改动原文件
+goimports main.go
+
+# 批量原地整理当前目录及所有子目录的 .go 文件，并列出被修改的文件名
+goimports -l -w .</code></pre>
+                </figure>
+
+                <ul>
+                  <li><code>-w</code>（write）：把整理后的结果<strong>直接写回原文件</strong>；如果不加 <code>-w</code>，<code>goimports</code> 只预览输出到终端，不会修改任何文件。</li>
+                  <li><code>-l</code>（list）：在终端打印<strong>实际发生了改动的文件名</strong>，方便核对哪些文件被改过。</li>
+                  <li><code>.</code>：目标路径，表示扫描<strong>当前目录及所有子目录</strong>里的 <code>.go</code> 文件（也可以换成单个文件名如 <code>main.go</code>）。</li>
+                  <li><strong>自动补全不要盲信</strong>：当本机模块缓存里有多个同名包时，<code>goimports</code> 的猜测可能选错导入路径，引入新依赖时仍建议核对 <code>import</code> 路径。</li>
+                </ul>
+
+                <h4>1.5 认识 <code>golang.org/x/...</code>：Go 官方扩展库</h4>
+                <p>上面安装 <code>stringer</code> 和 <code>goimports</code> 时，路径都以 <code>golang.org/x/</code> 开头。这个前缀代表 <strong>Go 官方团队维护、但独立于 Go 主干标准库的扩展包仓库</strong>（类似标准库的“官方外挂区”）。</p>
+                <ul>
+                  <li><strong>和标准库的区别</strong>：标准库（如 <code>fmt</code>、<code>net/http</code>）随 Go 安装包自带，受 Go 1 长期兼容性承诺约束、不能轻易改 API；<code>golang.org/x/...</code> 作为普通 Go 模块独立发布和升级，迭代更灵活，需要通过 <code>go get</code> / <code>go install</code> 按需拉取。</li>
+                  <li><strong>常见子仓库</strong>：<code>golang.org/x/tools</code>（<code>goimports</code>、<code>stringer</code>、<code>gopls</code> 等开发工具）、<code>golang.org/x/vuln</code>（漏洞扫描器 <code>govulncheck</code>）、<code>golang.org/x/sync</code>（并发原语扩展如 <code>errgroup</code>）、<code>golang.org/x/net</code>（HTTP/2、WebSocket 等网络扩展）。部分经受考验的包（如 <code>context</code>、<code>slices</code>）后来也会被收进标准库。</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 2. 代码质量扫描与依赖漏洞审计 ==================== -->
+          <section class="lesson-section" id="sec-linters-and-vuln">
+            <h3>2. 代码质量扫描与依赖漏洞审计（Linter 与 <code>govulncheck</code>）</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>2.1 质量检查的分层定位与“信任但核实”</h4>
+                <p>Go 编译器和内置 <code>go vet</code> 只拦确定会出错或高概率有 Bug 的代码，刻意保持极低误报率；而命名惯例、冗长写法、潜在遗漏的错误检查、复杂度控制等，交给第三方静态检查器（linter）补齐。</p>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>检查层级</th>
+                        <th>工具</th>
+                        <th>核心定位</th>
+                        <th>采用节奏</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>第一层（内置）</strong></td>
+                        <td><code>go vet</code></td>
+                        <td>语法合法但高概率出错的缺陷（如 <code>Printf</code> 占位符错配）</td>
+                        <td>从第一天就纳入必跑 CI 门禁</td>
+                      </tr>
+                      <tr>
+                        <td><strong>第二层（低误报）</strong></td>
+                        <td><code>staticcheck</code></td>
+                        <td>150+ 条语义缺陷、冗余代码与性能问题，误报极低</td>
+                        <td>第二步接入，单选一个第三方检查器时的首选</td>
+                      </tr>
+                      <tr>
+                        <td><strong>第三层（风格规则）</strong></td>
+                        <td><code>revive</code></td>
+                        <td>可配置的命名、注释、函数长度与圈复杂度等风格规范</td>
+                        <td>团队需要定制代码风格规范时按需开启</td>
+                      </tr>
+                      <tr>
+                        <td><strong>聚合入口（高频）</strong></td>
+                        <td><code>golangci-lint</code></td>
+                        <td>单进程并行调度 50+ 检查器（内置含 <code>go vet</code>、<code>staticcheck</code>、<code>revive</code> 等）</td>
+                        <td>中大型项目或多人协作的统一配置与 CI 入口</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <ul>
+                  <li><strong>“信任但核实”原则</strong>：静态检查器处理的是比编译器更模糊的语义和风格问题，难免存在误报（false positive）与漏报（false negative）。遇到合理例外时，可用各工具支持的忽略注释定向屏蔽，<strong>并且必须在注释里写明忽略原因</strong>，避免后续评审者或半年后的自己一头雾水。</li>
+                </ul>
+
+                <h4>2.2 <code>staticcheck</code>：低误报的语义缺陷扫描</h4>
+                <p>看两个编译器和 <code>go vet</code> 都不会报错、但 <code>staticcheck</code> 能立刻揪出来的典型问题：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">编译通过但存在冗余调用和漏检 error 的代码</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+func checkFlag(fail bool) error {
+	if fail {
+		return errors.New("operation failed")
+	}
+	return nil
+}
+
+func main() {
+	s := fmt.Sprintf("Hello") // 冗余：单字符串直接赋值即可
+	fmt.Println(s)
+
+	err := checkFlag(false)
+	if err != nil { // 这里读过一次 err，编译器即认定变量 err 已使用
+		fmt.Println(err)
+	}
+	err = checkFlag(true) // 再次覆盖写入新错误，却漏掉了 if err != nil
+	fmt.Println("end of program")
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">安装、运行 staticcheck 并查看规则编号说明</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash">$ go install honnef.co/go/tools/cmd/staticcheck@latest
+$ staticcheck ./...
+main.go:16:7: unnecessary use of fmt.Sprintf (S1039)
+main.go:23:2: this value of err is never used (SA4006)
+main.go:23:8: checkFlag doesn't have side effects and its return value is ignored (SA4017)
+
+# 按括号里的规则编号查官方解释
+$ staticcheck -explain S1039</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong><code>./...</code> 是什么</strong>：Go 工具链通用的包路径通配符，表示<strong>当前目录以及所有子目录下的全部 Go 包</strong>（<code>go vet ./...</code>、<code>go test ./...</code>、<code>govulncheck ./...</code> 都是同一写法）。</li>
+                  <li><strong>为什么编译器拦不住第二次 <code>err = ...</code></strong>：Go 编译器只检查<strong>变量名本身</strong>有没有被读过至少一次（上面的第一个 <code>if err != nil</code> 已经让 <code>err</code> 过关了），不会逐次追踪每次覆盖赋值后的值有没有被消费。复用 <code>err</code> 时漏写检查会悄悄吞错，而 <code>staticcheck</code> 按每次赋值追踪数据流，用 <code>SA</code>（静态 Bug 分析）规则把这类漏检直接揪出；<code>S</code> 开头则是代码简化建议，随时可用 <code>-explain &lt;编号&gt;</code> 查具体原因。</li>
+                </ul>
+
+                <h4>2.3 <code>revive</code>：可定制的代码风格检查</h4>
+                <p><code>revive</code> 偏重代码风格与团队规范（如导出符号缺少注释、<code>error</code> 未放在最后一个返回值），通过独立的 TOML 配置文件按需开关规则。例如开启 <code>redefines-builtin-id</code> 规则，禁止把 <code>true</code>、<code>len</code> 等内置标识符当普通变量重定义：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">配置文件 built_in.toml：开启禁止重定义内置标识符规则</span><span class="am-code-lang">toml</span></figcaption>
+                  <pre class="am-code"><code data-lang="toml">[rule.redefines-builtin-id]</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">安装 revive 并加载配置扫描项目</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash">$ go install github.com/mgechev/revive@latest
+
+# 当代码里写了 true := false 时，-config 指定规则文件：
+$ revive -config built_in.toml ./...
+main.go:6:2: assignment creates a shadow of built-in identifier true</code></pre>
+                </figure>
+
+                <h4>2.4 <code>golangci-lint</code>：团队统一的聚合检查入口</h4>
+                <p>同时维护多个独立检查器的命令、版本和配置文件很琐碎，工程中普遍用 <code>golangci-lint</code> 统一调度管理。它在同一次语法树解析里并行跑多个检查器，比逐个单独调用快得多。</p>
+
+                <ul>
+                  <li><strong>安装方式注意</strong>：虽然可以用 <code>go install</code>，但官方明确建议<strong>直接下载预编译二进制</strong>（如 macOS 用 <code>brew install golangci-lint</code> 或按官网脚本安装），避免因源码编译依赖版本差异导致检查结果不一致。</li>
+                  <li><strong>默认内置无用赋值检查（<code>ineffassign</code>）</strong>：例如 <code>x := 10</code> 紧接着未读取就改成 <code>x = 20</code>，<code>go vet</code> 不会报，而 <code>golangci-lint</code> 默认开启的 <code>ineffassign</code> 检查器能直接捕获。</li>
+                  <li><strong>在模块根目录提交 <code>.golangci.yml</code></strong>：多人协作时，配置文件必须放在项目根目录并提交进 Git，<strong>不要在个人主目录（<code>$HOME</code>）放全局配置</strong>，保证本地检查结果与 CI 严格一致。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">项目根目录配置：.golangci.yml（开启同名变量覆盖与内置名检查）</span><span class="am-code-lang">yaml</span></figcaption>
+                  <pre class="am-code"><code data-lang="yaml">version: "2"
+
+linters:
+  default: standard # 启用 errcheck、govet、ineffassign、staticcheck、unused 等基础集合
+  enable:
+    - predeclared   # 禁止声明与 true、len、error 等内置标识符同名的变量
+  settings:
+    govet:
+      enable:
+        - shadow    # 检查内层块同名变量意外遮盖外层变量
+      settings:
+        shadow:
+          strict: true</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">包含未用变量、同名变量覆盖与内置名重定义的示例</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+var b = 20
+
+func main() {
+	true := false
+	a := 10
+	b := 30
+	if true {
+		a := 20
+		fmt.Println(a)
+	}
+	fmt.Println(a, b)
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">运行 golangci-lint run 一次揪出全部隐患</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash">$ golangci-lint run
+main.go:5:5: var `b` is unused (unused)
+main.go:8:2: variable true has same name as predeclared identifier (predeclared)
+main.go:10:2: shadow: declaration of "b" shadows declaration at line 5 (govet)
+main.go:12:3: shadow: declaration of "a" shadows declaration at line 9 (govet)</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>什么是变量遮蔽（<code>shadow</code>）</strong>：在内层作用域用 <code>:=</code> 新建了与外层同名的局部变量，把外层变量“挡住”了。例如第 10 行 <code>b := 30</code> 新建了局部 <code>b</code>，包级 <code>var b = 20</code> 根本没被改到；第 12 行 <code>if</code> 块里的 <code>a := 20</code> 出了 <code>if</code> 就失效，外层 <code>a</code> 仍是 <code>10</code>。实战中在 <code>if</code> 里写 <code>data, err := fetch()</code> 最容易误把外层 <code>data</code> 遮蔽掉。</li>
+                  <li><strong>要不要改</strong>：除短作用域的 <code>if err := ...; err != nil</code> 外，业务变量一旦发生遮蔽一律建议改掉——本意是改外层就把 <code>:=</code> 改成 <code>=</code>，只是内层临时变量就换个名字（实际项目里因此也常保持 <code>shadow</code> 默认非严格模式，避免对短作用域 <code>err</code> 过度报警）。</li>
+                </ul>
+
+                <h4>2.5 <code>govulncheck</code>：按调用链精准排查依赖与标准库漏洞</h4>
+                <p><strong>CVE</strong> 是公开安全漏洞的全球统一编号，记录“哪个包的哪个版本存在已知漏洞”。在 Node.js（<code>npm audit</code>）和 Python（<code>pip-audit</code>）里，扫描器只核对依赖清单：只要整个依赖树（直接和间接引入的所有包）里挂了一个带 CVE 的包——哪怕漏洞在它的 <code>ParseXML()</code> 里，而你的代码只调了安全的 <code>FormatDate()</code>、从没碰过漏洞函数——扫描器也会按“包级别”直接报红刷屏。</p>
+                <p>Go 官方团队维护的 <code>govulncheck</code> 解决了这个问题：它从官方漏洞库（<code>https://vuln.go.dev</code>）拉取数据，同时扫描<strong>标准库</strong>和<strong>第三方模块</strong>，并且对源码做<strong>函数级调用链分析</strong>，把风险拆成两档：</p>
+                <ul>
+                  <li><strong>实际受影响（高优处理）</strong>：你的代码调用路径确实能走到漏洞函数，报告会精确打印触发漏洞的源码行号与调用链。</li>
+                  <li><strong>仅依赖未调用（低优提示）</strong>：模块版本含已知漏洞，但当前代码没有调用到问题符号，明确告知大概率不受影响，同时给出修复版本号。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">安装 govulncheck 并扫描当前模块源码的漏洞调用链</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash">$ go install golang.org/x/vuln/cmd/govulncheck@latest
+
+# 假设 go.mod 依赖了含漏洞的 gopkg.in/yaml.v2 v2.2.7
+$ govulncheck ./...
+Vulnerability #1: GO-2020-0036
+    Excessive resource consumption in YAML parsing in gopkg.in/yaml.v2
+  More info: https://pkg.go.dev/vuln/GO-2020-0036
+  Module: gopkg.in/yaml.v2
+    Found in: gopkg.in/yaml.v2@v2.2.7
+    Fixed in: gopkg.in/yaml.v2@v2.2.8
+    Example traces found:
+      #1: main.go:25:23: vulnerable.main calls yaml.Unmarshal
+
+Your code is affected by 1 vulnerability from 1 module.</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">只升补丁版本号修复漏洞，再复查确认清零</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash">$ go get -u=patch gopkg.in/yaml.v2
+go: upgraded gopkg.in/yaml.v2 v2.2.7 =&gt; v2.2.8
+
+$ govulncheck ./...
+No vulnerabilities found.</code></pre>
+                </figure>
+
+                <p>漏洞修复遵循<strong>最小变更原则</strong>：<code>-u=patch</code> 表示只升级最后一位补丁号（如 <code>v2.2.7 → v2.2.8</code>），比直接跑 <code>go get -u</code>（把次版本连带依赖树一起大升）更能避免引入破坏性改动。</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 3. 编译期文件嵌入与代码生成 ==================== -->
+          <section class="lesson-section" id="sec-embed-and-generate">
+            <h3>3. 编译期文件嵌入与代码生成（<code>//go:embed</code> 与 <code>go generate</code>）</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>3.1 <code>//go:embed</code>：把静态资源直接打进单一可执行文件</h4>
+                <p>Go 的一大工程优势是编译产物只有单个可执行文件，拷贝即跑。如果程序依赖 HTML 模板、SQL 迁移脚本、字典文件或前端静态资源，把它们作为外部目录随程序一起分发，既破坏了单文件部署的简洁性，也容易在容器或不同工作目录下踩“相对路径找不到文件”的坑。<code>//go:embed</code> 指令允许编译器在编译期直接把文件内容打包进二进制。</p>
+
+                <p><strong>场景一：嵌入单个文件到 <code>string</code> 或 <code>[]byte</code></strong>（高频）</p>
+                <p>假设项目目录里有两个同级文件：<code>main.go</code> 和 <code>passwords.txt</code>。<code>//go:embed passwords.txt</code> <strong>不是命令行命令</strong>，而是你主动写在 <code>.go</code> 源码里的编译器指令（紧贴在变量声明上方，且 <code>//</code> 与 <code>go:embed</code> 之间不能有空格）；之后正常执行 <code>go build</code> 或 <code>go run</code> 时，编译器会自动读取该文件并把内容写入变量 <code>passwords</code>，一同打进最终可执行文件。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">同目录下的待嵌入文本文件：passwords.txt</span><span class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">123456
+password
+qwerty</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">main.go：通过 //go:embed 把 passwords.txt 编进字符串变量</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	_ "embed" // 仅用于打开 //go:embed 开关（代码里没用到 embed 包里的类型，所以加下划线）
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+)
+
+//go:embed passwords.txt
+var passwords string
+
+func main() {
+	if len(os.Args) &lt; 2 {
+		fmt.Fprintln(os.Stderr, "usage: checkpw &lt;password&gt;")
+		os.Exit(1)
+	}
+	list := strings.Split(strings.TrimSpace(passwords), "\n")
+	fmt.Println(slices.Contains(list, os.Args[1]))
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">编译后把单个二进制拷到别的目录（不带 passwords.txt），依然能读到文件内容</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash">$ go build -o checkpw .
+$ mv checkpw /tmp/
+$ /tmp/checkpw 123456
+true
+$ /tmp/checkpw my-strong-pw
+false</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>免写读文件代码（等价于编译期自动赋值）</strong>：代码里<strong>不需要写 <code>os.ReadFile</code> / <code>os.Open</code></strong>，也不用处理“运行时文件找不到”的错误——程序一启动，<code>passwords</code> 里就已经装好 <code>passwords.txt</code> 的全部内容，直接拿来用即可。只适合编译前就固定的静态文件；运行期会动态修改或由外部传入的配置文件，仍须在运行时从磁盘读取。</li>
+                  <li><strong>为什么必须写 <code>import _ "embed"</code></strong>：两条编译器规则叠加所致——① 文件里用了 <code>//go:embed</code>，就必须导入 <code>embed</code> 包作为功能开关；② Go 禁止导入了包却不在代码里使用。嵌入到 <code>string</code> / <code>[]byte</code> 时代码里没用到 <code>embed</code> 包的任何类型，所以必须加下划线 <code>_</code>（空白导入），告诉编译器“只开开关，别报未使用错误”。</li>
+                  <li><strong>按需选 <code>string</code> 还是 <code>[]byte</code></strong>：纯文本选 <code>string</code>，图片/字体/压缩包等二进制文件选 <code>[]byte</code>；无论哪种类型，惯例上都应把嵌入变量当<strong>只读常量</strong>使用，不要在运行时修改 <code>[]byte</code> 切片内容。</li>
+                </ul>
+
+                <p><strong>场景二：嵌入目录或多个文件到 <code>embed.FS</code></strong>（高频）</p>
+                <p>需要嵌入一整个目录（或多个文件）时，变量类型使用 <code>embed.FS</code>。它实现了标准库 <code>io/fs</code>（只读虚拟文件系统接口包）的 <code>FS</code>、<code>ReadDirFS</code> 和 <code>ReadFileFS</code> 三个接口，可以直接配合 <code>fs.Sub</code>、<code>fs.WalkDir</code>、<code>fs.ReadFile</code> 或 HTTP 文件服务器使用。</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">嵌入 help/ 目录，实现列举与读取帮助文档的命令行工具</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"embed" // 直接使用了 embed.FS，无需下划线空白导入
+	"fmt"
+	"io/fs"
+	"os"
+)
+
+// 假设目录结构：help/info.txt、help/advanced/topic1.txt、help/advanced/topic2.txt
+//go:embed help
+var helpRaw embed.FS
+
+func main() {
+	// 参数 1（helpRaw）：嵌入进来的原始虚拟文件系统（内部路径带 "help/" 前缀）
+	// 参数 2（"help"）：要切进去作为新根目录的子目录名
+	helpFS, err := fs.Sub(helpRaw, "help")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
+	if len(os.Args) == 1 {
+		fmt.Println("contents:")
+		// fs.WalkDir 递归遍历虚拟文件系统中的每个目录和文件
+		_ = fs.WalkDir(helpFS, ".", func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() {
+				fmt.Println(path)
+			}
+			return nil
+		})
+		return
+	}
+
+	data, err := fs.ReadFile(helpFS, os.Args[1])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Print(string(data))
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">构建并运行嵌入目录后的单文件程序</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash">$ go build -o help_system .
+$ ./help_system
+contents:
+advanced/topic1.txt
+advanced/topic2.txt
+info.txt
+$ ./help_system advanced/topic1.txt
+This is advanced topic 1.
+$ ./help_system advanced/topic3.txt
+open advanced/topic3.txt: file does not exist</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>为什么要用 <code>fs.Sub(helpRaw, "help")</code></strong>：<code>//go:embed help</code> 打包进 <code>helpRaw</code> 后，内部文件路径都带 <code>"help/"</code> 前缀（如 <code>help/info.txt</code>、<code>help/advanced/topic1.txt</code>）：
+                    <ol>
+                      <li>第一个参数 <code>helpRaw</code>：原始虚拟文件系统（刚嵌入的 <code>embed.FS</code>）。</li>
+                      <li>第二个参数 <code>"help"</code>：要切换进去并作为新根目录的子目录名；返回的 <code>helpFS</code> 相当于已经 <code>cd</code> 进了 <code>help/</code>，后续直接用 <code>"info.txt"</code>、<code>"advanced/topic1.txt"</code> 访问即可。</li>
+                    </ol>
+                  </li>
+                  <li><strong>并发安全且只读</strong>：<code>embed.FS</code> 数据固化在只读内存段里，多协程并发读取天然安全，但无法写入或修改内容。</li>
+                </ul>
+
+                <h4>3.2 <code>//go:embed</code> 的硬限制与隐藏文件匹配规则</h4>
+                <p>所有 <code>//go:embed</code> 路径与通配符（语法遵循标准库 <code>path.Match</code>，如 <code>*</code>、<code>?</code>）都在<strong>编译期</strong>校验，写错立刻编译失败，不会拖到上线运行时才炸。</p>
+
+                <div class="am-callout am-callout--err">
+                  <div class="am-callout-title"><code>//go:embed</code> 必须遵守的 5 条编译器硬限制</div>
+                  <ol>
+                    <li><strong>只能修饰包级 <code>var</code></strong>：不能放在函数内部，也不能写成 <code>const</code>；指令须紧挨单个变量声明上方，且 <code>//</code> 与 <code>go:embed</code> 之间<strong>绝不能有空格</strong>。</li>
+                    <li><strong>仅支持 3 种变量类型</strong>：<code>string</code>、<code>[]byte</code> 或 <code>embed.FS</code>。</li>
+                    <li><strong>单文件类型禁止匹配多个文件</strong>：<code>string</code> / <code>[]byte</code> 只能写一个模式且只能命中一个文件；多文件或目录必须用 <code>embed.FS</code>（多个模式可用空格隔开，或连写多行 <code>//go:embed</code>）。</li>
+                    <li><strong>路径受限于当前包目录内部</strong>：只能写相对路径，统一用正斜杠 <code>/</code>（Windows 也如此），禁止 <code>..</code> 越界访问上级目录；文件名含空格时用双引号或反引号包起来。</li>
+                    <li><strong>空匹配直接编译失败</strong>：任何路径或通配符如果一个文件都没匹配到，编译立即报错。</li>
+                  </ol>
+                </div>
+
+                <p><strong>嵌入目录时，控制隐藏文件（以 <code>.</code> 或 <code>_</code> 开头）是否打包的 3 种写法：</strong>Go 默认跳过所有以 <code>.</code> 或 <code>_</code> 开头的文件和子目录（防止误把 <code>.git</code>、<code>.DS_Store</code> 或临时文件打进二进制）。按包含范围从小到大，分别是默认全跳过、<code>/*</code> 只含第一层、<code>all:</code> 递归全含：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">对比三种目录嵌入写法对隐藏文件的包含范围</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"embed"
+	"fmt"
+)
+
+// 目录结构：
+// parent_dir/.hidden, parent_dir/visible
+// parent_dir/child_dir/.hidden, parent_dir/child_dir/visible
+
+//go:embed parent_dir
+var noHidden embed.FS
+
+//go:embed parent_dir/*
+var parentHiddenOnly embed.FS
+
+//go:embed all:parent_dir
+var allHidden embed.FS
+
+func main() {
+	checkForHidden("noHidden", noHidden)
+	checkForHidden("parentHiddenOnly", parentHiddenOnly)
+	checkForHidden("allHidden", allHidden)
+}
+
+func checkForHidden(name string, dir embed.FS) {
+	fmt.Println(name)
+	for _, path := range []string{
+		"parent_dir/.hidden",
+		"parent_dir/child_dir/.hidden",
+	} {
+		if _, err := dir.Open(path); err == nil {
+			fmt.Println("  found:", path)
+		}
+	}
+}</code></pre>
+                </figure>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>嵌入指令写法</th>
+                        <th><code>parent_dir/.hidden</code>（顶层隐藏文件）</th>
+                        <th><code>parent_dir/child_dir/.hidden</code>（子目录隐藏文件）</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><code>//go:embed parent_dir</code></td>
+                        <td>不包含</td>
+                        <td>不包含</td>
+                      </tr>
+                      <tr>
+                        <td><code>//go:embed parent_dir/*</code></td>
+                        <td><strong>包含</strong></td>
+                        <td>不包含</td>
+                      </tr>
+                      <tr>
+                        <td><code>//go:embed all:parent_dir</code></td>
+                        <td><strong>包含</strong></td>
+                        <td><strong>包含</strong>（递归包含所有层级的隐藏文件）</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <h4>3.3 <code>go generate</code>：把机械重复的代码交给生成工具</h4>
+                <p>Go 没有 C 语言的宏系统，也不鼓励用重型运行时反射凭空拼类型。遇到枚举转字符串、Protobuf 序列化、Mock 接口、SQL 查询封装这类机械重复代码，Go 的惯用方案是<strong>编译前生成普通 <code>.go</code> 源码文件</strong>，而 <code>go generate</code> 就是扫描并触发这些生成命令的统一入口。</p>
+                <p><code>go generate</code> 本身不做任何代码生成，它只做一件事：扫描源码里以 <code>//go:generate </code> 开头的特殊注释（<code>//</code> 与 <code>go:generate</code> 之间无空格），在所在包目录下依次执行后面写的外部命令。</p>
+
+                <p><strong>高频示例：用 <code>stringer</code> 为枚举常量自动生成 <code>String()</code> 方法</strong></p>
+                <p>Go 的枚举靠自定义整数类型加 <code>const</code> 块模拟，<strong>直接打印时只会输出数字（如 <code>1</code>）</strong>。为了让 <code>fmt.Println(North)</code> 打印出名字 <code>"North"</code>，需要给 <code>Direction</code> 实现 <code>String() string</code> 方法（即 <code>fmt.Stringer</code> 接口）。用官方工具 <code>stringer</code> 可以自动生成这段样板代码：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">手写源码 direction.go（在注释里声明生成命令）</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+type Direction int
+
+const (
+	_ Direction = iota // iota 从 0 按行自增，首行 _ 跳过 0 让有效方向从 1 开始
+	North
+	South
+	East
+	West
+)
+
+//go:generate go tool stringer -type=Direction
+
+func main() {
+	fmt.Println(North) // 生成代码前输出 1；生成 direction_string.go 后输出 North
+}</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>拆解 <code>//go:generate go tool stringer -type=Direction</code></strong>：<code>//go:generate</code> 指示 <code>go generate</code> 执行后面的命令；<code>go tool stringer</code> 调起项目登记的 <code>stringer</code> 工具；<code>-type=Direction</code> 告诉它去当前包里找 <code>type Direction int</code>，把它的所有常量自动生成 <code>String()</code> 方法写进 <code>direction_string.go</code>。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">对比生成前后的运行输出：生成前打印 1，生成后打印 North</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash"># 0. 生成前直接运行：North 只是整数 1
+$ go run .
+1
+
+# 1. 把 stringer 锁进本项目 go.mod（也可改用 go install 全局安装，注释里省去 go tool）
+$ go get -tool golang.org/x/tools/cmd/stringer@latest
+
+# 2. 扫描并执行所有 //go:generate 指令，自动在同目录产出 direction_string.go
+$ go generate ./...
+
+# 3. 按整个目录编译运行（同时编入 direction.go 和新生成的 direction_string.go）
+$ go run .
+North
+# 或用 -o 指定可执行文件名构建：
+$ go build -o direction_demo . &amp;&amp; ./direction_demo
+North</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">go generate 自动产出的 direction_string.go（核心片段）</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">// Code generated by "stringer -type=Direction"; DO NOT EDIT.
+
+package main
+
+import "strconv"
+
+const _Direction_name = "NorthSouthEastWest"
+
+var _Direction_index = [...]uint8{0, 5, 10, 14, 18}
+
+func (i Direction) String() string {
+	i -= 1
+	if i &lt; 0 || i &gt;= Direction(len(_Direction_index)-1) {
+		return "Direction(" + strconv.FormatInt(int64(i+1), 10) + ")"
+	}
+	return _Direction_name[_Direction_index[i]:_Direction_index[i+1]]
+}</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>为什么必须用 <code>go run .</code> / <code>go build .</code>，而不能只传 <code>direction.go</code></strong>：生成完成后，当前目录的 <code>package main</code> 下有<strong>两个文件</strong>（手写的 <code>direction.go</code> + 生成的 <code>direction_string.go</code>）。只写 <code>go run direction.go</code> 会漏编 <code>direction_string.go</code>，依然只打印 <code>1</code>；不加 <code>-o</code> 直接 <code>go build</code> 时，可执行文件默认按 <code>go.mod</code> 模块名最后一段命名，而非源文件名。</li>
+                  <li><strong>执行时机与持久性（在 <code>go run</code> / <code>go build</code> 之前）</strong>：<code>go generate ./...</code> 生成的 <code>direction_string.go</code> 会作为普通 <code>.go</code> 文件留在磁盘上，后续无论是 <code>go run .</code> 还是 <code>go build</code> 出的二进制都会直接包含它，<strong>不需要每次编译前重跑</strong>；只有修改了枚举或 <code>.proto</code> 定义时，才需要再跑一次 <code>go generate ./...</code> 覆盖更新（<code>go build</code> 绝不会自动帮你跑）。</li>
+                  <li><strong>两个常用预览参数</strong>：<code>go generate -n ./...</code> 只打印将要执行的命令而不真正运行；<code>go generate -x ./...</code> 在运行的同时打印实际执行的每一条命令。</li>
+                  <li><strong>规范生成文件头</strong>：按 Go 惯例，自动生成的 <code>.go</code> 文件首行固定写 <code>// Code generated ... DO NOT EDIT.</code>，编辑器与 linter 会据此识别它是生成产物，避免误改或误报风格告警。</li>
+                </ul>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">实战案例</span>用 <code>go generate</code> 驱动 Protocol Buffers（<code>protoc</code>）生成 Go 结构体与编解码代码</summary>
+                  <div class="am-fold-body">
+                    <p>Protobuf 用语言无关的 <code>.proto</code> schema 描述数据结构，再由 <code>protoc</code> 编译器和 Go 插件 <code>protoc-gen-go</code> 生成高性能二进制编解码代码。</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">schema 定义：person.proto</span><span class="am-code-lang">protobuf</span></figcaption>
+                      <pre class="am-code"><code data-lang="protobuf">syntax = "proto3";
+
+message Person {
+  string name = 1;
+  int32 id = 2;
+  string email = 3;
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">在 main.go 中挂接 protoc 生成命令并使用生成的结构</span><span class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+
+	"example.com/proto_generate/data"
+	"google.golang.org/protobuf/proto"
+)
+
+//go:generate protoc -I=. --go_out=. --go_opt=module=example.com/proto_generate --go_opt=Mperson.proto=example.com/proto_generate/data person.proto
+
+func main() {
+	p := &amp;data.Person{
+		Name:  "Bob Bobson",
+		Id:    20,
+		Email: "bob@bobson.com",
+	}
+	protoBytes, err := proto.Marshal(p)
+	if err != nil {
+		panic(err)
+	}
+	var p2 data.Person
+	if err := proto.Unmarshal(protoBytes, &amp;p2); err != nil {
+		panic(err)
+	}
+	fmt.Println(&amp;p2)
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">安装 Go 插件、生成 data/person.pb.go 并运行</span><span class="am-code-lang">bash</span></figcaption>
+                      <pre class="am-code"><code data-lang="bash"># 需先在本机安装 protoc 二进制，再安装 Go 代码生成插件
+$ go install google.golang.org/protobuf/cmd/protoc-gen-go@latest
+$ go generate ./...   # 自动产出 data/person.pb.go
+$ go run .
+name:"Bob Bobson" id:20 email:"bob@bobson.com"</code></pre>
+                    </figure>
+                    <p>注意：<code>//go:generate</code> 必须写成单行，不支持反斜杠折行；命令会在包含该注释的源码文件所在目录执行。</p>
+                  </div>
+                </details>
+
+                <h4>3.4 <code>go generate</code> 与 <code>Makefile</code> 的职责分工</h4>
+                <p>有 <code>Makefile</code> 之后，依然值得保留 <code>go generate</code>，因为两者分工清晰：</p>
+                <ul>
+                  <li><strong>职责边界</strong>：<code>//go:generate</code> 紧挨着被生成的类型或 schema，声明“如何把这份定义机械转换成 Go 源码”；<code>Makefile</code> 负责把生成、格式化、静态检查、测试和编译串成统一构建流。</li>
+                  <li><strong>把生成的源码提交进 Git（标准实践）</strong>：这样做有两个直接好处——一是代码阅读者和代码评审能在仓库里看到完整调用链；二是只编译或依赖你这个模块的人，不需要本机预装 <code>protoc</code> 等外部代码生成器也能直接 <code>go build</code>。</li>
+                  <li><strong>默认把 <code>generate</code> 挂在 <code>build</code> 前面，但有两个例外</strong>：工具快且输出稳定（如 <code>stringer</code>）时，直接把 <code>generate</code> 挂在 <code>Makefile</code> 的构建链最前面，日常敲 <code>make</code> 就不会漏跑。碰到以下两种情况时，则把 <code>Makefile</code> 里的 <code>fmt: generate</code> 改成 <code>fmt:</code>，<strong>长期拆成两个独立入口</strong>（不用来回改 <code>Makefile</code>：改业务代码敲 <code>make</code>，改了定义才手动敲 <code>make generate</code>），并由 CI 跑 <code>go generate ./...</code> + 检查 <code>git diff</code> 兜底防漏：
+                    <ol>
+                      <li><strong>输出不幂等</strong>：工具在相同输入下每次都会改动时间戳或随机顺序，挂进每次构建会持续制造无意义的 Git diff 噪音。</li>
+                      <li><strong>生成耗时过长</strong>：例如大批 <code>.proto</code> / OpenAPI 文件每次生成要跑十几秒，挂进每次构建会严重拖慢本地编译反馈。</li>
+                    </ol>
+                  </li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">将 go generate 接入构建链的精简 Makefile（命令行必须用真实 Tab 缩进）</span><span class="am-code-lang">makefile</span></figcaption>
+                  <pre class="am-code"><code data-lang="makefile">.DEFAULT_GOAL := build
+
+.PHONY: generate fmt vet build
+
+generate:
+	go generate ./...
+
+fmt: generate
+	go fmt ./...
+
+vet: fmt
+	go vet ./...
+
+build: vet
+	go build .</code></pre>
+                </figure>
+
+                <ul>
+                  <li><code>.DEFAULT_GOAL := build</code>：指定直接敲 <code>make</code>（不带目标名）时默认执行的任务；沿依赖链会依次运行 <code>generate → fmt → vet → build</code>。</li>
+                  <li><code>.PHONY</code>：声明这几个名字是“任务名”而非磁盘上的真实文件名，避免目录里碰巧存在同名文件（比如名为 <code>build</code> 的目录）时导致 <code>make</code> 误以为目标已最新而跳过执行。</li>
+                </ul>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>阶段</th>
+                        <th>执行的命令</th>
+                        <th>是否需要安装 <code>stringer</code> / <code>protoc</code> 等生成器</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>本地改了定义</strong>（枚举 / <code>.proto</code>）</td>
+                        <td>跑 <code>make generate</code>（或 <code>make</code>），把更新后的生成文件一并提交 Git</td>
+                        <td>需要</td>
+                      </tr>
+                      <tr>
+                        <td><strong>提 PR 合并前的 CI</strong></td>
+                        <td>跑 <code>go generate ./...</code> 并检查 <code>git diff</code> 是否为空（防漏跑），再跑 <code>vet</code> / 测试</td>
+                        <td>需要</td>
+                      </tr>
+                      <tr>
+                        <td><strong>正式构建 / Docker 部署</strong></td>
+                        <td>直接跑 <code>go build</code>（仓库里已经是最新生成好的 <code>.go</code> 源码，不用再跑 <code>make</code> 或 <code>go generate</code>）</td>
+                        <td><strong>不需要</strong>（发布镜像极简）</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 4. 跨平台开发、交叉编译与产物溯源 ==================== -->
+          <section class="lesson-section" id="sec-cross-and-buildinfo">
+            <h3>4. 跨平台开发、交叉编译与产物溯源</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <p>实际开发里，队友可能分别用 macOS、Windows、Linux 写同一份代码，最终程序又要部署到另一套环境（如 Linux 服务器）。本节按顺序解决这件事衍生的三个问题：怎么在本机编出目标系统的可执行文件（4.1）、代码遇到系统差异怎么隔离（4.2），以及上线后只剩单个二进制怎么查版本和漏洞（4.3）。</p>
+
+                <h4>4.1 交叉编译：用 <code>GOOS</code> 与 <code>GOARCH</code> 编译目标平台二进制</h4>
+                <p><strong>为什么 Mac 上 <code>go build</code> 出来的程序不能直接放 Linux 跑？</strong></p>
+                <p>Go 编译出来的是直接给 CPU 执行的机器码，文件本身和“操作系统”以及“CPU 芯片”是一一绑死的：</p>
+                <ul>
+                  <li><strong>操作系统不同，文件格式不通</strong>：macOS、Linux、Windows 各自只认自己系统的可执行文件格式（分别是 <code>Mach-O</code>、<code>ELF</code>、<code>PE</code>）。</li>
+                  <li><strong>CPU 芯片不同，指令不通</strong>：最常见的两类 64 位芯片是 Intel / AMD（Go 里叫 <code>amd64</code>）和苹果 M 芯片 / 部分云服务器 ARM 芯片（Go 里叫 <code>arm64</code>）。</li>
+                </ul>
+                <p>因此，在苹果 M 芯片的 Mac 上直接执行 <code>go build</code>，产出的文件只认“macOS + arm64”，直接拷到 Linux 服务器上运行会报错（<code>Exec format error</code>）。</p>
+
+                <p><strong>如何在 Mac 上直接编出 Linux 能跑的程序？</strong></p>
+                <p>你不需要专门找一台 Linux 电脑来编译。你本机装的这一个 <code>go</code> 命令，<strong>天生就能把 Go 代码翻译成 macOS、Linux、Windows 各自能看懂的机器码</strong>，并且会把程序运行所需的基础支撑代码（如内存管理、协程调度）一起打包进这一个文件里。</p>
+                <p>编译时只需在 <code>go build</code> 前面加两个环境变量，告诉 Go 这次要编给什么系统和芯片用：</p>
+                <ul>
+                  <li><code>GOOS</code>：目标操作系统，常用值为 <code>linux</code>、<code>darwin</code>（macOS）、<code>windows</code>。</li>
+                  <li><code>GOARCH</code>：目标 CPU 芯片，常用值为 <code>amd64</code>（64 位 Intel / AMD）和 <code>arm64</code>（64 位 ARM）。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">最常用场景：在 Mac 上编译出 64 位 x86 Linux 服务器可执行文件</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash"># 在 Mac 上执行：指定目标为 Linux + amd64，-o 指定输出文件名
+$ GOOS=linux GOARCH=amd64 go build -o app_linux .
+
+# 用系统自带的 file 命令确认产物已变成 Linux 格式（ELF + x86-64）
+$ file app_linux
+app_linux: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, ...</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>上传即跑</strong>：把 <code>app_linux</code> 拷到对应架构的 Linux 服务器后，按需跑一次 <code>chmod +x app_linux</code> 给执行权限，直接执行 <code>./app_linux</code> 即可，<strong>目标服务器不需要安装 Go</strong>。</li>
+                  <li><strong>怎么查服务器是什么芯片</strong>：在 Linux 上敲 <code>uname -m</code>，显示 <code>x86_64</code> 就填 <code>GOARCH=amd64</code>，显示 <code>aarch64</code> 就填 <code>GOARCH=arm64</code>。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">同理编译 Windows 版本，或查看支持的全部系统与芯片组合</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash"># 编译给 Windows（不传 -o 时，GOOS=windows 会自动补上 .exe 后缀）
+$ GOOS=windows GOARCH=arm64 go build .
+
+# 列出当前 Go 支持的全部 GOOS/GOARCH 组合
+$ go tool dist list</code></pre>
+                </figure>
+
+                <p>写在 <code>go build</code> 前面的 <code>GOOS=...</code> 只对这一次命令生效，不会改动你电脑的默认设置。</p>
+
+                <p><strong>和 Python / Node.js / C 对比，差别在哪？</strong></p>
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>语言</th>
+                        <th>跨平台靠什么</th>
+                        <th>在 Mac 写完，放到 Linux 运行要做什么</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>Python / Node.js</strong></td>
+                        <td>部署源码，靠目标机器预装解释器现场跑</td>
+                        <td>直接拷代码过去就能跑，但 Linux 上必须提前装好对应版本的 Python / Node 和依赖</td>
+                      </tr>
+                      <tr>
+                        <td><strong>C</strong></td>
+                        <td>编译成机器码，不依赖语言运行时</td>
+                        <td>Mac 编的不能给 Linux 用；想在 Mac 上编 Linux 版很麻烦，必须额外安装 Linux 交叉编译器和目标系统 C 库</td>
+                      </tr>
+                      <tr>
+                        <td><strong>Go</strong></td>
+                        <td>编译成自带基础支撑代码的单文件机器码</td>
+                        <td>Mac 默认编的同样不能给 Linux 用；但只需加 <code>GOOS</code> / <code>GOARCH</code> 就能直接在 Mac 编出 Linux 单文件，拷过去即跑</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <p><strong>团队平时开发和正式上线怎么配合？</strong></p>
+                <ul>
+                  <li><strong>日常多人开发</strong>：Git 里只存源码，不存编译出来的二进制。用 Mac、Windows、Linux 的队友各自拉代码后直接 <code>go run .</code> 或 <code>go build</code>，自动编出自己电脑能跑的版本，互不干扰。</li>
+                  <li><strong>正式上线部署</strong>：团队上线通常不在个人电脑手工编完再上传，而是在 CI（自动构建流水线）或 Docker 里统一执行 <code>GOOS=linux GOARCH=amd64 go build</code>，确保每次发布的产物环境一致。本机交叉编译主要用于临时自测，或给多端用户打包工具。</li>
+                </ul>
+
+                <div class="am-callout am-callout--warn">
+                  <div class="am-callout-title">唯一例外：项目引入了 C 语言库时，不能只靠改 <code>GOOS</code> / <code>GOARCH</code></div>
+                  <p><code>cgo</code> 是 Go 调用 C 代码的开关。只要项目是纯 Go 写的，跨平台编译时 Go 会自动把它关掉（<code>CGO_ENABLED=0</code>），直接产出可独立运行的单文件。只有当项目调用了 C 语言库（例如基于 C 实现的 SQLite 驱动）时，Go 没法自己翻译 C 代码，单改这两个参数会编译失败，通常改在 Linux Docker 容器中编译，或另配目标平台的 C 交叉编译器。</p>
+                </div>
+
+                <h4>4.2 条件编译：按系统或开关自动筛选要编译的文件</h4>
+                <p><strong>为什么不能直接写 <code>if</code> 判断操作系统？</strong></p>
+                <p>如果只是想在 Windows 和 Mac 上打印不同提示文字，或者拼不同文件路径，直接写 <code>if runtime.GOOS == "windows"</code> 就够了，<strong>根本用不到条件编译</strong>。</p>
+                <p>真正用上条件编译的场景是：<strong>代码里调用了只有某个系统才有的底层功能</strong>（比如 Windows 独有的注册表接口，或 Linux 独有的系统调用）。Go 是编译型语言，程序还没运行，编译器就会把文件里每一行代码都检查一遍——就算你包在 <code>if</code> 里，在 Mac 上编译时编译器照样会检查 Windows 专属代码，然后直接报编译错误。</p>
+                <p><strong>解决办法就是条件编译</strong>：把不同系统的代码拆成不同的 <code>.go</code> 文件。编译时，Go <strong>只读符合当前系统的文件，其他文件直接跳过不编译</strong>——连看都不看一眼，自然不会报错。</p>
+
+                <p><strong>做法一：靠文件名后缀自动筛选（最简单，高频）</strong></p>
+                <p>Go 有一个固定规矩：只要文件名末尾写成 <code>_系统名.go</code>（如 <code>_darwin.go</code>、<code>_linux.go</code>、<code>_windows.go</code>），或加上芯片名 <code>_系统名_芯片名.go</code>，这个文件就<strong>只会在编译对应系统时生效</strong>，不用写任何特殊注释。</p>
+                <p>假设同一个目录里有下面 3 个独立文件（都属于 <code>package main</code>）：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">文件 1：main.go（没有系统后缀，所有系统都会编译）</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func main() {
+	fmt.Println(osMessage())
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">文件 2：msg_darwin.go（文件名带 _darwin，只在编译 macOS 时生效）</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+func osMessage() string {
+	return "running on macOS"
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">文件 3：msg_linux.go（文件名带 _linux，只在编译 Linux 时生效）</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+func osMessage() string {
+	return "running on Linux"
+}</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>在 Mac 上直接跑 <code>go run .</code></strong>：Go 只编译 <code>main.go</code> + <code>msg_darwin.go</code>，直接跳过 <code>msg_linux.go</code>，输出 <code>running on macOS</code>。</li>
+                  <li><strong>在 Mac 上交叉编译 Linux 版（<code>GOOS=linux GOARCH=amd64 go build .</code>）</strong>：Go 只编译 <code>main.go</code> + <code>msg_linux.go</code>，直接跳过 <code>msg_darwin.go</code>，编出的程序放 Linux 上运行输出 <code>running on Linux</code>。</li>
+                  <li><strong>为什么两个文件都写了同名函数 <code>osMessage()</code> 却不报错？</strong>平时同一个包里写两个同名函数会报“重复定义”，这里之所以不报错，正是因为编译器每次只选其中一个文件，另一份根本没参与编译。</li>
+                </ul>
+
+                <p><strong>做法二：文件第一行写 <code>//go:build</code>（文件名后缀搞不定时用，高频）</strong></p>
+                <p>文件名后缀只能一对一写单个系统（如 <code>_linux.go</code>）。遇到下面两种情况，文件名就不够用了，改在文件<strong>第一行</strong>写 <code>//go:build 条件</code>：</p>
+                <ul>
+                  <li><strong>情况 A：多个系统共用同一份代码</strong>。比如 Linux 和 macOS 的底层写法一样，不想把同一份代码复制成 <code>_linux.go</code> 和 <code>_darwin.go</code> 两份——只写一个文件，第一行加上 <code>//go:build linux || darwin</code>（或者用 Go 内置的简写 <code>//go:build unix</code>，一个词同时匹配 Linux、macOS 和 BSD）。</li>
+                  <li><strong>情况 B：按“正式版 / 调试版”等自定义开关切换（和操作系统无关）</strong>。文件名没法表达“调试版”，就在文件第一行自己起一个开关名（例如 <code>debug</code>），编译或运行时通过 <code>-tags debug</code> 打开它：</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">文件 1：main.go（调用不同模式下的同名函数）</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("mode:", buildMode())
+}</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">文件 2：mode_default.go（没有开启 debug 开关时编译，! 表示“非”）</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">//go:build !debug
+
+package main
+
+func buildMode() string { return "release" }</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">文件 3：mode_debug.go（传了 -tags debug 时才编译）</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">//go:build debug
+
+package main
+
+func buildMode() string { return "debug" }</code></pre>
+                </figure>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">用 -tags 参数决定这次编译选中哪一份文件</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash"># 默认运行：没有传 debug，选中 mode_default.go
+$ go run .
+mode: release
+
+# 加上 -tags debug：选中 mode_debug.go（多个开关用逗号隔开，如 -tags debug,trace）
+$ go run -tags debug .
+mode: debug</code></pre>
+                </figure>
+
+                <div class="am-callout am-callout--warn">
+                  <div class="am-callout-title">写 <code>//go:build</code> 时必须记住的 3 条规则</div>
+                  <ul>
+                    <li><strong>不能有空格，必须写在最顶部</strong>：<code>//</code> 和 <code>go:build</code> 之间<strong>绝不能加空格</strong>（写成 <code>// go:build</code> 会变成普通注释，完全失效）；必须写在 <code>package</code> 上方并空一行（<code>go fmt</code> 会自动补空行）；每个文件最多只能写一条。</li>
+                    <li><strong>支持逻辑组合与叠加</strong>：条件里可以用 <code>&amp;&amp;</code>（同时满足）、<code>||</code>（满足其一）、<code>!</code>（排除）组合系统名、芯片名、<code>cgo</code>、Go 版本（如 <code>go1.24</code>）或自定义开关。如果文件同时用了文件名后缀和 <code>//go:build</code>，两个条件必须<strong>同时满足</strong>，且注释里<strong>不用重复写</strong>文件名已有的系统/芯片（例如 <code>app_darwin_arm64.go</code> 顶部只需写 <code>//go:build debug</code>，效果就是“macOS + arm64 且开启了 <code>-tags debug</code>”）。注意双后缀顺序必须是<strong>先系统后芯片</strong>（<code>_darwin_arm64.go</code> 有效，反写成 <code>_arm64_darwin.go</code> 时 Go 不会识别 <code>arm64</code>）。</li>
+                    <li><strong>草稿文件想暂时不编译</strong>：在文件第一行加上 <code>//go:build ignore</code>，Go 编译时就会彻底跳过它；耗时的集成测试也常用自定义标签（如 <code>//go:build integration</code>）和日常单元测试隔开。</li>
+                  </ul>
+                </div>
+
+                <h4>4.3 产物溯源：线上只剩单个二进制，怎么反查版本和漏洞</h4>
+                <p>按 4.1 交叉编译发到服务器后，线上只放着<strong>一个孤零零的可执行文件</strong>——旁边没有源码，没有 <code>.git</code>，也没有 <code>go.mod</code>。几个月后线上出 Bug，或者某个开源库爆出安全漏洞（像当年 Java 的 Log4j 事件），手里只有这个正在跑的文件，怎么知道它是哪次 Git 提交、用哪个依赖版本编出来的？</p>
+                <p>Go 的做法很省心：每次执行 <code>go build</code> 时，编译器会自动往可执行文件里塞一张<strong>“出生证明”</strong>（构建清单），把 Go 版本、目标系统、全部依赖包版本和当时的 Git 提交记录全都封进文件里。</p>
+
+                <p><strong>查版本与 Git 提交：用 <code>go version -m</code> 读出“出生证明”</strong></p>
+                <p>平时不加参数敲 <code>go version</code> 看的是本机安装的 Go 版本；加上 <code>-m</code> 并跟上可执行文件路径，就能把文件里封存的构建清单全部打印出来：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">查看交叉编译出的 Linux 二进制里自带的构建信息（在 Mac 上也能直接查）</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash">$ go version -m app_linux
+app_linux: go1.27.5
+	path	example.com/myapp
+	mod	example.com/myapp	v0.0.0-20261225091425-bd242bf28641
+	build	-buildmode=exe
+	build	-compiler=gc
+	build	CGO_ENABLED=0
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+	build	vcs=git
+	build	vcs.revision=bd242bf2864144c89abde49df3f3a5f644ba7cb3
+	build	vcs.time=2026-12-25T09:14:25Z
+	build	vcs.modified=false</code></pre>
+                </figure>
+
+                <p>平时排查重点看 4 处就够了：</p>
+                <ul>
+                  <li><strong>第一行 <code>go1.27.5</code></strong>：编出这个文件时用的 Go 版本。</li>
+                  <li><strong><code>mod</code>（以及下面的 <code>dep</code>）</strong>：主模块和每个第三方依赖的精确版本号（本例无外部依赖，有依赖时会逐行列出 <code>dep</code>）。</li>
+                  <li><strong><code>GOOS</code> / <code>GOARCH</code> / <code>CGO_ENABLED</code></strong>：编给什么系统、什么芯片用，以及有没有开 cgo（<code>GOAMD64=v1</code> 是 64 位 x86 的默认兼容基线，一般不用管）。</li>
+                  <li><strong><code>vcs.revision</code> 与 <code>vcs.modified</code></strong>：<code>vcs</code> 指 Git 这类版本管理工具；<code>vcs.revision</code> 是编译时的完整 Git commit 哈希，<code>vcs.modified=false</code> 说明当时代码全已提交、工作区干净（如果是 <code>true</code>，说明编进了未提交的本地改动）。</li>
+                </ul>
+
+                <p><strong>直接扫安全漏洞：用 <code>govulncheck -mode=binary</code> 扫描线上二进制</strong></p>
+                <p>这一步不是读清单，而是拿二进制里自带的依赖版本和函数名直接查漏洞——给第 2 节的 <code>govulncheck</code> 加上 <code>-mode=binary</code> 参数，不需要去现场拉源码，对着线上文件就能扫出有没有中招：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">不拉源码，直接对已部署的二进制扫描已知安全漏洞</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash">$ govulncheck -mode=binary ./vulnerable
+Vulnerability #1: GO-2020-0036
+    Excessive resource consumption in YAML parsing in gopkg.in/yaml.v2
+  Module: gopkg.in/yaml.v2
+    Found in: gopkg.in/yaml.v2@v2.2.7
+    Fixed in: gopkg.in/yaml.v2@v2.2.8
+    Example traces found:
+      #1: yaml.Unmarshal</code></pre>
+                </figure>
+
+                <p>二进制扫描的唯一限制是只能告诉你调到了哪个漏洞函数（如 <code>yaml.Unmarshal</code>），反推不出精确的源码行号。线上扫出问题后，按三步就能闭合排查：<strong>① 用 <code>go version -m</code> 读出 <code>vcs.revision</code> → ② 本地切回那次 Git 提交 → ③ 对源码跑 <code>govulncheck ./...</code> 定位到具体哪一行代码</strong>。</p>
+                <p>如果需要在自己写的 Go 代码里读取这份构建信息（例如给命令行工具加 <code>--version</code> 打印自身版本，或写脚本批量审计服务器上的二进制），标准库也提供了现成函数（<code>runtime/debug.ReadBuildInfo()</code> 读自己，<code>debug/buildinfo.ReadFile()</code> 读别的二进制文件）。</p>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">按需查阅</span>用标准库 <code>debug/buildinfo</code> 在代码里读取二进制构建信息</summary>
+                  <div class="am-fold-body">
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">读取指定 Go 二进制的编译器版本、主包路径与依赖数量</span><span class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"debug/buildinfo"
+	"fmt"
+	"os"
+)
+
+func main() {
+	if len(os.Args) &lt; 2 {
+		fmt.Fprintln(os.Stderr, "usage: inspect &lt;binary&gt;")
+		os.Exit(1)
+	}
+	info, err := buildinfo.ReadFile(os.Args[1])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Println("go:", info.GoVersion)
+	fmt.Println("path:", info.Path)
+	fmt.Println("deps:", len(info.Deps))
+}</code></pre>
+                    </figure>
+                    <p>如果某些极简构建环境不需要往二进制里写 Git 信息（例如容器里没带 <code>.git</code> 目录或目录权限受限），可在编译时加 <code>go build -buildvcs=false</code> 关掉这项记录。</p>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 5. 切换 Go 版本与内置文档 ==================== -->
+          <section class="lesson-section" id="sec-toolchain-and-help">
+            <h3>5. 切换 Go 版本与内置文档（<code>GOTOOLCHAIN</code> 与 <code>go help</code>）</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>5.1 切换不同版本的 Go（无需装 <code>pyenv</code> / <code>nvm</code> 类工具）</h4>
+                <p>写 Python 切版本常要装 <code>pyenv</code> 或 <code>uv</code>，写 Node.js 常要装 <code>nvm</code>。Go 不需要装这类外部版本管理器，<code>go</code> 命令自己就内置了版本切换能力，日常会遇到两种场景：</p>
+
+                <p><strong>日常切换不同项目：通常不用手动操作</strong></p>
+                <ul>
+                  <li><strong>本机 Go 比项目要求旧</strong>：项目需要的 Go 版本写在 <code>go.mod</code> 的 <code>go 1.xx.x</code> 行里。敲 <code>go build</code> / <code>go test</code> 时，Go 会自动下载对应版本并切换运行。</li>
+                  <li><strong>本机 Go 比项目要求新</strong>：直接用本机新版编译即可。Go 1 保持向后兼容，而且编译器会按 <code>go.mod</code> 里的版本号拦住旧版不支持的新语法，不会不小心写坏队友的环境。</li>
+                </ul>
+
+                <p><strong>手动临时切版本验证：命令前加 <code>GOTOOLCHAIN=go版本号</code></strong></p>
+                <p>当你想用刚发布的新版 Go 提前测老项目，或者本机装的是 1.27、想特意切回旧版 1.26.2 复现别人报的 Bug 时，只需在命令最前面加上 <code>GOTOOLCHAIN=go版本号</code>。本地没有该版本时 Go 会自动下载并缓存，且<strong>只对这一次命令生效</strong>，跑完后本机默认 Go 版本不变：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">临时切换到 go1.26.2 运行验证，前后对比本机默认版本不变</span><span class="am-code-lang">bash</span></figcaption>
+                  <pre class="am-code"><code data-lang="bash"># 1. 查看本机默认 Go 版本
+$ go version
+go version go1.27.5 darwin/arm64
+
+# 2. 命令前临时指定 go1.26.2（本地没有时会自动下载并缓存）
+$ GOTOOLCHAIN=go1.26.2 go version
+go version go1.26.2 darwin/arm64
+
+# 3. 临时用 go1.26.2 跑一遍完整测试，验证兼容性
+$ GOTOOLCHAIN=go1.26.2 go test ./...
+
+# 4. 下一条不加前缀的命令，立刻回到本机默认版本
+$ go version
+go version go1.27.5 darwin/arm64</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>写法注意</strong>：版本号前面必须带上 <code>go</code>（写 <code>GOTOOLCHAIN=go1.26.2</code>，不能只写 <code>1.26.2</code>）。</li>
+                  <li><strong>离线环境禁止自动下载</strong>：如果内网或 CI 环境不希望 Go 联网自动拉取其他版本，可设置 <code>GOTOOLCHAIN=local</code>，强制只用本机已安装的版本。</li>
+                </ul>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">按需查阅</span>如果希望在电脑上永久留一个独立命令名（如 <code>go1.25.0</code>）</summary>
+                  <div class="am-fold-body">
+                    <p>绝大多数情况用上面的 <code>GOTOOLCHAIN</code> 就够了；只有在确实需要固定独立命令名时，才用官方的 <code>golang.org/dl</code> 安装到 <code>~/sdk/</code>：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">安装、使用与卸载独立版本命令</span><span class="am-code-lang">bash</span></figcaption>
+                      <pre class="am-code"><code data-lang="bash"># 安装独立命令，并把对应版本的 Go 下载到 ~/sdk/
+$ go install golang.org/dl/go1.25.0@latest
+$ go1.25.0 download
+$ go1.25.0 build ./...
+
+# 验证完后清理（macOS / Linux / BSD）
+$ rm -rf ~/sdk/go1.25.0 ~/go/bin/go1.25.0</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <h4>5.2 忘参数或查规则：直接用内置的 <code>go help</code></h4>
+                <p>网上搜 Go 命令参数很容易翻到几年前的过时文章。Go 把全部官方文档都打包进了 <code>go</code> 命令本身，断网也能查，而且保证和你当前安装的 Go 版本完全一致：</p>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>遇到什么问题</th>
+                        <th>直接敲什么命令</th>
+                        <th>能查到什么</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td>忘了有哪些子命令和文档专题</td>
+                        <td><code>go help</code></td>
+                        <td>全部子命令与专题总目录</td>
+                      </tr>
+                      <tr>
+                        <td>忘了某个命令的参数怎么写</td>
+                        <td><code>go help build</code>（可换成 <code>test</code> / <code>tool</code> / <code>generate</code>）</td>
+                        <td>该命令的完整用法与全部参数</td>
+                      </tr>
+                      <tr>
+                        <td>忘了某个环境变量的含义</td>
+                        <td><code>go help environment</code></td>
+                        <td>所有 <code>go env</code> 变量（如 <code>GOOS</code>、<code>GOTOOLCHAIN</code>、<code>GOBIN</code>）的说明与默认值</td>
+                      </tr>
+                      <tr>
+                        <td>忘了 <code>//go:build</code> 怎么写条件</td>
+                        <td><code>go help buildconstraint</code></td>
+                        <td>条件编译完整语法、内置标签与文件名后缀规则</td>
+                      </tr>
+                      <tr>
+                        <td>忘了 <code>./...</code> 等包路径通配规则</td>
+                        <td><code>go help packages</code></td>
+                        <td>包路径写法与通配符匹配说明</td>
+                      </tr>
+                      <tr>
+                        <td>公司内网配代理或私有仓库</td>
+                        <td><code>go help goproxy</code> / <code>go help private</code></td>
+                        <td>模块下载代理与跳过私有仓库校验的配置方法</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 6. 课后练习与本章速览 ==================== -->
+          <section class="lesson-section" id="sec-exercises-and-summary">
+            <h3>6. 课后练习与本章速览</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>6.1 课后练习（含可运行参考解答）</h4>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 1</span>用 <code>//go:embed</code> 嵌入多语言《世界人权宣言》文本并按命令行参数输出</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>从联合国官网下载《世界人权宣言》（UDHR）英文版及其他若干语言版本，分别保存为 <code>english_rights.txt</code>、<code>chinese_rights.txt</code>、<code>french_rights.txt</code> 等文件。使用 <code>//go:embed</code> 将它们嵌入包级变量，接收一个语言名作为命令行参数，打印对应语言文本。</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">udhr/main.go（准备同目录下的 *_rights.txt 文本文件）</span><span class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	_ "embed"
+	"fmt"
+	"os"
+	"strings"
+)
+
+//go:embed english_rights.txt
+var englishRights string
+
+//go:embed chinese_rights.txt
+var chineseRights string
+
+//go:embed french_rights.txt
+var frenchRights string
+
+func main() {
+	if len(os.Args) &lt; 2 {
+		fmt.Fprintln(os.Stderr, "usage: udhr &lt;english|chinese|french&gt;")
+		os.Exit(1)
+	}
+	rights := map[string]string{
+		"english": englishRights,
+		"chinese": chineseRights,
+		"french":  frenchRights,
+	}
+	lang := strings.ToLower(os.Args[1])
+	text, ok := rights[lang]
+	if !ok {
+		fmt.Fprintf(os.Stderr, "unsupported language: %s\n", os.Args[1])
+		os.Exit(1)
+	}
+	fmt.Print(text)
+}</code></pre>
+                    </figure>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">初始化模块并测试运行</span><span class="am-code-lang">bash</span></figcaption>
+                      <pre class="am-code"><code data-lang="bash">$ go mod init example.com/udhr
+$ go run . english
+$ go run . Chinese   # 已转小写，大小写不敏感</code></pre>
+                    </figure>
+                    <p>扩展思路：如果语言文件增至几十种，可以把全部文件放进 <code>rights/</code> 目录，用单个 <code>//go:embed rights</code> 绑定到 <code>embed.FS</code>，按 <code>fmt.Sprintf("rights/%s_rights.txt", lang)</code> 动态读取，省去逐个声明变量的重复代码。</p>
+                  </div>
+                </details>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 2</span>安装并运行 <code>staticcheck</code> 扫描练习 1 程序并修复问题</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>使用 <code>go install</code> 安装 <code>staticcheck</code>，对练习 1 的模块执行静态检查，并修复报出的所有问题。</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">安装 staticcheck 并执行扫描（搭配 go vet 一起验证）</span><span class="am-code-lang">bash</span></figcaption>
+                      <pre class="am-code"><code data-lang="bash"># 1. 安装最新版本 staticcheck（务必带 @latest）
+$ go install honnef.co/go/tools/cmd/staticcheck@latest
+
+# 2. 在练习 1 模块根目录运行检查（无输出且退出码为 0 即通过）
+$ go vet ./...
+$ staticcheck ./...
+
+# 如果有告警，按编号查详细原因并修正，例如：
+$ staticcheck -explain S1039</code></pre>
+                    </figure>
+                    <p>验证点：练习 1 参考解答已通过 <code>go vet</code> 与 <code>staticcheck</code> 检查；你可以故意把 <code>fmt.Print(text)</code> 改成 <code>fmt.Print(fmt.Sprintf(text))</code>，亲手观察 <code>staticcheck</code> 与 <code>go vet</code> 各自报出什么告警。</p>
+                  </div>
+                </details>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 3</span>将练习 1 程序交叉编译为 Windows ARM64（或 Linux AMD64）并校验产物</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>在非 Windows ARM64 机器上将练习 1 交叉编译为 Windows ARM64 可执行文件；如果本机就是 Windows ARM64，则交叉编译为 Linux AMD64。</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">交叉编译并用 file 与 go version -m 双重确认产物属性</span><span class="am-code-lang">bash</span></figcaption>
+                      <pre class="am-code"><code data-lang="bash"># 场景 A（macOS / Linux / Windows x64 上）：编译为 Windows ARM64
+$ GOOS=windows GOARCH=arm64 go build .
+$ file udhr.exe
+udhr.exe: PE32+ executable (console) Aarch64, for MS Windows
+
+# 场景 B（Windows ARM64 上）：编译为 Linux AMD64
+$ GOOS=linux GOARCH=amd64 go build -o udhr_linux .
+
+# 核对二进制内嵌的目标平台与依赖清单
+$ go version -m udhr.exe | grep -E "GOOS|GOARCH|CGO_ENABLED"
+	build	CGO_ENABLED=0
+	build	GOARCH=arm64
+	build	GOOS=windows</code></pre>
+                    </figure>
+                    <p>要点：<code>//go:embed</code> 嵌入的文本文件已完整打包进 <code>udhr.exe</code> 内部，把这单个 <code>.exe</code> 文件拷到目标机器即可独立运行，不再需要同目录下的 <code>*_rights.txt</code>。</p>
+                  </div>
+                </details>
+
+                <h4>6.2 本章速览</h4>
+                <div class="am-callout am-callout--ok">
+                  <div class="am-callout-title">日常使用 Go 工具链，90% 就用这 4 件事</div>
+                  <ol>
+                    <li><strong>跑脚本与管工具</strong>：快速试代码用 <code>go run .</code>；装个人全局 CLI 用 <code>go install pkg@latest</code>；团队共享工具用 <code>go get -tool</code> 锁进 <code>go.mod</code>，统一用 <code>go tool</code> 调起。</li>
+                    <li><strong>质量与安全门禁</strong>：CI 必跑 <code>go vet ./...</code> + <code>golangci-lint run</code>（根目录提交 <code>.golangci.yml</code>）+ <code>govulncheck ./...</code>；补漏洞优先 <code>go get -u=patch</code> 最小升级。</li>
+                    <li><strong>资源嵌入与代码生成</strong>：单文件静态资源用 <code>//go:embed</code> 绑 <code>string</code> / <code>[]byte</code>，多文件目录用 <code>embed.FS</code> + <code>fs.Sub</code>；重复样板代码用 <code>//go:generate</code> 生成并把生成物提交进 Git。</li>
+                    <li><strong>跨平台交付与溯源</strong>：设 <code>GOOS</code> / <code>GOARCH</code> 直接交叉编译，平台差异靠文件名后缀或 <code>//go:build</code> 隔离；线上产物随时用 <code>go version -m</code> 查版本与 commit，用 <code>govulncheck -mode=binary</code> 查漏洞。</li>
+                  </ol>
+                </div>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Go 工具链特性</th>
+                        <th>和 Python / TypeScript 真正不同的点</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>工具获取与锁版本</strong></td>
+                        <td>直接按代码仓库地址从源码编译安装（<code>go install</code> / <code>go get -tool</code>），没有像 PyPI / npm 那样的中心包仓库</td>
+                      </tr>
+                      <tr>
+                        <td><strong>调用链漏洞审计</strong></td>
+                        <td><code>govulncheck</code> 会追踪实际代码有没有调到漏洞函数，分清“真受影响”和“只间接引入但没用到”，大幅减少误报</td>
+                      </tr>
+                      <tr>
+                        <td><strong>编译期资源嵌入</strong></td>
+                        <td><code>//go:embed</code> 在编译时检查文件路径并把文件直接打进可执行文件，部署时依然只需拷这一个文件</td>
+                      </tr>
+                      <tr>
+                        <td><strong>本机交叉编译 + 自带构建清单</strong></td>
+                        <td>加 <code>GOOS</code> / <code>GOARCH</code> 就能在本机编出 Linux / Windows / macOS 的可执行文件（拷到目标机即跑），且每个文件自带完整依赖版本与 Git 提交记录</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">
+            <a href="ch10-modules-packages-and-imports.html">← 上一章：Ch.10 模块、包与导入</a>
+            <a href="#ch11-go-tooling">回到本页顶部 ↑</a>
+            <span class="chapter-nav-muted">待更新：Ch.12 Go 并发编程</span>
+          </nav>
+        </article>
+
+        <footer class="footer">
+          <p>《Learning Go (2nd Ed.)》逐章精读笔记 · Chapter 11（Go Tooling）</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+</body>
+
+</html>
