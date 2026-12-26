@@ -1,0 +1,2320 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="shadcn" data-mode="light">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ch.12 Go 并发编程 · Learning Go (2nd Ed.) · Study Notes</title>
+  <script src="../assets/boot.js"></script>
+  <link rel="stylesheet" href="../assets/tutorial.css">
+  <script src="nav.js" defer></script>
+  <script src="../assets/tutorial.js" defer></script>
+</head>
+
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">Study Notes<small>个人技术知识库 · HTML 阅读版</small></a>
+      <details id="chapter-menu" open>
+        <summary>展开 / 收起目录</summary>
+        <div class="menu-body">
+          <label for="chapter-search" class="sr-only">查找笔记或目录</label>
+          <input class="nav-search" id="chapter-search" type="search" placeholder="查找笔记或目录" autocomplete="off">
+          <div class="search-count" id="search-count" aria-live="polite"></div>
+          <nav id="sidebar-nav" aria-label="笔记文件夹目录">
+            <a class="chapter-link nav-home-link" href="../index.html">书架总览</a>
+          </nav>
+        </div>
+      </details>
+    </aside>
+
+    <main class="content">
+      <div class="reading">
+        <p class="reading-rule"><a href="../index.html">← 笔记总书架</a> · 参考书目：<em>Learning Go: An Idiomatic Approach to
+            Real-World Go Programming, 2nd Edition</em>（Jon Bodner）· Chapter 12（pp. 287–318）· 校准版本：Go 1.27.5</p>
+
+        <article class="chapter" id="ch12-concurrency-in-go">
+          <header class="chapter-header">
+            <span class="kind">LEARNING GO (2ND ED.) · CHAPTER 12</span>
+            <h2>第 12 章：Go 并发编程</h2>
+          </header>
+
+          <div class="am-md">
+            <p><strong>本章主干：</strong>并发是把单个进程拆成多个独立执行的任务，并约定它们如何安全交换数据。Go 默认不靠“多线程抢同一把锁”来传数据，而是用
+              <strong>Goroutine（轻量协程）</strong>执行任务、用 <strong>Channel（通道）</strong>在协程间传值、用
+              <strong><code>select</code></strong> 同时监听多个通道；只有多个协程需要直接读写同一份进程内共享状态时，才换用互斥锁。</p>
+          </div>
+
+          <!-- ==================== 1. 什么时候该用并发 ==================== -->
+          <section class="lesson-section" id="sec-when-concurrency">
+            <h3>1. 什么时候该用并发</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>1.1 并发不等于并行，拆成并发不一定更快</h4>
+                <p>把代码改成并发并不自动带来提速。如果不先看清瓶颈就把所有步骤硬拆成并发，反而常因为任务切换、数据同步和互相等待把程序拖慢，甚至互相卡死。</p>
+                <p>根源在于混淆了两个概念：</p>
+                <ul>
+                  <li><strong>并发（Concurrency）是代码结构</strong>：把任务拆成彼此独立、可交错推进的部件，用来理顺数据流向。</li>
+                  <li><strong>并行（Parallelism）是硬件执行</strong>：同一时刻真有多个 CPU
+                    核心在同时算。一段并发代码能不能并行跑、能提速多少，取决于硬件核数，也取决于任务里<strong>必须串行</strong>的比例——阿姆达尔定律（Amdahl's
+                    law）指出，只要还有一部分工作必须先后串行执行，这部分时间就会卡住整体提速上限。</li>
+                </ul>
+
+                <h4>1.2 什么任务值得用并发：看数据依赖与单步耗时</h4>
+                <p>几乎所有程序都是“输入数据 → 转换处理 → 输出结果”。判断是否该上并发，只需核对两条标准：</p>
+                <ul>
+                  <li><strong>看数据依赖</strong>：如果步骤 A 和步骤 B 互不依赖对方的输出，可以并发跑，再把结果汇总给依赖两者的步骤 C；如果 B 必须等 A
+                    算完才能开始，强行拆并发只会多出一层同步开销。</li>
+                  <li><strong>看单步耗时（I/O vs
+                      内存计算）</strong>：启动并发任务、在任务间同步和传递数据都有调度开销。纯内存运算通常在纳秒到微秒级完成（一次内存读取约百纳秒），并发开销往往盖过并行收益；而网络请求、数据库查询、磁盘读写这类
+                    I/O 操作动辄在毫秒级（10 毫秒就是 1000 万纳秒，比内存慢数万倍），等待 I/O 的空闲时间正好拿去并发推进其他任务。</li>
+                </ul>
+                <p>拿不准时，先写出清晰的串行版本，再用基准测试（第 15 章）和并发版本实测对比，不要凭感觉猜。</p>
+
+                <div class="am-callout am-callout--ok">
+                  <div class="am-callout-title">套用两条标准算一笔账：三次下游接口调用</div>
+                  <p>假设接口要调下游 <strong>服务 A（15ms）</strong> 和 <strong>服务 B（15ms）</strong>，拿齐结果后再调 <strong>服务
+                      C（10ms）</strong>。按单步耗时看，三步都是毫秒级网络 I/O，远大于并发调度开销，值得并发；按数据依赖看，A 与 B 互不依赖可并发（30ms 压成 15ms），而 C
+                    依赖两者结果必须串行，总耗时从 <strong>40ms</strong> 降到 <strong>25ms</strong>。</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 2. Go 并发的三块基石 ==================== -->
+          <section class="lesson-section" id="sec-primitives">
+            <h3>2. Go 并发的三块基石：Goroutine、Channel 与 <code>select</code></h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>2.1 Goroutine：由 Go 运行时调度的轻量协程</h4>
+                <p>先厘清三个层级的执行单位：</p>
+                <ul>
+                  <li><strong>进程（Process）</strong>：操作系统运行一个程序的实例，独享操作系统分配的内存等资源，进程之间互相隔离。</li>
+                  <li><strong>线程（Thread）</strong>：进程内接受操作系统 CPU 调度的执行单位，同一进程里的线程共享内存资源。</li>
+                  <li><strong>Goroutine</strong>：由 <strong>Go
+                      运行时（runtime）</strong>在进程内部自己管理的轻量执行单位（中文里常简称为“协程”，下同）。程序启动时，Go 运行时会先向操作系统申请少量系统线程，并拉起一个初始
+                    Goroutine 执行 <code>main</code>；之后你创建的所有 Goroutine，都由 Go 调度器自动分配到这批系统线程上执行。虽然两者都常被叫“协程”，但 Python
+                    <code>asyncio</code> 把所有协程塞在 1 条线程里轮流跑（最多用 1 颗核）；而 Go 运行时会把 Goroutine 分派到多条系统线程上，放到多颗 CPU
+                    核心上真正同时并行跑。</li>
+                </ul>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 900 250" width="900" height="250"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="Goroutine 由 Go 运行时调度器映射到少量系统线程的示意图">
+                    <text x="450" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#141413">Go
+                      运行时调度：数万个轻量 Goroutine 复用少量操作系统线程</text>
+
+                    <defs>
+                      <marker id="arrow-ch12-sched" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7"
+                        markerHeight="7" orient="auto">
+                        <path d="M 0 1 L 8 5 L 0 9 z" fill="#64748b" />
+                      </marker>
+                    </defs>
+
+                    <!-- Goroutines -->
+                    <rect x="24" y="46" width="230" height="184" rx="10" fill="#eff6ff" stroke="#93c5fd"
+                      stroke-width="1.5" />
+                    <text x="139" y="70" text-anchor="middle" font-size="13" font-weight="700" fill="#1d4ed8">程序内的
+                      Goroutine 队列</text>
+                    <rect x="42" y="84" width="90" height="28" rx="6" fill="#ffffff" stroke="#60a5fa"
+                      stroke-width="1.2" />
+                    <text x="87" y="102" text-anchor="middle" font-size="12" fill="#1e3a8a">G1 (main)</text>
+                    <rect x="144" y="84" width="90" height="28" rx="6" fill="#ffffff" stroke="#60a5fa"
+                      stroke-width="1.2" />
+                    <text x="189" y="102" text-anchor="middle" font-size="12" fill="#1e3a8a">G2 (RPC)</text>
+                    <rect x="42" y="122" width="90" height="28" rx="6" fill="#ffffff" stroke="#60a5fa"
+                      stroke-width="1.2" />
+                    <text x="87" y="140" text-anchor="middle" font-size="12" fill="#1e3a8a">G3 (DB)</text>
+                    <rect x="144" y="122" width="90" height="28" rx="6" fill="#ffffff" stroke="#60a5fa"
+                      stroke-width="1.2" />
+                    <text x="189" y="140" text-anchor="middle" font-size="12" fill="#1e3a8a">G4 ... G10000</text>
+                    <text x="139" y="178" text-anchor="middle" font-size="11.5" fill="#1e3a8a">初始栈仅约 2 KB，按需自动增长</text>
+                    <text x="139" y="198" text-anchor="middle" font-size="11.5" fill="#1e3a8a">创建与切换都在进程内完成</text>
+
+                    <line x1="254" y1="138" x2="298" y2="138" stroke="#64748b" stroke-width="1.8"
+                      marker-end="url(#arrow-ch12-sched)" />
+
+                    <!-- Runtime Scheduler -->
+                    <rect x="304" y="46" width="250" height="184" rx="10" fill="#f0fdf4" stroke="#86efac"
+                      stroke-width="1.5" />
+                    <text x="429" y="70" text-anchor="middle" font-size="13" font-weight="700" fill="#15803d">Go
+                      运行时调度器</text>
+                    <line x1="322" y1="82" x2="536" y2="82" stroke="#bbf7d0" stroke-width="1" />
+                    <text x="322" y="106" font-size="12" fill="#14532d">• 进程内直接切换 Goroutine</text>
+                    <text x="322" y="132" font-size="12" fill="#14532d">• 等网络或通道时自动摘下，</text>
+                    <text x="334" y="150" font-size="12" fill="#14532d">腾出线程跑别的 Goroutine</text>
+                    <text x="322" y="176" font-size="12" fill="#14532d">• 数据到达后自动唤醒并继续执行</text>
+                    <text x="322" y="206" font-size="11.5" font-weight="600" fill="#15803d">省掉昂贵的系统线程创建与切换开销</text>
+
+                    <line x1="554" y1="138" x2="598" y2="138" stroke="#64748b" stroke-width="1.8"
+                      marker-end="url(#arrow-ch12-sched)" />
+
+                    <!-- OS Threads & CPU -->
+                    <rect x="604" y="46" width="272" height="184" rx="10" fill="#fffbeb" stroke="#fcd34d"
+                      stroke-width="1.5" />
+                    <text x="740" y="70" text-anchor="middle" font-size="13" font-weight="700" fill="#b45309">操作系统线程
+                      &amp; 多核 CPU</text>
+                    <rect x="624" y="88" width="110" height="32" rx="6" fill="#ffffff" stroke="#fbbf24"
+                      stroke-width="1.2" />
+                    <text x="679" y="108" text-anchor="middle" font-size="12" fill="#78350f">OS Thread 1</text>
+                    <rect x="746" y="88" width="110" height="32" rx="6" fill="#ffffff" stroke="#fbbf24"
+                      stroke-width="1.2" />
+                    <text x="801" y="108" text-anchor="middle" font-size="12" fill="#78350f">OS Thread 2</text>
+                    <rect x="624" y="132" width="110" height="32" rx="6" fill="#ffffff" stroke="#fbbf24"
+                      stroke-width="1.2" />
+                    <text x="679" y="152" text-anchor="middle" font-size="12" fill="#78350f">OS Thread 3</text>
+                    <rect x="746" y="132" width="110" height="32" rx="6" fill="#ffffff" stroke="#fbbf24"
+                      stroke-width="1.2" />
+                    <text x="801" y="152" text-anchor="middle" font-size="12" fill="#78350f">OS Thread 4</text>
+                    <line x1="624" y1="180" x2="856" y2="180" stroke="#fde68a" stroke-width="1.2" />
+                    <text x="740" y="206" text-anchor="middle" font-size="12" font-weight="600"
+                      fill="#92400e">由操作系统调度到各个 CPU 核心</text>
+                  </svg>
+                </figure>
+
+                <p>操作系统已经有线程了，Go 为什么还要自己管一层 Goroutine？因为直接开大量系统线程有三处硬伤，而 Goroutine 把它们全绕开了：</p>
+                <ul>
+                  <li><strong>极省内存</strong>：操作系统线程一创建，通常要预先占下 <strong>1–8 MB</strong> 内存放它的函数调用栈，开 1 万个线程光内存就能吃掉几十 GB；而
+                    Goroutine 刚启动只占约 <strong>2 KB</strong>（不够再自动扩容），开 1 万个也就约 20 MB。</li>
+                  <li><strong>切换极快</strong>：操作系统线程的创建和切换，每次都要请操作系统出面调度，开销大；Goroutine 的创建和切换全在 Go 程序自己内部完成，不惊动操作系统，快得多。
+                  </li>
+                  <li><strong>等网络时不白占线程</strong>：一个 Goroutine 等网络数据或等通道时，Go 运行时会立刻把它先挪到一边，把底下的系统线程腾出来去跑别的
+                    Goroutine，等数据到了再接回来继续执行。</li>
+                </ul>
+                <p>靠这三点，单个 Go 程序可以轻松同时跑数万个 Goroutine，用少量系统线程就把多核 CPU 充分利用起来。</p>
+
+                <p><strong>用 <code>go</code> 启动 Goroutine</strong>：在任意函数调用前加上关键字 <code>go</code>，就会在一个新的 Goroutine
+                  里执行它，当前 Goroutine 不会停下来等它结束，而是立刻继续往下跑。下面用标准库 <code>time.Sleep</code>（让当前 Goroutine 暂停指定时长，第 13
+                  章详讲）观察两个 Goroutine 交错执行：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">普通函数前加 go 即可并发运行</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func say(tag string) {
+	for i := 1; i &lt;= 3; i++ {
+		fmt.Printf("%s: %d\n", tag, i)
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func main() {
+	go say("worker") // 启动新的 Goroutine 并发执行，主协程立刻继续往下走
+	say("main")      // 主协程自己也运行在一个 Goroutine 中
+	time.Sleep(20 * time.Millisecond)
+	// 示例输出（两者交错顺序每次可能不同）：
+	// main: 1
+	// worker: 1
+	// worker: 2
+	// main: 2
+	// main: 3
+	// worker: 3
+}</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>为什么 Go 没有 <code>async</code> /
+                      <code>await</code>“函数染色”</strong>：Python（<code>asyncio</code>）和 TypeScript 里，调异步函数要写
+                    <code>await</code>，而 <code>await</code> 只能写在 <code>async</code>
+                    函数里——于是最底层函数一改成异步，上面调用它的整条链路都得被迫跟着从同步改成异步。Go 把等网络、等通道、等定时器的操作全交给了运行时：你照常写普通同步代码，遇到要等时运行时自动把这个
+                    Goroutine 挪到一边、腾出线程跑别人，数据到了再接回来。因此 <code>say</code> 就是普通函数，直接调或前头加 <code>go</code> 都行。</li>
+                  <li><strong>参数先算好再传进新 Goroutine</strong>：比如
+                    <code>a := 10; go fmt.Println(a + 1); a = 99</code>，这一行会先在当前 Goroutine 里立刻把 <code>a + 1</code> 算出
+                    <code>11</code>，再把 <code>11</code> 交给新 Goroutine——就算下一行马上把 <code>a</code> 改成 <code>99</code>，新
+                    Goroutine 打印的依然是 <code>11</code>。</li>
+                  <li><strong>不能直接接返回值</strong>：不能写 <code>res := go add(1, 2)</code>（直接编译报错）。因为当前 Goroutine 发完
+                    <code>go</code> 就立刻继续往下走，根本不等 <code>add</code> 算完；就算 <code>add</code> 有
+                    <code>return</code>，返回值也会直接扔掉，想拿结果必须用下一节的 Channel。</li>
+                  <li><strong><code>main</code> 退出会直接结束整个进程</strong>：<code>main()</code> 跑到末尾一返回，整个程序就立刻“断电关机”，不会等子
+                    Goroutine 跑完，没跑完的会被当场强杀。上面最后加 <code>time.Sleep(20ms)</code> 只是怕 <code>main</code> 先跑完而硬多等 20
+                    毫秒；真实项目猜不准子 Goroutine 到底跑多久（睡短了被强杀、睡长了白干等），必须用下一节的 Channel 等对方干完活通知一声再退出。</li>
+                </ul>
+
+                <h4>2.2 Channel（通道）：读写、单向约束、缓冲与关闭</h4>
+                <p>既然 <code>go</code> 会丢弃函数返回值，协程之间就需要一条安全传递数据的管道——<strong>Channel（通道）</strong>。和切片、Map 一样，通道是内置类型，用
+                  <code>make</code> 创建，零值是 <code>nil</code>；变量底层保存的是指针，所以按值传给函数时，函数内外操作的是同一条通道。</p>
+                <p>先看最基础的用法：创建一条传输 <code>int</code> 的通道，子协程把计算结果写进去，主协程从另一头取出来：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">最简通道通信：子协程写入结果，主协程阻塞等待并读出</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func main() {
+	ch := make(chan int) // 创建一条传输 int 的无缓冲通道
+
+	go func() {
+		ch &lt;- 21 * 2 // 向通道写入值（发送）
+	}()
+
+	result := &lt;-ch // 从通道读取值（接收）；子协程写入前，主协程会停在这里等
+	fmt.Println("result:", result)
+	// 输出：result: 42
+}</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>读写运算符 <code>&lt;-</code></strong>：箭头永远指向数据流动的方向——<code>ch &lt;- val</code>
+                    把值塞进通道，<code>val := &lt;-ch</code>
+                    从通道取出值。写进通道的每个值<strong>只能被读一次</strong>；如果有多个协程同时读同一条通道，一个值只会被其中一个协程拿走。</li>
+                </ul>
+
+                <p><strong>无缓冲通道 vs
+                    有缓冲通道</strong>：核心区别就在于通道里有没有“暂存格子”。所谓“停在这一行”，是指当前这一个协程卡在读写这一行、不往下执行后续代码，其他协程照常运行不受影响：</p>
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>维度</th>
+                        <th>无缓冲通道（默认）</th>
+                        <th>有缓冲通道</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>创建写法</strong></td>
+                        <td><code>make(chan int)</code></td>
+                        <td><code>make(chan int, 10)</code>（容量创建后不可扩容）</td>
+                      </tr>
+                      <tr>
+                        <td><strong>直观类比</strong></td>
+                        <td><strong>当面递交（没有快递柜）</strong>：收发双方必须同时在场才能交接</td>
+                        <td><strong>带 10 个格子的快递柜</strong>：有空位就能先放着走人</td>
+                      </tr>
+                      <tr>
+                        <td><strong>写（<code>ch &lt;- v</code>）何时停</strong></td>
+                        <td><strong>立刻停在这一行</strong>，直到另一个协程来读走才继续</td>
+                        <td>柜子没满时写完直接继续往下走；<strong>柜子满了才停</strong>，等空位</td>
+                      </tr>
+                      <tr>
+                        <td><strong>读（<code>&lt;-ch</code>）何时停</strong></td>
+                        <td>没人写就<strong>停在这一行</strong>，直到另一个协程写入才继续</td>
+                        <td>柜里有货就按先进先出<strong>每次取走 1 个</strong>继续走；<strong>柜子空了才停</strong>，等新货</td>
+                      </tr>
+                      <tr>
+                        <td><strong><code>len(ch)</code> / <code>cap(ch)</code></strong></td>
+                        <td>永远都是 <code>0</code> / <code>0</code></td>
+                        <td><code>len</code> = 当前柜里待读个数；<code>cap</code> = 总格子数（10）</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p>因此，无缓冲通道<strong>至少需要两个并发运行的协程</strong>配合：如果在同一个协程里先写 <code>ch &lt;- 1</code> 再读
+                  <code>&lt;-ch</code>，写完第一行当前协程就停死在原地，永远走不到下一行的读，程序会直接死锁。</p>
+
+                <p>
+                  当一个协程要连续发送多条数据，并在发完后通知对方“没有更多数据了”，就需要配合<strong>单向通道类型</strong>、<strong><code>close</code></strong>、<strong><code>for-range</code></strong>
+                  和 <strong>comma-ok 检测</strong>：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">单向参数限制、for-range 读取、关闭与 comma-ok
+                      检测</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+// chan&lt;- int：只写通道，函数内若尝试读取会直接编译报错
+func sendNumbers(ch chan&lt;- int) {
+	for i := 1; i &lt;= 3; i++ {
+		ch &lt;- i // 无缓冲通道：这里会等 readNumbers 把值取走，才进入下一轮循环
+	}
+	close(ch) // 写完由写入方关闭通道，通知读取方没有更多数据了
+}
+
+// &lt;-chan int：只读通道，函数内若尝试写入或 close 会直接编译报错
+func readNumbers(ch &lt;-chan int) []int {
+	var out []int
+	for v := range ch { // 持续阻塞读取，直到通道关闭且数据读空后自动退出循环
+		out = append(out, v)
+	}
+	return out
+}
+
+func main() {
+	ch := make(chan int) // 创建无缓冲通道
+	go sendNumbers(ch)   // 双向通道会自动转为只写/只读通道传入
+	nums := readNumbers(ch)
+
+	// 从已关闭的通道读取不会阻塞，而是立刻返回类型零值；ok 为 false 表示已关闭
+	v, ok := &lt;-ch
+	fmt.Printf("nums=%v, after close: v=%d, ok=%v\n", nums, v, ok)
+	// 输出：nums=[1 2 3], after close: v=0, ok=false
+}</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>单向通道类型</strong>：绝大多数情况下，一个协程只负责读或只负责写。在函数参数或结构体字段上标注 <code>&lt;-chan T</code>（只读）或
+                    <code>chan&lt;- T</code>（只写），就能让编译器在编译期拦住误操作（例如在读取方误调 <code>close</code>）。</li>
+                  <li><strong><code>for v := range ch</code></strong>：与遍历切片/Map
+                    不同，遍历通道只有一个循环变量（值本身）。通道打开且暂无数据时自动挂起等待；通道被关闭且缓冲里剩余值全部读完后，循环自动结束。</li>
+                  <li><strong><code>close(ch)</code> 与 <code>v, ok := &lt;-ch</code>（两条底层因果）</strong>：
+                    <ul>
+                      <li><strong>为什么只能由写入方关闭</strong>：读取方永远无法确认写入方下一微秒还会不会发数据，读取方私自关闭必然引发写入方
+                        <code>panic</code>；只有写入方知道自己发完了。向已关闭通道写入或重复关闭都会立刻 <code>panic</code>。</li>
+                      <li><strong>为什么读已关闭通道不 <code>panic</code>
+                          反而立刻返回零值</strong>：这样“关闭通道”就能当<strong>广播信号</strong>用——不管有多少个协程在等它，只要调一次
+                        <code>close</code>，所有等待者会瞬间一起醒来（后面做协程取消通知就靠这招）。</li>
+                      <li><strong>怎么区分“对方真发了个 0”还是“通道已关”</strong>：通道关闭后，如果缓冲里还有存货，会先按顺序读完，读空后才返回元素零值。用
+                        <code>v, ok := &lt;-ch</code> 检查即可：<code>ok == true</code> 表示读到真实发来的值，<code>ok == false</code>
+                        表示通道已关且读空。</li>
+                      <li>
+                        <strong>不用像关文件那样逢通道必关</strong>：通道只是进程内的普通对象，不像文件句柄或网络连接那样占用操作系统资源，不再被引用时会被垃圾回收；只有在读取方需要靠关闭信号退出（比如
+                        <code>for range</code>）时才必须调用 <code>close</code>。</li>
+                    </ul>
+                  </li>
+                </ul>
+
+                <p><strong>通道状态 × 操作速查表</strong>（遇到阻塞或 <code>panic</code> 时直接核对这张表）：</p>
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>操作</th>
+                        <th>无缓冲 · 打开</th>
+                        <th>无缓冲 · 已关闭</th>
+                        <th>有缓冲 · 打开</th>
+                        <th>有缓冲 · 已关闭</th>
+                        <th><code>nil</code> 通道</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>读（<code>&lt;-ch</code>）</strong></td>
+                        <td>阻塞，直到有人写入</td>
+                        <td>立刻返回零值（<code>ok=false</code>）</td>
+                        <td>缓冲为空时阻塞；否则读走队首</td>
+                        <td>先按序读完缓冲余量；读空后返回零值（<code>ok=false</code>）</td>
+                        <td><strong>永久阻塞</strong></td>
+                      </tr>
+                      <tr>
+                        <td><strong>写（<code>ch &lt;- v</code>）</strong></td>
+                        <td>阻塞，直到有人读走</td>
+                        <td><strong><code>panic</code></strong></td>
+                        <td>缓冲满时阻塞；否则写入队尾</td>
+                        <td><strong><code>panic</code></strong></td>
+                        <td><strong>永久阻塞</strong></td>
+                      </tr>
+                      <tr>
+                        <td><strong>关（<code>close(ch)</code>）</strong></td>
+                        <td>正常关闭</td>
+                        <td><strong><code>panic</code></strong></td>
+                        <td>正常关闭（缓冲里已有数据仍可读完）</td>
+                        <td><strong><code>panic</code></strong></td>
+                        <td><strong><code>panic</code></strong></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div class="am-callout am-callout--err">
+                  <div class="am-callout-title">反例：无缓冲通道相反顺序互写导致全体死锁</div>
+                  <figure class="am-codeblock">
+                    <figcaption class="am-code-head"><span class="am-code-title">主协程等写 ch2、子协程等写 ch1，互相卡死</span><span
+                        class="am-code-lang">go</span></figcaption>
+                    <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func main() {
+	ch1 := make(chan int)
+	ch2 := make(chan int)
+	go func() {
+		inGoroutine := 1
+		ch1 &lt;- inGoroutine // 阻塞，等主协程读 ch1
+		fromMain := &lt;-ch2
+		fmt.Println("goroutine:", inGoroutine, fromMain)
+	}()
+	inMain := 2
+	ch2 &lt;- inMain // 阻塞，等子协程读 ch2
+	fromGoroutine := &lt;-ch1
+	fmt.Println("main:", inMain, fromGoroutine)
+}
+
+// 运行结果：
+// fatal error: all goroutines are asleep - deadlock!</code></pre>
+                  </figure>
+                  <p><code>main</code> 自己也运行在初始 Goroutine 里。子协程卡在写 <code>ch1</code>，主协程卡在写
+                    <code>ch2</code>，无缓冲通道没人读就走不下去，所有协程全部睡死，Go 运行时直接报错终止程序。</p>
+                </div>
+
+                <h4>2.3 <code>select</code>：同时监听多个通道，谁先就绪先处理谁</h4>
+                <p>实际业务里，一个协程经常要<strong>同时等两件以上的事</strong>（比如同时等两个下游服务返回结果，或者同时等任务结果和取消信号）。如果靠普通顺序逻辑逐个处理，会遇到两个问题：</p>
+                <ul>
+                  <li><strong>慢的卡住快的</strong>：如果写死先读 <code>ch1</code> 再读 <code>ch2</code>，只要 <code>ch1</code>
+                    迟迟没数据，早就返回结果的 <code>ch2</code> 也只能干晾着。</li>
+                  <li><strong>忙的饿死闲的（饥饿，starvation）</strong>：如果在循环里每次都固定先查 <code>ch1</code>、有数据就先处理完再从头查——只要
+                    <code>ch1</code> 源源不断一直有新数据，每轮都会命中 <code>ch1</code>，排在后面的 <code>ch2</code> 就算早就准备好了也一直排不上队。</li>
+                </ul>
+                <p>Go 用 <code>select</code> 专门解决多通道同时等待：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">用 select 同时监听两条通道，谁先返回先处理谁</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func main() {
+	ch1 := make(chan string)
+	ch2 := make(chan string)
+
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		ch1 &lt;- "service A"
+	}()
+	go func() {
+		time.Sleep(5 * time.Millisecond)
+		ch2 &lt;- "service B"
+	}()
+
+	// 循环 2 次收集两个结果：谁先就绪就立刻走哪条分支，不被慢通道卡住
+	for range 2 {
+		select {
+		case msg := &lt;-ch1:
+			fmt.Println("got:", msg)
+		case msg := &lt;-ch2:
+			fmt.Println("got:", msg)
+		}
+	}
+	// 输出：
+	// got: service B
+	// got: service A
+}</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>多路同时就绪时随机选一个</strong>：<code>select</code> 外观像 <code>switch</code>，每个 <code>case</code>
+                    必须是一次通道的读或写，并拥有独立的作用域块。但与 <code>switch</code> 按从上到下匹配不同，当多个 <code>case</code>
+                    同时都能推进时，<code>select</code> 会<strong>随机挑一个执行</strong>——这从机制上杜绝了活跃通道饿死其他通道。</li>
+                  <li><strong>单次执行，持续监听用 <code>for-select</code></strong>：<code>select</code> 执行完一个 <code>case</code>
+                    就会结束，因此上面套了一层 <code>for</code> 循环收齐两条结果；持续监听场景常用 <code>for { select { ... } }</code>，但必须留好明确的退出条件。
+                  </li>
+                  <li><strong>同时兼顾读和写</strong>：<code>select</code> 的每个 <code>case</code>
+                    既可以是读通道，也可以是写通道（例如一边等接收数据、一边等另一条通道有空位就写入），只要任意一条就绪就能推进，避免被单条阻塞通道卡死。</li>
+                  <li><strong>非阻塞尝试用 <code>default</code></strong>：给 <code>select</code> 加上 <code>default</code>
+                    分支后，如果所有通道此刻都既不能读也不能写，不会阻塞，而是立刻执行 <code>default</code>（适合满额立刻拒绝、不排队等待的场景）。</li>
+                </ul>
+
+                <div class="am-callout am-callout--warn">
+                  <div class="am-callout-title">几乎永远不要在 <code>for-select</code> 循环里写 <code>default</code></div>
+                  <p>一旦在无限循环 <code>for { select { ... default: } }</code> 里加了
+                    <code>default</code>，只要通道暂时没数据，循环就不会休眠等待，而是以每秒数千万次的速度空转跑 <code>default</code>，瞬间把整颗 CPU 核心打满到 100%。
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 3. 日常并发的核心规矩与高频模式 ==================== -->
+          <section class="lesson-section" id="sec-patterns">
+            <h3>3. 日常并发的核心规矩与高频模式</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>3.1 对外 API 隐藏并发细节，业务函数不沾通道</h4>
+                <p>并发是内部实现细节，不要把通道或互斥锁暴露在公开 API 里。一旦把通道放进导出的函数参数、返回值或结构体字段，调用方就得替你操心一连串内部细节（有没有缓冲、谁来关闭、会不会是
+                  <code>nil</code>、读写顺序会不会死锁），你以后也很难在不破坏调用方的情况下调整实现。</p>
+                <p>包内部未导出的字段和辅助函数传通道完全没问题（唯一例外是专门编写并发工具库本身）。日常惯例是把纯业务计算写成普通同步函数，再由外层函数在内部创建通道、用匿名闭包负责收发数据：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span
+                      class="am-code-title">对外只暴露普通切片参数和返回值，内部用闭包连接通道与纯业务函数</span><span class="am-code-lang">go</span>
+                  </figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+// 纯业务函数：不接收通道，也完全不知道自己在并发运行，单元测试极其轻松
+func process(val int) int {
+	return val * 2
+}
+
+// 对外只收发切片，调用方完全感知不到内部的 Goroutine 与通道
+func processConcurrently(inVals []int) []int {
+	in := make(chan int)
+	out := make(chan int)
+
+	// 启动 5 个工作协程，由闭包负责从通道收发数据
+	for range 5 {
+		go func() {
+			for val := range in { // range in 就是在不断从 in 取值；in 为空时会停在这一行等数据，close(in) 后自动退出
+				out &lt;- process(val)
+			}
+		}()
+	}
+
+	// 启动投递协程，把所有输入送进 in 并在投完后关闭通道
+	go func() {
+		for _, v := range inVals {
+			in &lt;- v
+		}
+		close(in)
+	}()
+
+	// 收集与输入数量一致的结果（并发完成顺序不固定）
+	results := make([]int, 0, len(inVals))
+	for range len(inVals) {
+		results = append(results, &lt;-out)
+	}
+	return results
+}
+
+func main() {
+	fmt.Println(processConcurrently([]int{1, 2, 3, 4, 5}))
+	// 示例输出（并发完成顺序不固定）：[4 10 2 8 6]
+}</code></pre>
+                </figure>
+
+                <h4>3.2 匿名协程用外部变量：循环变量直接用，外部可变变量当参数传进去</h4>
+                <p>用 <code>go func() { ... }()</code> 启动协程时，如果里面用到了外面的变量，只分两种情况：</p>
+                <ul>
+                  <li><strong><code>for</code> 循环自带的变量：直接用就行</strong>。和 Python 不同（Python 整个循环共用同一个循环变量），Go 每跑一轮循环都会给循环变量单独新建一份，每个协程拿到的都是各自那一轮的值，互不干扰。</li>
+                  <li><strong>定义在循环外面、外面还在改的变量：必须当参数传进去</strong>。如果主协程一边在外面改它，子协程一边在里面直接读它，两边同时动同一份内存，会触发<strong>数据竞争（Data Race）</strong>——用 <code>go run -race</code>（开启 Go 内置的数据竞争检测器）一跑就会直接报错。利用第 2.1 节“参数先算好再传进新 Goroutine”的规则，把它当参数传进匿名函数，就能在启动那一刻把当前值拷贝一份锁死。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">循环变量直接用；外部可变变量通过参数把当前值拷贝进去</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func main() {
+	// 情况一：for 循环变量每轮独立，直接用 v 安全无竞争
+	nums := []int{2, 4, 6, 8, 10}
+	ch1 := make(chan int)
+	for _, v := range nums {
+		go func() {
+			ch1 &lt;- v * 2
+		}()
+	}
+	for range len(nums) { // 等上面 5 个协程的结果全部收齐，再往下走
+		fmt.Print(&lt;-ch1, " ")
+	}
+	fmt.Println()
+	// 示例输出（顺序不固定）：4 12 8 20 16
+
+	// 情况二：循环外可变变量，必须当参数把当前值拷贝进去（直接读 step 会触发数据竞争）
+	ch2 := make(chan int)
+	step := 0
+	for range 3 {
+		step += 10
+		go func(val int) {
+			ch2 &lt;- val
+		}(step) // 启动协程那一刻先算出 step 的当前值，拷贝给 val
+	}
+	for range 3 {
+		fmt.Print(&lt;-ch2, " ")
+	}
+	fmt.Println()
+	// 示例输出（顺序不固定）：30 10 20
+}</code></pre>
+                </figure>
+
+                <h4>3.3 防止 Goroutine 泄漏：用 <code>context</code> 通知退出</h4>
+                <p>只要启动了 Goroutine，就必须保证它最终能退出。Go 的垃圾回收器会回收没人引用的通道和变量，但管不了卡在通道读写上的 Goroutine——它没法判断以后还会不会有人来唤醒这个协程。</p>
+                <p>协程一旦永远卡住，它自己的栈内存以及变量指向的堆内存都永远释放不了，这就是 <strong>Goroutine 泄漏（goroutine leak）</strong>。</p>
+                <p>下面这个数字生成器在读完所有数据时能正常退出，但只要调用方中途 <code>break</code> 提前停读，后台协程就会永远卡在 <code>ch &lt;- i</code> 上泄漏：</p>
+
+                <div class="am-callout am-callout--err">
+                  <div class="am-callout-title">反例：调用方提前 break，后台写入协程永久阻塞泄漏</div>
+                  <figure class="am-codeblock">
+                    <figcaption class="am-code-head"><span class="am-code-title">没有取消通道的生成器，中途跳出循环即泄漏</span><span
+                        class="am-code-lang">go</span></figcaption>
+                    <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func countToLeak(max int) &lt;-chan int {
+	ch := make(chan int)
+	go func() {
+		for i := range max {
+			ch &lt;- i // 调用方 break 后没人再读，协程永远停在这里
+		}
+		close(ch)
+	}()
+	return ch
+}
+
+func main() {
+	for i := range countToLeak(10) {
+		if i &gt; 5 {
+			break // 提前退出后，后台写入协程无法被回收而泄漏
+		}
+		fmt.Println(i)
+	}
+}</code></pre>
+                  </figure>
+                  <p>注：实际业务里绝不会为了生成 10 个数字去开协程（违背第 1.2 节的耗时原则），这里只用最简代码演示泄漏形态。</p>
+                </div>
+
+                <p><strong>解法：传入 <code>context.Context</code>，用取消信号安全收尾。</strong>标准库 <code>context</code>
+                  包（<code>context</code> 通常译作“上下文”，第 14 章会系统展开）本质上不是什么黑魔法——它内部就是替你建好了一条<strong>专门用来发停机信号的通道</strong>，并把“读信号”和“关通道”拆成一对搭档返给你：</p>
+                <ul>
+                  <li><code>ctx, cancel := context.WithCancel(context.Background())</code>：<code>context.Background()</code> 提供一个最顶层的空起点；<code>WithCancel</code> 在内部建一条私有通道 <code>done := make(chan struct{})</code>，同时返回连着这条同一通道的 <code>ctx</code> 和 <code>cancel</code> 函数。</li>
+                  <li><strong>为什么调 <code>cancel()</code> 就能触发 <code>&lt;-ctx.Done()</code></strong>：因为 <code>ctx.Done()</code> 返回的正是内部那条 <code>done</code> 通道，而 <code>cancel()</code> 干的核心事情就是对它执行 <code>close(done)</code>。平时没人关它，<code>&lt;-ctx.Done()</code> 一直卡住；一旦 <code>cancel()</code> 把通道关掉，靠第 2.2 节“读已关闭通道会立刻返回”的规则，所有等在 <code>&lt;-ctx.Done()</code> 上的协程都会瞬间被唤醒。
+                    <br><em>注：通道元素类型 <code>struct{}</code> 是没有字段的<strong>空结构体</strong>，占 <strong>0 字节</strong>内存，纯用来传递“某件事发生了”的信号而不带数据（构造它的值写成 <code>struct{}{}</code>：前一对 <code>{}</code> 属于类型名，后一对 <code>{}</code> 是空字面量）。</em>
+                  </li>
+                  <li><strong>为什么要写 <code>defer cancel()</code></strong>：<code>defer</code> 会在当前函数返回前自动执行（第 5 章）。建完 <code>ctx</code> 下一行立刻挂上 <code>defer cancel()</code>，这样不管函数是正常跑完、提前 <code>break</code> 还是中途出错返回，退出前都会自动调一次 <code>cancel()</code> 关掉内部通道，通知后台协程收工并释放资源。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">用 context.WithCancel + for-select 消除
+                      Goroutine 泄漏</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"context"
+	"fmt"
+)
+
+func countTo(ctx context.Context, max int) &lt;-chan int {
+	ch := make(chan int)
+	go func() {
+		defer close(ch) // 无论正常写完还是被取消退出，都自动关闭通道
+		for i := range max {
+			select {
+			case &lt;-ctx.Done(): // 收到取消信号，立刻退出协程
+				return
+			case ch &lt;- i:
+			}
+		}
+	}()
+	return ch
+}
+
+func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel() // main 退出时关闭 ctx.Done()，通知后台协程收尾
+
+	ch := countTo(ctx, 10)
+	for i := range ch {
+		if i &gt; 5 {
+			break
+		}
+		fmt.Println(i)
+	}
+	// 输出：0 1 2 3 4 5（逐行打印），随后 defer cancel() 唤醒并结束后台协程
+}</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>实际退出过程</strong>：<code>main</code> 在 <code>i == 6</code> 时 <code>break</code>，原本后台协程会卡在写下一个数；紧接着 <code>main</code> 返回触发 <code>defer cancel()</code>，关闭 <code>ctx.Done()</code>，后台协程的 <code>select</code> 立刻走 <code>case &lt;-ctx.Done()</code> 分支 <code>return</code>，干净退出。</li>
+                  <li><strong>为什么 <code>defer close(ch)</code> 放在协程最前面</strong>：不管是写满 10 个数正常退出，还是收到
+                    <code>&lt;-ctx.Done()</code> 中途 <code>return</code>，都能保证只关闭一次通道，不留半死不活的状态。</li>
+                  <li><strong>为什么把取消交给上游</strong>：通过把 <code>ctx</code> 当成第一个参数往下传，调用栈里更早的一层（比如 HTTP 请求断开时）也能一键叫停整棵协程树。
+                  </li>
+                </ul>
+
+                <h4>3.4 什么时候才该用有缓冲通道？（两个常见场景）</h4>
+                <p>第 2.2 节用快递柜类比过：无缓冲通道像“当面递交”，有缓冲通道像“带格子的快递柜”。日常写代码<strong>默认用无缓冲通道</strong>，不要指望靠“给通道加个大缓冲”来治卡死——格子总会装满，只要写得一直比读得快，或者两头本来就在互相干等，装满后照样卡住。</p>
+                <p>只有下面<strong>两个场景</strong>，才真正需要用到有缓冲通道：</p>
+
+                <p><strong>场景一：提前知道一共要收几个结果，让子协程放完就下班</strong>。比如你要并发算 5 个数，一共只起 5 个子协程、每个只交回 1 个结果。把结果通道的格子数刚好设成 <code>5</code>：每个子协程算完把结果放进格子就能立刻退出、释放内存，不用干等主协程挨个来拿；就算主协程后面因为超时或出错不想再读了（第 3.6 节），子协程也能顺利放完下班，不会卡死泄漏：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">格子数刚好等于子协程数：子协程放完结果就退出，主协程慢慢收</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func main() {
+	nums := []int{1, 2, 3, 4, 5}
+	results := make(chan int, len(nums)) // 格子数刚好等于子协程数（5 个）
+
+	for _, n := range nums {
+		go func() {
+			results &lt;- n * 10 // 放进格子就能立刻结束协程，不必等主协程来取
+		}()
+	}
+
+	// 主协程逐个把 5 个结果取出来
+	out := make([]int, 0, len(nums))
+	for range len(nums) {
+		out = append(out, &lt;-results)
+	}
+	fmt.Println(out)
+	// 示例输出（顺序不固定）：[50 10 20 30 40]
+}</code></pre>
+                </figure>
+
+                <p><strong>场景二：限制同时干活的数量，满额直接拒单（背压限流）</strong>。想象一家小餐馆只有 <strong>2 张桌子</strong>，突然同时来了 <strong>5 桌客人</strong>：如果让后面 3 桌全在门口无限排队，可能所有人越等越慢、集体超时差评；不如坐满 2 桌后，直接告诉后面来的“满了，请稍后再来”——保住店里 2 桌飞快吃完翻台，整体效率反而更高。这种“处理不过来就立刻拒绝新请求、不让系统被排队压垮”的做法，叫<strong>背压（Backpressure）</strong>。</p>
+                <p>用有缓冲通道实现“2 张桌子”的限流，本质就是利用<strong>往缓冲通道写入占格子、读出腾格子</strong>的规则（<code>select</code> 的 <code>case</code> 既可以读通道，也可以写通道）：</p>
+                <ol>
+                  <li>建一条容量为 <code>2</code> 的有缓冲通道 <code>tables := make(chan struct{}, 2)</code>，初始有 2 个空格子：<code>[空, 空]</code>（用 0 字节的空值 <code>struct{}{}</code> 纯粹占格，不传业务数据）。</li>
+                  <li>请求进来时，<code>case tables &lt;- struct{}{}:</code> 尝试<strong>往通道写入 1 个空值</strong>：第 1 个请求写入成功（变成 <code>[占, 空]</code>）、第 2 个请求写入成功（变成 <code>[占, 占]</code>），拿到名额开始干活，同时挂上 <code>defer func() { &lt;-tables }()</code> 等干完活时<strong>从通道读走 1 个空值</strong>（变回 <code>[占, 空]</code> 腾出空位）。</li>
+                  <li>第 3、4、5 个请求同时进来时，格子已经 <code>[占, 占]</code> 写不进去了——<code>select</code> 不会停住排队，而是立刻走 <code>default:</code> 分支直接拒单。</li>
+                </ol>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">用容量为 2 的通道当“占座牌”：写入占格、读出腾格，满格立刻走 default 拒绝</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func handleRequest(tables chan struct{}, id int) string {
+	select {
+	case tables &lt;- struct{}{}: // 尝试写入 1 个空值占格：未满 2 个则写入成功、放行执行
+		defer func() { &lt;-tables }() // 干完活时从通道读走 1 个空值，腾出 1 个空格
+		time.Sleep(30 * time.Millisecond) // 模拟实际耗时处理
+		return fmt.Sprintf("req %d: ok", id)
+	default: // 通道 2 个格子已满、写不进去：不等待，立刻拒绝
+		return fmt.Sprintf("req %d: rejected (full)", id)
+	}
+}
+
+func main() {
+	tables := make(chan struct{}, 2) // 最多同时允许 2 个请求一起跑
+	const total = 5
+	results := make(chan string, total)
+
+	for id := range total {
+		go func() {
+			results &lt;- handleRequest(tables, id)
+		}()
+	}
+
+	for range total {
+		fmt.Println(&lt;-results)
+	}
+	// 示例输出（2 个抢到空桌放行，3 个立刻被拒）：
+	// req 0: rejected (full)
+	// req 3: rejected (full)
+	// req 4: rejected (full)
+	// req 1: ok
+	// req 2: ok
+}</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>为什么必须把取回占座牌放进 <code>defer</code></strong>：如果直接写在函数最后，业务代码一旦提前 <code>return</code> 或发生 <code>panic</code>，那张占座牌就永远留在通道里占着坑，可用名额会越用越少。另外这也是少数“同一个协程自己往通道写、又自己从通道读”的合法用法。</li>
+                  <li><strong>怎么用到真实项目里</strong>：把 <code>tables</code> 封装成结构体的字段（例如 <code>PressureGauge</code>），在 HTTP 接口入口调用；走到 <code>default</code> 拒单时直接返回状态码 <code>429 Too Many Requests</code>。同理，如果通道直接用来排队传任务（如 <code>make(chan Task, 100)</code>），容量就是最大排队上限，队满时同样走 <code>default</code> 快速拒单。</li>
+                </ul>
+
+                <h4>3.5 同时读两条通道：把先关闭的那条设为 <code>nil</code>，防止空转吐 <code>0</code></h4>
+                <p>假设你要在一个 <code>for-select</code> 里同时收齐两条通道 <code>in1</code> 和 <code>in2</code> 的所有数据，直到两条都关闭才退出——而且 <code>in1</code> 很快就发完关闭了，<code>in2</code> 还在慢慢发。</p>
+                <p><strong>如果不做特殊处理，会发生什么？</strong>记住第 2.2 节的规则：<strong>读一个已关闭的通道不会停住，而是永远立刻返回零值（<code>0</code>）</strong>。于是 <code>in1</code> 先关闭后，在等 <code>in2</code> 的这段时间里，<code>select</code> 每轮都会觉得“<code>in1</code> 准备好了！”，然后以每秒几百万次的速度疯狂命中 <code>in1</code>、吐出一堆假的 <code>0</code>，把 CPU 打满。</p>
+                <p><strong>怎么把已关闭的分支从 <code>select</code> 里“静音”？</strong>利用第 2.2 节速查表的另一条规则：<strong>读 <code>nil</code> 通道永远等不到数据</strong>。一旦用 <code>v, ok := &lt;-in1</code> 发现 <code>!ok</code>（说明 <code>in1</code> 已关且读空），就把局部变量 <code>in1</code> 改成 <code>nil</code>——这等于告诉 <code>select</code>“以后别再理 <code>in1</code> 了，专心等还活着的 <code>in2</code> 就行”。等两条都变成 <code>nil</code>，循环自动结束：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">哪条通道先关闭，就把对应变量设成 nil 静音，直到两条都收完</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func readBoth(in1, in2 &lt;-chan int) []int {
+	var out []int
+	// 只要还有任意一条通道没关闭（不为 nil），就继续收数据
+	for in1 != nil || in2 != nil {
+		select {
+		case v, ok := &lt;-in1:
+			if !ok {
+				in1 = nil // in1 已关且读空：设成 nil，让 select 彻底忽略这条分支
+			} else {
+				out = append(out, v)
+			}
+		case v, ok := &lt;-in2:
+			if !ok {
+				in2 = nil // in2 已关且读空：同样设成 nil
+			} else {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
+func main() {
+	c1 := make(chan int)
+	c2 := make(chan int)
+
+	// c1 很快发完并关闭
+	go func() {
+		defer close(c1)
+		c1 &lt;- 1
+		c1 &lt;- 2
+	}()
+
+	// c2 慢一点，15ms 后才发完并关闭
+	go func() {
+		defer close(c2)
+		time.Sleep(15 * time.Millisecond)
+		c2 &lt;- 10
+		c2 &lt;- 20
+	}()
+
+	fmt.Println(readBoth(c1, c2))
+	// 输出：[1 2 10 20]（c1 先关后被设成 nil，等 c2 期间不会吐出一堆假 0）
+}</code></pre>
+                </figure>
+
+                <p>注意：<code>in1 = nil</code> 改的只是函数内部的参数副本，不会影响外面 <code>main</code> 手里的 <code>c1</code> / <code>c2</code>。</p>
+
+                <h4>3.6 给耗时操作加超时：让“干活”和“倒计时闹钟”赛跑</h4>
+                <p>现实开发中常有硬要求：“调某个操作最多等 15 毫秒，超时就直接报错，不能一直傻等。”在 Go 里不需要专门的超时库，用 <code>select</code> 让两条通道赛跑就行：</p>
+                <ul>
+                  <li><strong>选手 1（干活）</strong>：起一个子协程在后台干活，干完把结果写进 <code>resultCh</code>。</li>
+                  <li><strong>选手 2（倒计时闹钟）</strong>：<code>ctx, cancel := context.WithTimeout(context.Background(), timeout)</code>。它就是第 3.3 节 <code>WithCancel</code> 的<strong>定时自动版</strong>——经过 <code>timeout</code>（类型为 <code>time.Duration</code>，例如 <code>15 * time.Millisecond</code>）后，自动帮你调一次 <code>cancel()</code> 关掉 <code>ctx.Done()</code> 通道。</li>
+                  <li><strong>裁判（<code>select</code>）</strong>：同时盯着 <code>&lt;-resultCh</code>（干完了）和 <code>&lt;-ctx.Done()</code>（闹钟响了），<strong>谁先到就走哪条分支立刻返回</strong>。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">超时控制最小版本：select 同时等结果通道和定时闹钟，谁先到走谁</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+func runWithTimeout(workTime, timeout time.Duration) (string, error) {
+	resultCh := make(chan string, 1) // 关键：留 1 个格子，防止超时后子协程写不进去而卡死泄漏
+
+	// 定时闹钟：timeout 一到，自动关闭 ctx.Done() 通道
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel() // 如果任务提前完成，退出时顺手关掉闹钟释放资源
+
+	// 选手 1：后台干活，算完把结果放进 resultCh
+	go func() {
+		time.Sleep(workTime) // 模拟耗时操作
+		resultCh &lt;- "done"
+	}()
+
+	// 裁判 select：看“任务先算完”还是“闹钟先响”
+	select {
+	case res := &lt;-resultCh: // 任务先算完
+		return res, nil
+	case &lt;-ctx.Done(): // 闹钟先响，直接返回超时错误
+		return "", errors.New("timed out")
+	}
+}
+
+func main() {
+	// 干活只需 10ms，限期 50ms -> 及时完成
+	res, err := runWithTimeout(10*time.Millisecond, 50*time.Millisecond)
+	fmt.Println("fast:", res, err)
+
+	// 干活需要 60ms，限期 15ms -> 闹钟先响，超时返回
+	res, err = runWithTimeout(60*time.Millisecond, 15*time.Millisecond)
+	fmt.Println("slow:", res, err)
+	// 输出：
+	// fast: done &lt;nil&gt;
+	// slow:  timed out
+}</code></pre>
+                </figure>
+
+                <p>沿着 <code>slow</code>（干活 60ms、限期 15ms）在长期运行的服务里的时间线走一遍，就能看清两个关键细节：</p>
+                <ol>
+                  <li><strong>第 15ms（闹钟响了）</strong>：<code>select</code> 立刻返回超时错误，执行 <code>runWithTimeout</code> 的当前协程直接返回继续处理别的请求——<strong>但 <code>go func()</code> 起的后台子协程并没有被杀掉</strong>，它不知道外面已经超时，仍在后台继续睡剩下的 45ms。如果希望超时后后台任务也立刻停工，必须把 <code>ctx</code> 传进任务内部，像第 3.3 节那样自己监听 <code>&lt;-ctx.Done()</code> 主动退出。</li>
+                  <li><strong>第 60ms（后台子协程终于干完了）</strong>：子协程执行 <code>resultCh &lt;- "done"</code> 想交回结果，可 <code>runWithTimeout</code> 早在第 15ms 就返回退出了，<strong>进程里再也没人会来读 <code>resultCh</code></strong>。如果 <code>resultCh</code> 是无缓冲通道（0 个格子），子协程会一辈子卡死在这一行发生泄漏；因为留了 <strong>1 个格子</strong>，子协程把 <code>"done"</code> 丢进格子就能顺利退出，之后没人引用的 <code>resultCh</code> 会被垃圾回收。</li>
+                </ol>
+
+                <h4>3.7 等待一组协程全部收工：<code>sync.WaitGroup</code></h4>
+                <p>第 2.1 节讲过，<code>main</code> 函数跑完会立刻杀掉没跑完的子协程。如果你同时派出去一批子协程干活，只想等它们<strong>全部干完再往下走</strong>，就用标准库的 <code>sync.WaitGroup</code>。</p>
+                <p>把它当成一个<strong>“点名计数器”</strong>就行（零值开箱即用，初始计数为 <code>0</code>）：</p>
+                <ul>
+                  <li>每调一次 <code>wg.Go(func() { ... })</code>：计数器自动 <strong>+1</strong> 并启动子协程；等这个函数跑完（哪怕中途 <code>panic</code>），计数器自动 <strong>-1</strong>。</li>
+                  <li>调用 <code>wg.Wait()</code>：当前协程停在这一行等着，直到计数器降回 <strong>0</strong>（派出去的协程全部收工）才继续往下走。</li>
+                </ul>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">最低配用法：用 wg.Go 启动 3 个协程，wg.Wait 等它们全部跑完</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+func main() {
+	var wg sync.WaitGroup // 点名计数器，初始为 0
+
+	for i := 1; i &lt;= 3; i++ {
+		wg.Go(func() { // 计数 +1 并启动协程；函数结束时自动 -1
+			fmt.Println("worker done:", i)
+		})
+	}
+
+	wg.Wait() // 停在这里，等 3 个子协程全部收工（计数归 0）
+	fmt.Println("all done!")
+	// 示例输出（前 3 行顺序不固定，但 all done! 一定在最后）：
+	// worker done: 2
+	// worker done: 1
+	// worker done: 3
+	// all done!
+}</code></pre>
+                </figure>
+
+                <p><strong>经典配合场景：多个协程往同一条通道写数据时，怎么安全关闭通道？</strong></p>
+                <p>假设有 3 个写入协程同时往<strong>同一条通道 <code>out</code></strong> 写结果，谁来调 <code>close(out)</code>？谁先写完就关，另外 2 个还在写会立刻 <code>panic</code>；3 个各关一次，重复关闭也会 <code>panic</code>。解法是用 <code>wg</code> 等这 3 个写协程全退完后，再由一个单独的收尾协程调唯一一次 <code>close(out)</code>：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">多写者场景：等所有写入协程收工后，由独立收尾协程安全关闭 out</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+func main() {
+	out := make(chan int)
+	var wg sync.WaitGroup
+
+	// 启动 3 个写入协程，同时往同一条 out 通道写结果
+	for i := 1; i &lt;= 3; i++ {
+		wg.Go(func() {
+			out &lt;- i * 10
+		})
+	}
+
+	// 另起一个收尾协程：等 3 个写入协程全部退出后，唯一一次关闭 out
+	go func() {
+		wg.Wait()
+		close(out)
+	}()
+
+	// 主协程持续从 out 读结果，直到收尾协程 close(out) 后自动退出循环
+	for v := range out {
+		fmt.Println("got:", v)
+	}
+	// 示例输出（顺序不固定）：
+	// got: 20
+	// got: 10
+	// got: 30
+}</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong><code>wg.Wait(); close(out)</code> 必须放进 <code>go func()</code></strong>：如果直接写在 <code>for v := range out</code> 前面，主协程会卡在 <code>wg.Wait()</code> 走不到读循环，而 3 个写协程又卡在 <code>out &lt;-</code> 等主协程来读，立刻死锁。</li>
+                  <li><strong>传 <code>wg</code> 给函数必须传指针 <code>*sync.WaitGroup</code></strong>：按值传参会复印一份点名表，子协程改的是复印件，原来的 <code>wg.Wait()</code> 永远等不到归 0 而卡死（在匿名函数里直接用外面的 <code>wg</code> 没问题）。</li>
+                </ul>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">按需了解</span>老代码里的 <code>Add</code> / <code>Done</code> 与带错误取消的 <code>errgroup</code></summary>
+                  <div class="am-fold-body">
+                    <ul>
+                      <li><strong>老代码里的 <code>Add</code> / <code>Done</code></strong>：<code>wg.Go</code> 是自动帮你“计数 +1、结束 -1”；在老代码里常见拆开手写的等价写法——启动前调 <code>wg.Add(1)</code>，协程开头写 <code>defer wg.Done()</code>，最后调 <code>wg.Wait()</code>。写新代码直接用 <code>wg.Go</code> 即可。</li>
+                      <li><strong>带错误取消用 <code>errgroup</code></strong>：<code>sync.WaitGroup</code> 只负责等全跑完，不管报错；如果需要“一批协程里只要有 1 个出错，就立刻叫停其余协程并把错误带回来”，可使用官方扩展库 <code>golang.org/x/sync/errgroup</code>。</li>
+                    </ul>
+                  </div>
+                </details>
+
+                <h4>3.8 并发安全的懒加载：<code>sync.OnceValue</code></h4>
+                <p>第 10 章讲过 <code>init()</code> 会在程序启动时无条件运行。如果某项初始化很慢（比如读大配置文件、建查表），又不是每次运行都会用到，就该等到第一次有人用时再初始化且只做一次——这就是<strong>懒加载</strong>。</p>
+                <p>单线程下你会顺手写 <code>if cfg == "" { cfg = loadConfig() }</code>；但多个协程同时进来时，可能同时看到 <code>cfg</code> 还是空的，于是重复跑多遍 <code>loadConfig()</code> 并触发数据竞争。</p>
+                <p>用 <code>sync.OnceValue</code>（专门用来包装<strong>返回 1 个值</strong>的初始化函数）一步搞定：写 <code>var getConfig = sync.OnceValue(loadConfig)</code> 时<strong>不会立刻执行</strong> <code>loadConfig</code>，而是把它包成一个<strong>新函数</strong> <code>getConfig</code> 返回给你（类型仍是 <code>func() string</code>）。以后不管多少个协程调用 <code>getConfig()</code>，只有第 1 次会真正执行 <code>loadConfig()</code> 并把结果缓存在内部，后续调用直接返回这份缓存值：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">用 sync.OnceValue 懒加载配置：3 个协程同时调用，初始化只跑一次</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+func loadConfig() string {
+	fmt.Println("loading config (only once)...")
+	return "prod-db-url"
+}
+
+// 这里不会立刻执行 loadConfig，只是返回一个带缓存的新函数 getConfig（类型：func() string）
+var getConfig = sync.OnceValue(loadConfig)
+
+func main() {
+	var wg sync.WaitGroup
+	for i := 1; i &lt;= 3; i++ {
+		wg.Go(func() {
+			fmt.Printf("worker %d got: %s\n", i, getConfig())
+		})
+	}
+	wg.Wait()
+	// 示例输出（loading 只打印 1 次，3 个协程都拿到同一份缓存结果）：
+	// loading config (only once)...
+	// worker 1 got: prod-db-url
+	// worker 3 got: prod-db-url
+	// worker 2 got: prod-db-url
+}</code></pre>
+                </figure>
+
+                <div class="am-callout am-callout--warn">
+                  <div class="am-callout-title">别在函数内部临时调 <code>sync.OnceValue</code></div>
+                  <p>必须像上面这样存在包级变量（或长生命周期的结构体字段）里；如果写在普通函数内部，每次调用函数都会生成一份全新的 <code>getConfig</code>，失去“只执行一次”的记忆。</p>
+                </div>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">按需了解</span>同系列按返回值个数分的 3 个函数与老写法 <code>sync.Once</code></summary>
+                  <div class="am-fold-body">
+                    <ul>
+                      <li><code>sync.OnceValue(f)</code>：用于返回 <strong>1 个值</strong>的初始化函数（如上面主线的 <code>func() string</code>），缓存这 1 个结果。</li>
+                      <li><code>sync.OnceValues(f)</code>：用于返回 <strong>2 个值</strong>的初始化函数（常见如 <code>func() (string, error)</code>），2 个结果一起缓存。</li>
+                      <li><code>sync.OnceFunc(f)</code>：用于<strong>没有返回值</strong>的一次性初始化函数（<code>func()</code>），只保证执行 1 次。</li>
+                      <li><code>var once sync.Once</code> + <code>once.Do(fn)</code>：更底层的老写法；注意和 <code>sync.WaitGroup</code> 一样，<code>sync.Once</code> 结构体绝对不能按值拷贝（拷贝会把内部状态一起复制，导致重新执行）。</li>
+                    </ul>
+                  </div>
+                </details>
+
+                <h4>3.9 综合实战：三服务 50ms 聚合流水线</h4>
+                <p>用 Goroutine、有缓冲通道、<code>select</code> 与 <code>context.WithTimeout</code> 组合实现三服务聚合场景：并发请求 A 与
+                  B，汇总后再请求 C，全链路耗时上限 50 毫秒。</p>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 920 235" width="920" height="235"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="三服务 50ms 并发聚合流水线数据流图">
+                    <text x="460" y="24" text-anchor="middle" font-size="14" font-weight="700"
+                      fill="#141413">GatherAndProcess：共享同一条 50ms 超时 Context 的两阶段聚合流水线</text>
+
+                    <defs>
+                      <marker id="arrow-ch12-pipe" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7"
+                        markerHeight="7" orient="auto">
+                        <path d="M 0 1 L 8 5 L 0 9 z" fill="#64748b" />
+                      </marker>
+                    </defs>
+
+                    <!-- Timeout banner -->
+                    <rect x="20" y="42" width="880" height="28" rx="6" fill="#fef2f2" stroke="#fca5a5"
+                      stroke-width="1.2" />
+                    <text x="460" y="60" text-anchor="middle" font-size="12" font-weight="600" fill="#b91c1c">ctx,
+                      cancel := context.WithTimeout(ctx, 50*time.Millisecond)（任一阶段超时即刻触发 &lt;-ctx.Done() 返回错误）</text>
+
+                    <!-- Input -->
+                    <rect x="20" y="114" width="92" height="58" rx="8" fill="#f5f4ed" stroke="#d1cfc5"
+                      stroke-width="1.4" />
+                    <text x="66" y="140" text-anchor="middle" font-size="12.5" font-weight="700"
+                      fill="#141413">Input</text>
+                    <text x="66" y="158" text-anchor="middle" font-size="11" fill="#5e5d59">data.A / B</text>
+
+                    <line x1="112" y1="130" x2="150" y2="108" stroke="#64748b" stroke-width="1.6"
+                      marker-end="url(#arrow-ch12-pipe)" />
+                    <line x1="112" y1="156" x2="150" y2="178" stroke="#64748b" stroke-width="1.6"
+                      marker-end="url(#arrow-ch12-pipe)" />
+
+                    <!-- Stage 1: A & B -->
+                    <rect x="156" y="84" width="144" height="48" rx="8" fill="#eff6ff" stroke="#93c5fd"
+                      stroke-width="1.4" />
+                    <text x="228" y="105" text-anchor="middle" font-size="12" font-weight="700" fill="#1d4ed8">Goroutine
+                      A</text>
+                    <text x="228" y="122" text-anchor="middle" font-size="11" fill="#1e3a8a">outA (cap 1) / errs</text>
+
+                    <rect x="156" y="154" width="144" height="48" rx="8" fill="#eff6ff" stroke="#93c5fd"
+                      stroke-width="1.4" />
+                    <text x="228" y="175" text-anchor="middle" font-size="12" font-weight="700" fill="#1d4ed8">Goroutine
+                      B</text>
+                    <text x="228" y="192" text-anchor="middle" font-size="11" fill="#1e3a8a">outB (cap 1) / errs</text>
+
+                    <line x1="300" y1="108" x2="340" y2="132" stroke="#64748b" stroke-width="1.6"
+                      marker-end="url(#arrow-ch12-pipe)" />
+                    <line x1="300" y1="178" x2="340" y2="154" stroke="#64748b" stroke-width="1.6"
+                      marker-end="url(#arrow-ch12-pipe)" />
+
+                    <!-- ab.wait -->
+                    <rect x="346" y="102" width="174" height="82" rx="8" fill="#f0fdf4" stroke="#86efac"
+                      stroke-width="1.5" />
+                    <text x="433" y="126" text-anchor="middle" font-size="12.5" font-weight="700"
+                      fill="#15803d">abProcessor.wait</text>
+                    <text x="433" y="146" text-anchor="middle" font-size="11.5" fill="#14532d">循环 2 次 select 汇总</text>
+                    <text x="433" y="164" text-anchor="middle" font-size="11" fill="#14532d">errs / ctx.Done 立刻早退</text>
+
+                    <line x1="520" y1="143" x2="558" y2="143" stroke="#64748b" stroke-width="1.6"
+                      marker-end="url(#arrow-ch12-pipe)" />
+
+                    <!-- Stage 2: C -->
+                    <rect x="564" y="102" width="184" height="82" rx="8" fill="#fffbeb" stroke="#fcd34d"
+                      stroke-width="1.5" />
+                    <text x="656" y="126" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b45309">直接调
+                      getResultC</text>
+                    <text x="656" y="146" text-anchor="middle" font-size="11.5" fill="#78350f">串行步骤不额外开协程</text>
+                    <text x="656" y="164" text-anchor="middle" font-size="11" fill="#78350f">复用同一 ctx 控制剩余超时</text>
+
+                    <line x1="748" y1="143" x2="786" y2="143" stroke="#64748b" stroke-width="1.6"
+                      marker-end="url(#arrow-ch12-pipe)" />
+
+                    <!-- Output -->
+                    <rect x="792" y="114" width="108" height="58" rx="8" fill="#f5f3ff" stroke="#c4b5fd"
+                      stroke-width="1.5" />
+                    <text x="846" y="140" text-anchor="middle" font-size="12.5" font-weight="700" fill="#6d28d9">COut,
+                      err</text>
+                    <text x="846" y="158" text-anchor="middle" font-size="11" fill="#4c1d95">公开 API 无通道</text>
+                  </svg>
+                </figure>
+
+                <p>这套设计的 4 个关键取舍：</p>
+                <ul>
+                  <li><strong>公开函数像同步代码一样干净</strong>：对外只暴露
+                    <code>GatherAndProcess(ctx, data) (COut, error)</code>，调用方看不到任何通道。</li>
+                  <li><strong>结果与错误通道全部带精确缓冲</strong>：<code>outA</code> 容量 1、<code>outB</code> 容量 1、<code>errs</code> 容量
+                    2（A 和 B 最多同时报两个错）。即便某一方先出错或整体超时提前返回，另一方写完通道也能立刻退出，零协程泄漏。</li>
+                  <li><strong>同一条 <code>ctx</code> 贯穿全链路</strong>：把 50ms 超时的 <code>ctx</code> 一路传进
+                    <code>getResultA</code> / <code>getResultB</code> / <code>getResultC</code>，超时或早退时
+                    <code>defer cancel()</code> 会立刻取消尚未完成的下游调用，并返回 <code>ctx.Err()</code>。</li>
+                  <li><strong>阶段二不画蛇添足开协程</strong>：服务 C 必须等 A、B 都回来才能开始，且 <code>getResultC</code> 自身已经接收并监听
+                    <code>ctx</code> 超时，直接同步调用就是最低配版本（对照第 1.2 节，绝不为形式对称硬包协程和通道）；只有当下游接口是老代码、不支持 <code>ctx</code> 时，才需要像第
+                    3.6 节那样多包一层协程和容量为 1 的缓冲通道。</li>
+                </ul>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">完整案例</span>展开查看三服务 50ms 并发流水线完整可运行代码</summary>
+                  <div class="am-fold-body">
+                    <p>代码里用 <code>time.After(d)</code> 模拟网络耗时：它返回一个通道，在经过时间 <code>d</code> 后向该通道发送当前时间，方便在
+                      <code>select</code> 里与 <code>&lt;-ctx.Done()</code> 并列监听（第 13 章会细讲）。</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">pipeline/main.go（可直接 go run -race
+                          运行）</span><span class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+type Input struct {
+	A string
+	B string
+}
+type aOut struct{ val string }
+type bOut struct{ val string }
+type cIn struct {
+	a aOut
+	b bOut
+}
+type COut struct{ summary string }
+
+// 模拟三个下游网络请求：同时监听耗时完成与上下文取消
+func getResultA(ctx context.Context, a string) (aOut, error) {
+	select {
+	case &lt;-time.After(15 * time.Millisecond):
+		return aOut{val: "A:" + a}, nil
+	case &lt;-ctx.Done():
+		return aOut{}, ctx.Err()
+	}
+}
+
+func getResultB(ctx context.Context, b string) (bOut, error) {
+	select {
+	case &lt;-time.After(15 * time.Millisecond):
+		return bOut{val: "B:" + b}, nil
+	case &lt;-ctx.Done():
+		return bOut{}, ctx.Err()
+	}
+}
+
+func getResultC(ctx context.Context, in cIn) (COut, error) {
+	select {
+	case &lt;-time.After(10 * time.Millisecond):
+		return COut{summary: in.a.val + "+" + in.b.val}, nil
+	case &lt;-ctx.Done():
+		return COut{}, ctx.Err()
+	}
+}
+
+// 阶段一：并发调用互不依赖的 A 和 B
+type abProcessor struct {
+	outA chan aOut
+	outB chan bOut
+	errs chan error
+}
+
+func newABProcessor() *abProcessor {
+	return &amp;abProcessor{
+		outA: make(chan aOut, 1),
+		outB: make(chan bOut, 1),
+		errs: make(chan error, 2), // A、B 最多同时写入 2 个错误
+	}
+}
+
+func (p *abProcessor) start(ctx context.Context, data Input) {
+	go func() {
+		res, err := getResultA(ctx, data.A)
+		if err != nil {
+			p.errs &lt;- err
+			return
+		}
+		p.outA &lt;- res
+	}()
+	go func() {
+		res, err := getResultB(ctx, data.B)
+		if err != nil {
+			p.errs &lt;- err
+			return
+		}
+		p.outB &lt;- res
+	}()
+}
+
+func (p *abProcessor) wait(ctx context.Context) (cIn, error) {
+	var cData cIn
+	for range 2 { // 收齐 A 和 B 两个结果；任意一方出错或超时立刻提前返回
+		select {
+		case a := &lt;-p.outA:
+			cData.a = a
+		case b := &lt;-p.outB:
+			cData.b = b
+		case err := &lt;-p.errs:
+			return cIn{}, err
+		case &lt;-ctx.Done():
+			return cIn{}, ctx.Err()
+		}
+	}
+	return cData, nil
+}
+
+// 对外公开入口：隐藏内部通道，统一加上 50ms 超时
+func GatherAndProcess(ctx context.Context, data Input) (COut, error) {
+	ctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+
+	ab := newABProcessor()
+	ab.start(ctx, data)
+	inputC, err := ab.wait(ctx)
+	if err != nil {
+		return COut{}, err
+	}
+
+	// 阶段二必须等 A、B 汇总后串行执行，且 getResultC 已响应 ctx，直接调用即可
+	return getResultC(ctx, inputC)
+}
+
+func main() {
+	out, err := GatherAndProcess(context.Background(), Input{A: "user", B: "order"})
+	fmt.Printf("out=%+v, err=%v\n", out, err)
+	// 输出：out={summary:A:user+B:order}, err=&lt;nil&gt;
+}</code></pre>
+                    </figure>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 4. 什么时候该用互斥锁而不是通道 ==================== -->
+          <section class="lesson-section" id="sec-mutex">
+            <h3>4. 什么时候该用互斥锁（Mutex）而不是通道</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>4.1 底层问题：为什么多协程直接改同一个变量会丢数据甚至崩溃</h4>
+                <p>前面三节都是把数据放进通道在协程间传递。如果多个协程不走通道，而是<strong>直接读写内存里的同一个变量</strong>，会发生什么？先看 1000 个协程共同给
+                  <code>count</code> 加 1 的最小程序：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">1000 个协程无保护并发执行 count++：结果小于 1000</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+func main() {
+	count := 0
+	var wg sync.WaitGroup
+
+	for range 1000 {
+		wg.Go(func() {
+			count++ // 危险：多个协程同时读写同一块内存
+		})
+	}
+
+	wg.Wait()
+	fmt.Println("count =", count)
+	// 实测某次输出：count = 968（每次运行可能不同，经常小于 1000）
+}</code></pre>
+                </figure>
+
+                <p>为什么 1000 次加 1 最后只算出 <code>968</code>？追到 CPU 和内存层面看，<code>count++</code> 在源码里只写了一行，但在 CPU 执行时必须拆成
+                  <strong>3 步独立操作</strong>：</p>
+                <ol>
+                  <li>从内存把 <code>count</code> 当前值读进 CPU 寄存器；</li>
+                  <li>在寄存器里加 1；</li>
+                  <li>把算出的新值写回内存。</li>
+                </ol>
+                <p>在 Node.js 或 Python <code>asyncio</code> 里，所有协程都在<strong>同一条操作系统线程</strong>上轮流跑，一次
+                  <code>count += 1</code> 的 3 步完整做完才会切给下一个协程；但 Go 运行时会把多个协程同时分派到<strong>多颗 CPU 核心</strong>上真正并行跑。只要核心 1
+                  和核心 2 在同一时刻从内存读到 <code>count</code> 都是 <code>10</code>，各自加 1 后先后把 <code>11</code>
+                  写回内存，两次加法就白白丢掉了一次。这种“多个协程并发访问同一块内存，且至少有一方在写”的冲突，叫做<strong>数据竞争（data race）</strong>。</p>
+                <p>如果共享的不是整数而是 Go 内建的 <strong><code>map</code></strong>，后果更严重：<code>map</code>
+                  底层是由桶数组、指针和扩容搬迁状态组成的哈希表，一旦一个协程改到一半，另一个协程同时进来读或写，内部指针就会错乱。因此 Go 运行时在 <code>map</code>
+                  内部设了并发写检测位——只要检测到并发“读+写”或“写+写”，当场抛出<strong>连 <code>recover</code> 都拦不住的
+                    <code>fatal error: concurrent map read and map write</code></strong>，直接终止整个进程。</p>
+
+                <p><strong>最低配解法：用 <code>sync.Mutex</code> 把读写步骤锁成“同一时刻只准进一个”</strong></p>
+                <p>既然错在“多个核心的读—改—写交叉重叠”，最直接的办法就是在碰共享变量前加一道门禁：<strong>只要有 1 个协程正在里面操作，其他想进来的协程就必须停在门口，等里面干完出来再进</strong>。标准库的
+                  <code>sync.Mutex</code>（Mutual Exclusion，互斥锁）就只做这件事，核心只有两个方法：</p>
+                <ul>
+                  <li><code>mu.Lock()</code>：抢锁。当前没人拿锁就立刻拿到并往下走；如果锁已被别的协程拿走，<strong>当前协程就停在这一行等待</strong>（Go
+                    调度器会把它挂起让出线程，不空转耗 CPU）。</li>
+                  <li><code>mu.Unlock()</code>：放锁。唤醒一个正在 <code>Lock()</code> 处等待的协程继续执行。</li>
+                </ul>
+                <p>从 <code>Lock()</code> 到 <code>Unlock()</code> 之间受保护的代码段叫做<strong>临界区（critical
+                    section）</strong>。给上面的计数器加上 3 行锁代码，结果就永远精确等于 <code>1000</code>：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">sync.Mutex 最低配用法：3 行代码消除 count++
+                      的数据竞争</span><span class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+func main() {
+	count := 0
+	var mu sync.Mutex // 零值就是“未上锁”状态，直接可用，无需 make 初始化
+	var wg sync.WaitGroup
+
+	for range 1000 {
+		wg.Go(func() {
+			mu.Lock()   // 抢锁：已被占用时停在这一行等
+			count++     // 临界区：同一时刻只有 1 个协程能进到这里
+			mu.Unlock() // 放锁：唤醒下一个排队的协程
+		})
+	}
+
+	wg.Wait()
+	fmt.Println("count =", count)
+	// 输出：count = 1000（用 go run -race 验证零竞争）
+}</code></pre>
+                </figure>
+
+                <ul>
+                  <li><strong>实战固定习惯：<code>Lock()</code> 下一行立刻写 <code>defer mu.Unlock()</code></strong>。上面临界区只有一行
+                    <code>count++</code>，直接写 <code>mu.Unlock()</code> 不会漏；但真实业务函数里一旦中间遇到 <code>if err != nil { return }</code>
+                    提前返回或发生 <code>panic</code>，写在函数末尾的 <code>Unlock()</code> 就会被跳过，导致锁永远没人解、后续所有协程永久卡死。只有当函数后半段还要做漫长的网络
+                    I/O 且不再碰共享变量时，才把“加锁读写”单独拆成一个小函数，让它一读写完立刻触发 <code>defer</code> 放锁，避免拿着锁干等网络。</li>
+                </ul>
+
+                <h4>4.2 读多写少时的升级：<code>sync.RWMutex</code> 与带锁结构体的标准写法</h4>
+                <p>从计数器往前推进一步：假设要保护多人游戏的内存计分板（<code>map[string]int</code>），99% 的调用都在按玩家名<strong>查分数</strong>，只有
+                  1% 在<strong>改分数</strong>。</p>
+                <p>如果继续用 <code>sync.Mutex</code>，程序不会崩溃，但 100 个玩家同时查分时都要抢同一把 <code>Lock()</code>，<strong>连纯读取也被迫排成单列一个个执行</strong>。回到内存事实看：多个
+                  CPU 核心同时读同一张 <code>map</code>、谁都不改一个字节，根本不会破坏内存结构——只有当“写”与其他“读/写”重叠时才会出事。</p>
+                <p>为此标准库提供了 <strong><code>sync.RWMutex</code>（读写互斥锁）</strong>，把锁拆成<strong>读锁</strong>（<code>RLock</code> /
+                  <code>RUnlock</code>）和<strong>写锁</strong>（<code>Lock</code> / <code>Unlock</code>）两套门禁，放行规则如下：</p>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>当前锁里是谁</th>
+                        <th>新来一个读协程调 <code>RLock()</code></th>
+                        <th>新来一个写协程调 <code>Lock()</code></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>没人拿锁</strong></td>
+                        <td>立刻拿到读锁进入</td>
+                        <td>立刻拿到写锁进入（独占）</td>
+                      </tr>
+                      <tr>
+                        <td><strong>已有 1 个或多个读协程拿着读锁</strong>（且门外无写协程排队）</td>
+                        <td><strong>不用等，直接一起进去并行读</strong></td>
+                        <td><strong>停在门口等</strong>，直到里面所有读锁都 <code>RUnlock()</code> 退完才进</td>
+                      </tr>
+                      <tr>
+                        <td><strong>已有 1 个写协程拿着写锁</strong></td>
+                        <td><strong>停在门口等</strong>，直到写锁 <code>Unlock()</code></td>
+                        <td><strong>停在门口等</strong>，直到写锁 <code>Unlock()</code></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <p>真实项目里不会把锁和 <code>map</code> 散放在全局变量中（别人很容易忘加锁直接改 <code>map</code>），标准写法是<strong>把锁和被保护的数据一起藏进结构体的私有字段</strong>，只通过方法暴露读写：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">带锁结构体标准写法：用 sync.RWMutex 封装内存计分板（1 写 + 4 并发读）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Scoreboard struct {
+	mu     sync.RWMutex   // 小写私有：零值就是“未上锁”，无需初始化
+	scores map[string]int // 小写私有：外部拿不到裸 map，只能走下面加了锁的方法
+}
+
+func NewScoreboard() *Scoreboard {
+	return &amp;Scoreboard{
+		scores: make(map[string]int), // map 零值是 nil（直接写会 panic），必须先 make
+	}
+}
+
+// 写操作：用独占写锁 Lock / Unlock
+func (s *Scoreboard) Update(name string, val int) {
+	s.mu.Lock()         // 等里面正在读或写的协程全退完后独占进入
+	defer s.mu.Unlock() // 函数退出前最后一步自动释放写锁
+	s.scores[name] = val
+}
+
+// 读操作：用共享读锁 RLock / RUnlock
+func (s *Scoreboard) Read(name string) (int, bool) {
+	s.mu.RLock()         // 只要没人拿写锁，多个读协程可同时进入并行读
+	defer s.mu.RUnlock() // 等下面查完 map、填好返回值后，退出函数时才自动释放读锁
+	val, ok := s.scores[name]
+	return val, ok
+}
+
+func main() {
+	sb := NewScoreboard()
+	sb.Update("alice", 10) // 先写入初始分数 10
+
+	var wg sync.WaitGroup
+
+	// 启动 1 个写协程：把分数改成 20（抢独占写锁 Lock）
+	wg.Go(func() {
+		sb.Update("alice", 20)
+	})
+
+	// 启动 4 个读协程：并发查分数（抢共享读锁 RLock，读协程之间互不阻塞）
+	for id := 1; id &lt;= 4; id++ {
+		wg.Go(func() {
+			score, ok := sb.Read("alice")
+			fmt.Printf("reader %d: alice=%d (exists=%v)\n", id, score, ok)
+		})
+	}
+
+	wg.Wait()
+	// 示例输出（在写协程拿到写锁前进入的读协程会并行读到 10，写完解锁后进入的会并行读到 20）：
+	// reader 2: alice=10 (exists=true)
+	// reader 1: alice=10 (exists=true)
+	// reader 4: alice=20 (exists=true)
+	// reader 3: alice=20 (exists=true)
+}</code></pre>
+                </figure>
+
+                <p>逐块拆解这段代码里的 4 个关键设计点：</p>
+                <ul>
+                  <li><strong>为什么 <code>mu</code> 和 <code>scores</code> 首字母都小写并捆在一起</strong>：首字母小写表示包外不可见。外部调用方碰不到裸的
+                    <code>scores</code>，想改分或查分只能调 <code>Update</code> 和 <code>Read</code>，从语法上堵死了“有人忘加锁直接改
+                    <code>map</code>”的漏洞；锁紧挨着它保护的字段，维护时也一眼能看清保护范围。</li>
+                  <li><strong>为什么 <code>NewScoreboard()</code> 只初始化了 <code>scores</code>，没写 <code>mu</code></strong>：<code>sync.RWMutex</code>（以及
+                    <code>sync.Mutex</code>）是普通值结构体，零值本身就代表“未上锁”，声明即用；而 <code>map</code> 的零值是
+                    <code>nil</code>，往 <code>nil</code> map 里写键值会当场 <code>panic</code>，所以必须在构造函数里先
+                    <code>make(map[string]int)</code>。</li>
+                  <li><strong><code>Read</code> 第二行就写了 <code>defer s.mu.RUnlock()</code>，第四行读 <code>map</code> 时锁解开了吗</strong>：<strong>没有</strong>。<code>defer</code>
+                    只是登记“函数退出前要做的收尾动作”——Go 会先执行完 <code>val, ok := s.scores[name]</code> 并把返回值填妥，在函数真正退出的最后一刻才调
+                    <code>RUnlock()</code>，所以查 <code>map</code> 全程都在读锁保护内（<code>val, ok</code> 是 Map 的 comma-ok
+                    读取，<code>ok == true</code> 表示键存在，用来区分“玩家得分为 0”和“没这个玩家”）。</li>
+                  <li><strong>为什么构造函数返回指针 <code>*Scoreboard</code>，方法也必须用指针接收者 <code>(s *Scoreboard)</code></strong>：这由<strong>锁的内存布局硬性决定</strong>。与通道、<code>map</code>
+                    不同，<code>sync.Mutex</code> 和 <code>sync.RWMutex</code>
+                    底层<strong>不是指针</strong>，而是直接把“当前是否上锁、有几个读协程在读”存在自身结构体的整型字段里。一旦按值传参或写成值接收者
+                    <code>(s Scoreboard)</code>，每次调用都会把结构体<strong>连同里面的锁状态字段复印一份到新内存地址</strong>——协程 A 锁住副本 1，协程 B 锁住副本
+                    2，两把锁互不相干，但两个副本里的 <code>scores</code>（<code>map</code> 变量底层是指针）却指向同一张哈希表，照样并发读写崩溃。因此，<strong>所有包含
+                      <code>Mutex</code>、<code>RWMutex</code>、<code>WaitGroup</code>、<code>Once</code>
+                      的结构体一律只能传指针，绝不能按值拷贝</strong>（第 11 章的 <code>go vet</code> 也会在静态检查时直接报错拦截锁拷贝）。</li>
+                </ul>
+
+                <h4>4.3 核心分界：什么时候用通道，什么时候用互斥锁</h4>
+                <p>4.1 和 4.2 的根源冲突都是“多个协程同时碰同一个变量”。其实<strong>完全不用互斥锁、纯靠通道也能解决</strong>——思路是<strong>规定整个程序只准 1
+                    个专属协程碰那个变量</strong>，其他协程谁都不直接读写它，一律通过通道发消息让这 1 个协程代办（自始至终只有 1 个协程操作该变量，自然没有并发冲突）。</p>
+                <p>比如 4.1 的计数器，可以让 1000 个子协程只往通道发 <code>addCh &lt;- 1</code>，由 <code>main</code> 这 1 个协程循环执行
+                  <code>count += &lt;-addCh</code>。那把同样这招搬到 4.2 的<strong>内存计分板</strong>（既要改分、又要随时按名字查分）上，代码长什么样？直接看：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span
+                      class="am-code-title">不用锁、纯用通道实现计分板：1 个后台协程独管 map，查分需自带回信通道</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"context"
+	"fmt"
+)
+
+type writeReq struct {
+	name string
+	val  int
+}
+
+type readReq struct {
+	name  string
+	reply chan int // 回信通道：后台协程查完 map 后，把分数塞进这条通道传回来
+}
+
+func startChannelScoreboard(ctx context.Context) (chan&lt;- writeReq, chan&lt;- readReq) {
+	writes := make(chan writeReq)
+	reads := make(chan readReq)
+
+	// 全程只有这 1 个后台协程能碰 scores（局部变量），不加锁也绝不会并发冲突
+	go func() {
+		scores := make(map[string]int)
+		for {
+			select {
+			case &lt;-ctx.Done():
+				return
+			case w := &lt;-writes:
+				scores[w.name] = w.val
+			case r := &lt;-reads:
+				r.reply &lt;- scores[r.name] // 查出结果，塞回调用方自带的回信通道
+			}
+		}
+	}()
+
+	return writes, reads
+}
+
+func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	writes, reads := startChannelScoreboard(ctx)
+
+	// 1. 改分数：往 writes 通道发一条修改请求
+	writes &lt;- writeReq{name: "alice", val: 20}
+
+	// 2. 查分数：往通道发消息没有返回值，每次查都得临时建一条 replyCh 带过去等回信
+	replyCh := make(chan int)
+	reads &lt;- readReq{name: "alice", reply: replyCh}
+	score := &lt;-replyCh
+
+	fmt.Println("alice =", score)
+	// 输出：alice = 20
+}</code></pre>
+                </figure>
+
+                <p>拿上面这段通道版代码和 4.2 的 <code>sync.RWMutex</code> 版一对，两处短板在代码里一目了然：</p>
+                <ol>
+                  <li><strong>查一次值绕一大圈</strong>：看 <code>main</code> 里的第 2 步——通道发送操作（<code>reads &lt;- ...</code>）本身没有函数返回值，为了拿回查询结果，调用方每次查分都得临时
+                    <code>make(chan int)</code> 建一条一次性回信通道塞进 <code>readReq</code> 递过去，再停在 <code>&lt;-replyCh</code>
+                    等回信；而 4.2 直接调 <code>sb.Read("alice")</code> 读内存即回。</li>
+                  <li><strong>多核并行读被彻底废掉</strong>：看 <code>startChannelScoreboard</code> 里的 <code>go func()</code>——持有
+                    <code>scores</code> 的后台协程只有 <strong>1 个</strong>，它的 <code>for-select</code> 每轮只能取出 <strong>1
+                      条</strong> <code>readReq</code> 答复。哪怕 100 个协程同时来查分，也只能在这 1 个后台协程门口排单队串行查；而 4.2 用
+                    <code>RLock()</code> 时，100 个读协程在多颗 CPU 核心上是同时直接读 <code>scores</code>。</li>
+                </ol>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">按需了解</span>原书的紧凑变体写法：往通道里发匿名操作函数（<code>ChannelScoreboardManager</code>）</summary>
+                  <div class="am-fold-body">
+                    <p>原书没有分别定义 <code>writeReq</code> 和 <code>readReq</code> 结构体，而是把通道定义为
+                      <code>chan func(map[string]int)</code>（传输函数的通道）：调用方直接把想对 <code>map</code> 做的操作包成匿名函数发给后台唯一的
+                      <code>scoreboardManager</code> 协程执行 <code>f(scoreboard)</code>。底层机制完全一样——<code>Read</code>
+                      照样每次要临时建一条 <code>resCh</code> 等回信，所有读请求也照样单协程串行排队：</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span
+                          class="am-code-title">ChannelScoreboardManager：传输闭包函数的原书写法</span><span
+                          class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"context"
+	"fmt"
+)
+
+func scoreboardManager(ctx context.Context, in &lt;-chan func(map[string]int)) {
+	scoreboard := map[string]int{}
+	for {
+		select {
+		case &lt;-ctx.Done():
+			return
+		case f := &lt;-in:
+			f(scoreboard)
+		}
+	}
+}
+
+type ChannelScoreboardManager chan func(map[string]int)
+
+func NewChannelScoreboardManager(ctx context.Context) ChannelScoreboardManager {
+	ch := make(ChannelScoreboardManager)
+	go scoreboardManager(ctx, ch)
+	return ch
+}
+
+func (csm ChannelScoreboardManager) Update(name string, val int) {
+	csm &lt;- func(m map[string]int) {
+		m[name] = val
+	}
+}
+
+func (csm ChannelScoreboardManager) Read(name string) (int, bool) {
+	type result struct {
+		out int
+		ok  bool
+	}
+	resCh := make(chan result)
+	csm &lt;- func(m map[string]int) {
+		out, ok := m[name]
+		resCh &lt;- result{out, ok}
+	}
+	r := &lt;-resCh
+	return r.out, r.ok
+}
+
+func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sb := NewChannelScoreboardManager(ctx)
+	sb.Update("alice", 10)
+	fmt.Println(sb.Read("alice"))
+	// 输出：10 true
+}</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <p>这也解释了 Go 社区那句经常被新手误读的格言——“<strong>通过通信来共享内存，而不是通过共享内存来通信</strong>（Share memory by communicating; do
+                  not communicate by sharing memory）”，先把前后半句逐字拆开看：</p>
+                <ul>
+                  <li><strong>什么叫“通过共享内存来通信”（格言反对的老路）</strong>：协程 A 算完一个结果想<strong>传给</strong>协程 B（目的本来是<strong>通信 /
+                      交接工作</strong>，如第 3.9 节的流水线），在没有通道的传统多线程语言里，只能约好共用一个全局变量 <code>res</code> 加一把锁——A 加锁把结果写进
+                    <code>res</code> 再解锁，B 再不断加锁去查 <code>res</code> 填好没有。明明是为了传消息，却靠抢同一块加锁内存来传，既繁琐，又没法放进
+                    <code>select</code> 里配 <code>&lt;-ctx.Done()</code> 做超时取消（<code>mu.Lock()</code> 一旦等锁就无法中途超时退出）。</li>
+                  <li><strong>什么叫“通过通信来共享内存”（Go 推荐的通道做法）</strong>：同样是 A 算完一份在内存里的数据（如结构体指针或切片）要交给 B 继续加工，A 直接走通道发消息
+                    <code>ch &lt;- data</code>（<strong>通信</strong>），B 执行 <code>data := &lt;-ch</code>
+                    接手；发出去后 A 就不再碰它，这块内存的读写权随着这次通信移交给了 B，全程不用加锁。</li>
+                  <li><strong>为什么计分板不能硬套这句格言（格言的适用边界）</strong>：上面这句格言的前提是<strong>协程之间本来就要互相传消息、把数据交给下一棒加工</strong>。而在计分板、计数器、本地缓存这类场景里，几个协程各自来查或改
+                    <code>"alice"</code> 的分数，<strong>它们彼此之间根本不需要通信，也没有下一棒要交接</strong>，数据一直停在原地不动。如果把格言当成“任何时候都不准用锁”硬套，就会写出前面那段每次查分都要建回信通道、还把并行读废成单队串行的别扭代码。
+                  </li>
+                </ul>
+                <p>因此，判断用通道还是用互斥锁，只需看<strong>协程之间是不是在交接流转数据</strong>：</p>
+
+                <figure class="am-diagram am-flow">
+                  <svg class="lesson-svg" viewBox="0 0 900 286" width="900" height="286"
+                    font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif"
+                    role="img" aria-label="Channel 数据流转交接与 Mutex 原地共享状态的模型对比图">
+                    <text x="450" y="24" text-anchor="middle" font-size="14" font-weight="700"
+                      fill="#141413">两种并发模型的分工：数据流转交接（Channel） vs 原地共享状态（Mutex）</text>
+
+                    <defs>
+                      <marker id="arrow-ch12-model" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7"
+                        markerHeight="7" orient="auto">
+                        <path d="M 0 1 L 8 5 L 0 9 z" fill="#64748b" />
+                      </marker>
+                    </defs>
+
+                    <!-- Left Panel: Channel -->
+                    <rect x="20" y="42" width="416" height="230" rx="10" fill="#eff6ff" stroke="#93c5fd"
+                      stroke-width="1.5" />
+                    <text x="228" y="66" text-anchor="middle" font-size="13" font-weight="700"
+                      fill="#1d4ed8">用 Channel：数据作为“工件”往下游交接</text>
+
+                    <rect x="36" y="101" width="86" height="46" rx="7" fill="#ffffff" stroke="#60a5fa"
+                      stroke-width="1.3" />
+                    <text x="79" y="121" text-anchor="middle" font-size="12" font-weight="700" fill="#1e3a8a">协程 A</text>
+                    <text x="79" y="138" text-anchor="middle" font-size="10.5" fill="#3b82f6">采集 / 计算</text>
+
+                    <line x1="122" y1="124" x2="164" y2="124" stroke="#64748b" stroke-width="1.6"
+                      marker-end="url(#arrow-ch12-model)" />
+                    <text x="143" y="116" text-anchor="middle" font-size="10.5" font-weight="600"
+                      fill="#1d4ed8">ch1</text>
+
+                    <rect x="168" y="101" width="104" height="46" rx="7" fill="#ffffff" stroke="#60a5fa"
+                      stroke-width="1.3" />
+                    <text x="220" y="121" text-anchor="middle" font-size="12" font-weight="700"
+                      fill="#1e3a8a">协程 B</text>
+                    <text x="220" y="138" text-anchor="middle" font-size="10.5" fill="#3b82f6">select 汇总加工</text>
+
+                    <line x1="272" y1="124" x2="314" y2="124" stroke="#64748b" stroke-width="1.6"
+                      marker-end="url(#arrow-ch12-model)" />
+                    <text x="293" y="116" text-anchor="middle" font-size="10.5" font-weight="600"
+                      fill="#1d4ed8">ch2</text>
+
+                    <rect x="318" y="101" width="102" height="46" rx="7" fill="#ffffff" stroke="#60a5fa"
+                      stroke-width="1.3" />
+                    <text x="369" y="121" text-anchor="middle" font-size="12" font-weight="700"
+                      fill="#1e3a8a">协程 C</text>
+                    <text x="369" y="138" text-anchor="middle" font-size="10.5" fill="#3b82f6">下游处理/返回</text>
+
+                    <line x1="36" y1="180" x2="420" y2="180" stroke="#bfdbfe" stroke-width="1" />
+                    <text x="38" y="202" font-size="11.5" fill="#1e3a8a">• 数据发出后原协程不再碰它，同一时刻只有 1 个协程持有</text>
+                    <text x="38" y="224" font-size="11.5" fill="#1e3a8a">• 谁先处理、谁后接手顺着通道箭头一目了然</text>
+                    <text x="38" y="246" font-size="11.5" fill="#1e3a8a">• 天然配合 select 与 ctx.Done() 实现超时和取消</text>
+
+                    <!-- Right Panel: Mutex / RWMutex -->
+                    <rect x="464" y="42" width="416" height="230" rx="10" fill="#f0fdf4" stroke="#86efac"
+                      stroke-width="1.5" />
+                    <text x="672" y="66" text-anchor="middle" font-size="13" font-weight="700"
+                      fill="#15803d">用 Mutex / RWMutex：数据驻留原地，直接查改</text>
+
+                    <rect x="480" y="82" width="78" height="24" rx="5" fill="#eff6ff" stroke="#93c5fd"
+                      stroke-width="1.2" />
+                    <text x="519" y="98" text-anchor="middle" font-size="11.5" fill="#1d4ed8">读协程 1</text>
+
+                    <rect x="480" y="112" width="78" height="24" rx="5" fill="#eff6ff" stroke="#93c5fd"
+                      stroke-width="1.2" />
+                    <text x="519" y="128" text-anchor="middle" font-size="11.5" fill="#1d4ed8">读协程 2</text>
+
+                    <rect x="480" y="142" width="78" height="24" rx="5" fill="#fffbeb" stroke="#fcd34d"
+                      stroke-width="1.2" />
+                    <text x="519" y="158" text-anchor="middle" font-size="11.5" fill="#b45309">写协程</text>
+
+                    <line x1="558" y1="94" x2="590" y2="102" stroke="#64748b" stroke-width="1.4"
+                      marker-end="url(#arrow-ch12-model)" />
+                    <line x1="558" y1="124" x2="590" y2="116" stroke="#64748b" stroke-width="1.4"
+                      marker-end="url(#arrow-ch12-model)" />
+                    <line x1="558" y1="154" x2="590" y2="154" stroke="#64748b" stroke-width="1.4"
+                      marker-end="url(#arrow-ch12-model)" />
+
+                    <rect x="594" y="82" width="114" height="54" rx="6" fill="#ffffff" stroke="#60a5fa"
+                      stroke-width="1.3" />
+                    <text x="651" y="105" text-anchor="middle" font-size="11.5" font-weight="700"
+                      fill="#1d4ed8">RLock 读锁</text>
+                    <text x="651" y="123" text-anchor="middle" font-size="10.5" fill="#1e3a8a">多读同时放行</text>
+
+                    <rect x="594" y="141" width="114" height="26" rx="6" fill="#fffbeb" stroke="#f59e0b"
+                      stroke-width="1.3" />
+                    <text x="651" y="158" text-anchor="middle" font-size="11" font-weight="700"
+                      fill="#b45309">Lock 写锁 · 独占</text>
+
+                    <line x1="708" y1="109" x2="740" y2="116" stroke="#64748b" stroke-width="1.5"
+                      marker-end="url(#arrow-ch12-model)" />
+                    <line x1="708" y1="154" x2="740" y2="138" stroke="#64748b" stroke-width="1.5"
+                      marker-end="url(#arrow-ch12-model)" />
+
+                    <rect x="744" y="86" width="120" height="78" rx="8" fill="#ffffff" stroke="#4ade80"
+                      stroke-width="1.6" />
+                    <text x="804" y="112" text-anchor="middle" font-size="12" font-weight="700"
+                      fill="#14532d">同一份内存字段</text>
+                    <text x="804" y="131" text-anchor="middle" font-size="11" fill="#166534">map / 缓存 / 计数</text>
+                    <text x="804" y="149" text-anchor="middle" font-size="10.5" fill="#166534">驻留原地不搬运</text>
+
+                    <line x1="480" y1="180" x2="864" y2="180" stroke="#bbf7d0" stroke-width="1" />
+                    <text x="482" y="202" font-size="11.5" fill="#14532d">• 数据留在结构体里不动，谁要用就地加锁、完事解锁</text>
+                    <text x="482" y="224" font-size="11.5" fill="#14532d">• 无需常驻管理协程和每次查询临时创建的回传通道</text>
+                    <text x="482" y="246" font-size="11.5" fill="#14532d">• 读多写少时 RWMutex 让多颗 CPU 核心真正并行读</text>
+                  </svg>
+                </figure>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>业务场景</th>
+                        <th>首选工具</th>
+                        <th>底层原因</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td>把数据从上游阶段交给下游加工、并发扇出后汇总结果、配合超时或取消控制执行节奏</td>
+                        <td><strong>Channel + <code>select</code></strong></td>
+                        <td>所有权随通道移交，流向清晰，且只有通道能挂进 <code>select</code> 与 <code>ctx.Done()</code> 一起监听</td>
+                      </tr>
+                      <tr>
+                        <td>多个协程原地读写同一个结构体里的<strong>进程内内存字段</strong>（本地缓存、计数器、计分板）</td>
+                        <td><strong><code>sync.Mutex</code> / <code>sync.RWMutex</code></strong></td>
+                        <td>直接保护原地内存，省去后台代理协程与回传通道；读多写少用 <code>RWMutex</code> 支持并行读</td>
+                      </tr>
+                      <tr>
+                        <td>基准测试实测证明通道成了核心热点路径的性能瓶颈，且无其他优化手段</td>
+                        <td><strong>改用互斥锁</strong></td>
+                        <td>锁只改内存状态位，开销低于通道入队与协程唤醒，但必须先用基准测试（第 15 章）拿实测数据验证</td>
+                      </tr>
+                      <tr>
+                        <td>控制对<strong>外部系统</strong>（PostgreSQL、MySQL、Redis、外部 HTTP 服务）的数据并发修改</td>
+                        <td><strong>不要用 Go 互斥锁</strong></td>
+                        <td><code>sync.Mutex</code> 只存在于当前这 <strong>1 个操作系统进程</strong>的内存里；线上部署多个服务实例时各进程内存隔离，彼此根本看不见对方的锁，必须用数据库事务/行锁或分布式锁</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <h4>4.4 同一个协程不能连拿两次同一把锁（持锁方法互相调用会自我死锁）</h4>
+                <p>写带锁结构体时，很容易顺手写出下面这种 Bug：你先写好了一个加锁存钱的方法
+                  <code>Deposit(amount)</code>；后来又要加一个“存本金并送奖励金”的方法
+                  <code>DepositWithBonus(amount, bonus)</code>。为了保证两笔钱一次性加完、中间不被别人插队，你在
+                  <code>DepositWithBonus</code> 开头先加了锁，里面又直接复用了 <code>a.Deposit(amount)</code>。</p>
+                <p>哪怕整个程序只有 <code>main</code> 这 <strong>1 个协程</strong>在跑，一运行也会当场卡死：</p>
+
+                <div class="am-callout am-callout--err">
+                  <div class="am-callout-title">反例：外层方法拿锁未放，里面又调另一个加同一把锁的方法，当场自我死锁</div>
+                  <figure class="am-codeblock">
+                    <figcaption class="am-code-head"><span
+                        class="am-code-title">DepositWithBonus 拿着 a.mu 未释放，调用 Deposit 再抢 a.mu 导致死锁</span><span
+                        class="am-code-lang">go</span></figcaption>
+                    <pre class="am-code"><code data-lang="go">package main
+
+import "sync"
+
+type Account struct {
+	mu      sync.Mutex
+	balance int
+	history []int
+}
+
+func (a *Account) Deposit(amount int) {
+	a.mu.Lock() // 第 2 次抢同一把锁：看到 a.mu 已上锁，永久停在这一行等解锁
+	defer a.mu.Unlock()
+	a.balance += amount
+	a.history = append(a.history, amount)
+}
+
+func (a *Account) DepositWithBonus(amount, bonus int) {
+	a.mu.Lock()         // 第 1 次抢锁成功：a.mu 变成“已上锁”
+	defer a.mu.Unlock() // 注意：要等 DepositWithBonus 结束退出时才会解锁
+	a.Deposit(amount)   // 带着未释放的锁跳进 Deposit
+	a.Deposit(bonus)
+}
+
+func main() {
+	acc := &amp;Account{}
+	acc.DepositWithBonus(100, 10)
+}
+
+// 运行结果：
+// fatal error: all goroutines are asleep - deadlock!</code></pre>
+                  </figure>
+                </div>
+
+                <p>顺着 <code>main</code> 的执行顺序走 3 步，就能看清它为什么会自己锁死自己：</p>
+                <ol>
+                  <li>进入 <code>DepositWithBonus</code>，执行第 1 次 <code>a.mu.Lock()</code>：此时没人拿锁，顺利拿到，<code>a.mu</code>
+                    变成<strong>“已上锁”</strong>（下一行的 <code>defer a.mu.Unlock()</code> 只是登记在函数退出时执行，<strong>此刻还没解锁</strong>）。
+                  </li>
+                  <li>调用 <code>a.Deposit(amount)</code>，进入 <code>Deposit</code> 第一行，对同一把锁执行第 2 次 <code>a.mu.Lock()</code>。</li>
+                  <li><strong>关键底层事实</strong>：Go 的 <code>sync.Mutex</code> <strong>内部根本不记录锁是谁拿的</strong>，只记录“未上锁 /
+                    已上锁”——它认不出这次来调 <code>Lock()</code> 的就是刚刚上锁的同一个协程，只看到 <code>a.mu</code>
+                    处于“已上锁”，于是让当前协程<strong>停在这一行等别人调 <code>Unlock()</code></strong>。可唯一能调 <code>Unlock()</code> 的正是外层
+                    <code>DepositWithBonus</code> 退出时的 <code>defer</code>，当前协程卡在里面的 <code>Deposit</code>
+                    出不去，就永远走不到外层解锁，彻底死锁。</li>
+                </ol>
+                <p>其他语言（如 Python 的 <code>threading.RLock</code>、Java 的 <code>synchronized</code>）会在锁内部记录持有者线程
+                  ID，允许同一线程重复加同一把锁，称为<strong>可重入锁（reentrant lock）</strong>；Go 的互斥锁不支持这一点，称为<strong>不可重入（non-reentrant）</strong>（Go
+                  故意这样设计：一个方法拿锁把结构体字段改到一半时，数据往往处于半成品状态；如果允许它中途调另一个公开方法重入，被调方法读到半成品数据反而会埋下隐蔽 Bug，直接死锁能逼你把调用层次拆干净）。</p>
+
+                <p><strong>怎么改才既不死锁、又不用复制粘贴代码？</strong></p>
+                <p>先看刚才为什么会卡进两难：</p>
+                <ul>
+                  <li>如果让 <code>DepositWithBonus</code> 直接调 <code>Deposit</code> → <code>Lock()</code> 被连续调了 <strong>2
+                      次</strong>，当场死锁；</li>
+                  <li>如果把 <code>Deposit</code> 里的 <code>Lock()</code> 删掉 → 外部单独调 <code>acc.Deposit(100)</code>
+                    时就变成了<strong>完全没加锁</strong>，引发并发数据竞争。</li>
+                </ul>
+                <p>解法就是<strong>把“加锁外壳”和“业务逻辑”拆开</strong>：把真正改余额、记流水的代码单独放进一个首字母小写的内部方法
+                  <code>deposit</code> 里（<strong>里面完全不写锁</strong>，且因为首字母小写，包外调用方碰不到它，不怕外部无锁误调）；而对外公开的
+                  <code>Deposit</code> 和 <code>DepositWithBonus</code> 只负责在进门时加 1 次锁、出门时解锁，中间统一调用无锁的
+                  <code>deposit</code>：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">把加锁外壳与业务逻辑拆开：对外方法加 1 次锁，内部私有方法不加锁</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+type Account struct {
+	mu      sync.Mutex
+	balance int
+	history []int
+}
+
+// 内部私有方法（首字母小写，外部调不到）：只写业务逻辑，里面不加锁
+func (a *Account) deposit(amount int) {
+	a.balance += amount
+	a.history = append(a.history, amount)
+}
+
+// 对外公开方法 1：加 1 次锁 -> 调内部无锁方法 -> 退出解锁
+func (a *Account) Deposit(amount int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.deposit(amount)
+}
+
+// 对外公开方法 2：加 1 次锁 -> 连续调两次内部无锁方法 -> 退出解锁
+func (a *Account) DepositWithBonus(amount, bonus int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.deposit(amount)
+	a.deposit(bonus)
+}
+
+func main() {
+	acc := &amp;Account{}
+	acc.DepositWithBonus(100, 10)
+	fmt.Printf("balance=%d, history=%v\n", acc.balance, acc.history)
+	// 输出：balance=110, history=[100 10]
+}</code></pre>
+                </figure>
+
+                <ul>
+                  <li>这样不论外部调 <code>acc.Deposit(100)</code> 还是 <code>acc.DepositWithBonus(100, 10)</code>，从进门到出门全程都<strong>只加了
+                      1 次锁</strong>，既复用了存钱逻辑，又绝不会自己锁死自己。（写递归函数也是同一招：不能把 <code>Lock()</code> 写在递归函数自己里面，否则第 2
+                    层递归就会卡死；拆成外层入口函数加 1 次锁，再去调内层不加锁的私有递归函数即可。）</li>
+                  <li><strong>读 Go 标准库源码时的命名提示</strong>：标准库常把上面这种不加锁的内部方法起名为 <code>depositLocked</code>——后缀
+                    <code>Locked</code> 的意思是“<strong>调用我的前提是外层已经上好锁</strong>”，而不是它自己里面加了锁，看源码时别被名字误导。</li>
+                </ul>
+
+                <p><code>sync.RWMutex</code> 同样必须遵守“同一调用链只加 1 次锁”的铁律，下面两种嵌套都会死锁：</p>
+                <ul>
+                  <li><strong>拿着读锁 <code>RLock()</code> 时，内部再去调 <code>Lock()</code> 抢写锁 → 必死锁</strong>：写锁
+                    <code>Lock()</code> 必须等当前所有读锁全退完才能进，可你自己的 <code>RLock()</code> 还没退，等于原地等自己退读锁。</li>
+                  <li><strong>拿着读锁 <code>RLock()</code> 时，内部又嵌套调第 2 次 <code>RLock()</code> →
+                      有写协程插队时死锁</strong>：读锁虽然允许“不同协程同时读”，但同一协程连拿两次读锁，一旦中间恰好有别的协程来申请写锁，三步就会卡死：
+                    <ol>
+                      <li><strong>协程 A</strong> 调第 1 次 <code>RLock()</code> 拿到读锁（尚未释放）；</li>
+                      <li><strong>协程 B</strong> 调 <code>Lock()</code> 想写数据：因 A 还拿着读锁，B 在门口排队；此时为防止源源不断的新读者把 B
+                        饿死，<code>RWMutex</code> 会<strong>把所有晚于 B 到来的新 <code>RLock()</code> 一律拦在 B 后面</strong>，先让 B 写；</li>
+                      <li><strong>协程 A</strong> 内部调另一个读方法触发第 2 次 <code>RLock()</code>：因晚于 B 到来，这次读锁被拦住<strong>等 B
+                          写完</strong>；而 B 又在门口<strong>等 A 释放第 1 次读锁</strong>——A 等 B、B 等 A，当场互锁卡死。</li>
+                    </ol>
+                  </li>
+                </ul>
+
+                <h4>4.5 读和写都必须加锁，并用 <code>-race</code> 自动抓出漏锁代码</h4>
+                <p>初学用锁时很容易产生一个错觉：<strong>“我写变量的时候已经加了 <code>mu.Lock()</code>，另一处只是读一下，应该不用加锁吧？”</strong></p>
+                <p>先看下面这段“写加了锁、读没加锁”的代码，注意看第 14 行的 <code>mu.Lock()</code> 括号里：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">典型漏锁 Bug：Update 加了锁，但 Read 没加锁（main.go）</span><span
+                      class="am-code-lang">go</span></figcaption>
+                  <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+var (
+	mu     sync.Mutex
+	scores = map[string]int{"alice": 10}
+)
+
+func Update(val int) {
+	mu.Lock() // 注意：括号里是空的，并没有把 scores 传给 mu！
+	defer mu.Unlock()
+	scores["alice"] = val // 第 16 行：写 map
+}
+
+func Read() int {
+	return scores["alice"] // 第 20 行（漏锁 Bug）：压根没调 mu.Lock()，直接冲进去读 map
+}
+
+func main() {
+	var wg sync.WaitGroup
+	wg.Go(func() { Update(20) })
+	wg.Go(func() { fmt.Println("alice =", Read()) })
+	wg.Wait()
+}</code></pre>
+                </figure>
+
+                <p>为什么 <code>Update</code> 明明加了锁，<code>Read</code> 还是会和它撞车？看清一个最基本的语言事实：<strong><code>mu</code> 和
+                    <code>scores</code> 在 Go 编译器眼里是两个毫无关系的独立变量</strong>——<code>mu.Lock()</code>
+                  括号里是空的，它根本不知道自己要保护谁，也不会把 <code>scores</code> 这块内存锁死。<code>mu.Lock()</code>
+                  唯一的作用是：<strong>“凡是主动来调 <code>mu.Lock()</code> 的协程，必须在这里排队”</strong>。</p>
+                <p>而上面的 <code>Read()</code> 里面根本没写 <code>mu.Lock()</code>，执行 <code>Read()</code> 的协程连看都不会看
+                  <code>mu</code> 一眼——哪怕此刻 <code>Update()</code> 正拿着锁把 <code>scores</code> 改到一半，<code>Read()</code>
+                  也会畅通无阻地直接冲进内存去读 <code>scores["alice"]</code>，照样造成“一边写、一边读”的并发冲突。因此，<strong>只要一个变量存在并发修改，所有写它和所有读它的地方都必须主动调用同一把锁</strong>（写调
+                  <code>Lock</code>，读调 <code>Lock</code> 或 <code>RLock</code>）。</p>
+
+                <p><strong>为什么这种漏锁 Bug 很难靠肉眼试跑发现，必须靠 <code>-race</code> 抓？</strong></p>
+                <p>如果你直接普通运行上面的程序（<code>go run main.go</code>），第一，语法完全合法，<strong>编译器不会报错</strong>；第二，两个协程跑得极快，本地试跑时大概率刚好错开了几微秒，稳稳打印出
+                  <code>alice = 10</code> 正常退出——让你误以为代码没问题，直到上线遇到高并发流量才突然触发 <code>fatal error</code> 崩掉服务。</p>
+                <p>只要在运行或跑测试时加上 <strong><code>-race</code></strong> 参数（<code>go run -race main.go</code> 或
+                  <code>go test -race ./...</code>），开启 Go 内置的<strong>数据竞争检测器</strong>，Go
+                  就会在程序运行时自动记账：“每一块内存刚被哪个协程读过或写过、当时手里拿没拿同一把锁”。哪怕这次运行碰巧没崩，只要发现<strong>两个协程在没有同一把锁保护的情况下一读一写（或两写）碰了同一块内存</strong>，立刻当场报警：</p>
+
+                <figure class="am-codeblock">
+                  <figcaption class="am-code-head"><span class="am-code-title">同一份漏锁代码：普通 go run 悄无声息，加上 -race 立刻抓出漏锁行号</span><span
+                      class="am-code-lang">text</span></figcaption>
+                  <pre class="am-code"><code data-lang="text">$ go run main.go
+alice = 10
+
+$ go run -race main.go
+alice = 10
+==================
+WARNING: DATA RACE
+Write at 0x00c0001b2428 by goroutine 7:
+  main.Update()
+      /app/main.go:16 +0xa0
+
+Previous read at 0x00c0001b2428 by goroutine 8:
+  main.Read()
+      /app/main.go:20 +0x50
+...
+==================
+Found 2 data race(s)
+exit status 66</code></pre>
+                </figure>
+
+                <p>这张 <code>WARNING: DATA RACE</code> 报错单只需看 3 处信息：</p>
+                <ul>
+                  <li><code>Write at 0x... by goroutine 7: main.Update() /app/main.go:16</code>：协程 7 在第 16 行（<code>Update</code>）写了这块内存；</li>
+                  <li><code>Previous read at 0x... by goroutine 8: main.Read() /app/main.go:20</code>：协程 8 在第 20 行（<code>Read</code>）没经过同一把锁就读了同一块内存；</li>
+                  <li><code>exit status 66</code>：直接让进程以非零状态码报错失败（第 15 章测试部分会讲在日常单测与 CI 里固定跑 <code>go test -race ./...</code>，一旦有人漏锁就会自动红灯拦截）。</li>
+                </ul>
+
+                <details class="am-fold am-fold--note">
+                  <summary><span class="am-fold-tag">按需了解</span>为什么标准库的 <code>sync.Map</code> 和
+                    <code>sync/atomic</code> 99% 的时候用不到</summary>
+                  <div class="am-fold-body">
+                    <ul>
+                      <li><strong><code>sync.Map</code></strong>：标准库自带的并发安全 Map，但它诞生在 Go 引入泛型之前，键和值类型都是
+                        <code>any</code>，编译器没法检查类型，每次取出值都要手写类型断言。而且它的底层结构只针对两种窄场景有优势：① 键值对只写入一次、之后被海量并发读；②
+                        多个协程共用一张 Map 但各自读写的键完全不重叠。日常绝大部分并发 Map 需求，直接用普通泛型 <code>map[K]V</code> 配
+                        <code>sync.RWMutex</code> 既有编译期类型检查又好维护。</li>
+                      <li><strong><code>sync/atomic</code></strong>：直接调用现代 CPU 的单条硬件原子指令（如原子加减 <code>Add</code>、读取
+                        <code>Load</code>、写入 <code>Store</code>、交换 <code>Swap</code>、比较并交换
+                        <code>CompareAndSwap</code>），只能操作放进单个寄存器的基础值（如整数、布尔、指针）。虽然省去了加锁开销，但一旦涉及多个字段联动，无锁并发代码极难推理和排错；除非在压榨最底层热点性能且深谙内存模型，否则一律优先用通道或互斥锁。
+                      </li>
+                    </ul>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== 5. 课后练习与本章速览 ==================== -->
+          <section class="lesson-section" id="sec-exercises-and-summary">
+            <h3>5. 课后练习与本章速览</h3>
+            <div class="lesson-body">
+              <div class="am-md">
+                <h4>5.1 课后练习（含通过 <code>-race</code> 验证的可运行参考解答）</h4>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 1</span>双写单读：两个协程各写 10 个数，第三个协程读完打印并零泄漏退出</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>写一个函数，启动三个通过同一条通道通信的协程。前两个协程各自往通道写入 10
+                      个数字，第三个协程读出所有数字并打印。所有数字打印完毕后函数退出，确保没有任何 Goroutine 泄漏（可按需额外启动辅助协程）。</p>
+                    <p><strong>思路要点：</strong>两个写协程共用一条通道，必须用 <code>sync.WaitGroup</code> 等两者都写完后再由单独的收尾协程调一次
+                      <code>close(ch)</code>；主函数再等读协程 <code>for range ch</code> 读完退出即可。</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">ex1/main.go（可用 go run -race main.go
+                          验证）</span><span class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+func runPipeline() {
+	ch := make(chan int)
+
+	// 两个写入协程
+	var writersWG sync.WaitGroup
+	for w := range 2 {
+		writersWG.Go(func() {
+			for i := range 10 {
+				ch &lt;- w*100 + i
+			}
+		})
+	}
+
+	// 收尾协程：等两个写入协程全部退出后，安全关闭一次 ch
+	go func() {
+		writersWG.Wait()
+		close(ch)
+	}()
+
+	// 第三个读取协程：读到 ch 关闭且排空后退出
+	var readerWG sync.WaitGroup
+	readerWG.Go(func() {
+		for v := range ch {
+			fmt.Println(v)
+		}
+	})
+	readerWG.Wait()
+}
+
+func main() {
+	runPipeline()
+}</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 2</span>双通道 <code>for-select</code>：两个协程各自写自己的通道，读空后干净退出
+                  </summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>写一个函数启动两个协程，每个协程向各自的通道写入 10 个数字。使用 <code>for-select</code>
+                      同时从两条通道读取，打印数字以及写入它的协程编号。所有值读完后函数退出，确保无 Goroutine 泄漏。</p>
+                    <p><strong>思路要点：</strong>两个写协程各自负责关闭自己的通道；<code>for-select</code> 里用 <code>v, ok := &lt;-ch</code>
+                      检测关闭，把已关闭的通道变量置为 <code>nil</code> 停用对应分支，等两条都变 <code>nil</code> 后退出循环。</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">ex2/main.go（可用 go run -race main.go
+                          验证）</span><span class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import "fmt"
+
+func readTwoGoroutines() {
+	ch1 := make(chan int)
+	ch2 := make(chan int)
+
+	go func() {
+		defer close(ch1)
+		for i := range 10 {
+			ch1 &lt;- i
+		}
+	}()
+
+	go func() {
+		defer close(ch2)
+		for i := range 10 {
+			ch2 &lt;- i + 100
+		}
+	}()
+
+	for count := 0; count &lt; 2; {
+		select {
+		case v, ok := &lt;-ch1:
+			if !ok {
+				ch1 = nil
+				count++
+				continue
+			}
+			fmt.Printf("from goroutine 1: %d\n", v)
+		case v, ok := &lt;-ch2:
+			if !ok {
+				ch2 = nil
+				count++
+				continue
+			}
+			fmt.Printf("from goroutine 2: %d\n", v)
+		}
+	}
+}
+
+func main() {
+	readTwoGoroutines()
+}</code></pre>
+                    </figure>
+                  </div>
+                </details>
+
+                <details class="am-fold am-fold--exercise">
+                  <summary><span class="am-fold-tag">练习 3</span>用 <code>sync.OnceValue</code> 缓存 10 万个平方根查表</summary>
+                  <div class="am-fold-body">
+                    <p><strong>题目要求：</strong>写一个函数构建 <code>map[int]float64</code>，键为 <code>0</code>（含）到
+                      <code>100,000</code>（不含）的整数，值为对应的平方根（用 <code>math.Sqrt</code>）。使用 <code>sync.OnceValue</code>
+                      生成带缓存的函数，并查询 <code>0</code> 到 <code>100,000</code> 之间每隔 <code>1,000</code> 的平方根。</p>
+                    <figure class="am-codeblock">
+                      <figcaption class="am-code-head"><span class="am-code-title">ex3/main.go（可用 go run -race main.go
+                          验证）</span><span class="am-code-lang">go</span></figcaption>
+                      <pre class="am-code"><code data-lang="go">package main
+
+import (
+	"fmt"
+	"math"
+	"sync"
+)
+
+func buildSqrtMap() map[int]float64 {
+	fmt.Println("building sqrt map...")
+	m := make(map[int]float64, 100_000)
+	for i := range 100_000 {
+		m[i] = math.Sqrt(float64(i))
+	}
+	return m
+}
+
+var sqrtMapCached = sync.OnceValue(buildSqrtMap)
+
+func main() {
+	for i := 0; i &lt; 100_000; i += 1_000 {
+		m := sqrtMapCached() // 仅第一次调用会构建 map，后续直接复用缓存
+		fmt.Printf("sqrt(%d) = %.4f\n", i, m[i])
+	}
+}</code></pre>
+                    </figure>
+                    <p>验证点：运行输出顶部只会打印一次 <code>building sqrt map...</code>，随后依次打印
+                      <code>0</code>、<code>1000</code>、<code>2000</code>……直至 <code>99000</code> 的平方根（键范围是左闭右开
+                      <code>[0, 100000)</code>）。</p>
+                  </div>
+                </details>
+
+                <h4>5.2 本章速览</h4>
+                <div class="am-callout am-callout--ok">
+                  <div class="am-callout-title">日常写 Go 并发，90% 就用这 4 件事</div>
+                  <ol>
+                    <li><strong>先判断值不值得并发</strong>：重点用在互不依赖的网络/磁盘 I/O 与超时聚合；纯内存小计算先写串行，再拿基准测试说话；公开 API 隐藏通道与锁。</li>
+                    <li><strong>守住通道与协程生命周期</strong>：默认用无缓冲通道，写方负责关闭，读可能关闭的通道用 <code>v, ok := &lt;-ch</code>；多通道监听用
+                      <code>for-select</code>（别加 <code>default</code>，已关通道置 <code>nil</code>），并用 <code>context</code> +
+                      <code>defer cancel()</code> 确保协程能干净退出不泄漏。</li>
+                    <li><strong>收尾与懒加载用标准件</strong>：等一批协程收工统一关通道用 <code>sync.WaitGroup</code>（<code>wg.Go</code> +
+                      <code>wg.Wait</code>）；耗时懒加载用 <code>sync.OnceValue</code> / <code>sync.Once</code>。</li>
+                    <li><strong>共享内存状态果断换锁</strong>：结构体里的进程内缓存、计数器或 Map 直接用 <code>sync.Mutex</code> /
+                      <code>sync.RWMutex</code>，加锁后立刻 <code>defer Unlock()</code>，牢记锁不可重入、所有 <code>sync</code>
+                      同步原语一律禁止拷贝，并用 <code>-race</code> 扫数据竞争。</li>
+                  </ol>
+                </div>
+
+                <div class="am-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Go 并发特性</th>
+                        <th>和 Python / TypeScript / C 真正不同的点</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>无函数染色</strong></td>
+                        <td>不需要把函数标成 <code>async</code> 传染整条调用链，普通同步函数随时可包进 <code>go func()</code> 并发执行</td>
+                      </tr>
+                      <tr>
+                        <td><strong>运行时轻量协程调度</strong></td>
+                        <td>初始栈仅约 2 KB、切换在进程内完成，不像 C 线程受限于 OS 线程栈和切换成本，也不像 Node.js / Python <code>asyncio</code>
+                          困在单核，数万个 Goroutine 自动铺满多核</td>
+                      </tr>
+                      <tr>
+                        <td><strong>通道 + 随机 <code>select</code></strong></td>
+                        <td>把多路同步、超时、取消、背压限流统一用同一套通道原语拼出来，且多路就绪时随机选择避免饥饿</td>
+                      </tr>
+                      <tr>
+                        <td><strong>不可重入且禁止拷贝的 <code>sync</code> 原语</strong></td>
+                        <td><code>Mutex</code> / <code>RWMutex</code>
+                          不支持同协程重入加锁，且所有锁、<code>WaitGroup</code>、<code>Once</code> 都必须靠指针或闭包共享，绝不能按值传递</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <nav class="chapter-nav" id="chapter-nav" aria-label="页面导航">
+            <a href="ch11-go-tooling.html">← 上一章：Ch.11 Go 工具链</a>
+            <a href="#ch12-concurrency-in-go">回到本页顶部 ↑</a>
+            <span class="chapter-nav-muted">待更新：Ch.13 标准库</span>
+          </nav>
+        </article>
+
+        <footer class="footer">
+          <p>《Learning Go (2nd Ed.)》逐章精读笔记 · Chapter 12（Concurrency in Go）</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+</body>
+
+</html>

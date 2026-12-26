@@ -8,7 +8,7 @@
     homeLabel: '← 返回笔记总书架',
     searchPlaceholder: '查找本系列章节',
     unitLabel: '章',
-    upcoming: 'Ch.12 Go 并发编程',
+    upcoming: 'Ch.13 标准库',
     groups: [
       {
         title: '《Learning Go (2nd Ed.)》',
@@ -56,6 +56,10 @@
           {
             file: 'ch11-go-tooling.html',
             title: 'Ch.11 Go 工具链',
+          },
+          {
+            file: 'ch12-concurrency-in-go.html',
+            title: 'Ch.12 Go 并发编程',
           },
         ],
       },
